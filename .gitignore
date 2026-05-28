@@ -1,0 +1,32 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# uv / venv
+.venv/
+venv/
+env/
+mri_suite_environment/
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb_checkpoints
+
+# Data (never commit patient data)
+data/
+*.nii
+*.nii.gz
+*.dcm
+
+# Misc
+.DS_Store
+*.log
+*.tmp
+.env

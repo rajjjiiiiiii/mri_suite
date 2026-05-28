@@ -1,0 +1,977 @@
+# mri-suite v2.0.0
+
+A unified quantitative MRI analysis suite covering relaxometry, diffusion,
+perfusion, magnetisation transfer, spectroscopy, ARIA safety monitoring,
+synthetic MRI, image corrections, and deep-learning segmentation.
+Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
+
+---
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Module overview](#module-overview)
+- [Installation](#installation)
+- [Modules in detail](#modules-in-detail)
+  - [T1 / T2 / T1ρ / T2ρ relaxometry](#t1--t2--t1ρ--t2ρ-relaxometry)
+  - [Diffusion — ADC, IVIM, DTI, DKI, NODDI, FWE-DTI](#diffusion)
+  - [DCE-MRI pharmacokinetics](#dce-mri-pharmacokinetics)
+  - [ASL perfusion](#asl-perfusion)
+  - [Magnetisation transfer](#magnetisation-transfer)
+  - [MR spectroscopy](#mr-spectroscopy)
+  - [Synthetic MRI](#synthetic-mri)
+  - [ARIA safety monitoring](#aria-safety-monitoring)
+  - [Image corrections](#image-corrections)
+  - [Registration and atlas ROI extraction](#registration-and-atlas-roi-extraction)
+  - [Deep-learning segmentation (ANTsPyNet)](#deep-learning-segmentation-antspynet)
+  - [Species adaptation](#species-adaptation)
+  - [BIDS output](#bids-output)
+  - [fMRI analysis](#fmri-analysis)
+- [Example scripts](#example-scripts)
+- [Testing](#testing)
+- [Dependencies](#dependencies)
+
+---
+
+## Quick start
+
+```bash
+# 1. Install uv
+curl -LsSf https://astral.sh/uv/install.sh | sh
+
+# 2. Clone / unzip the suite
+cd mri-suite
+
+# 3. Create the virtual environment and install core dependencies
+uv sync
+
+# 4. Activate the environment
+source .venv/bin/activate
+
+# 5. Run a quick sanity check
+uv run pytest tests/ -q
+```
+
+Optional extras:
+
+```bash
+uv sync --extra dl      # ANTsPyNet deep-learning segmentation (TensorFlow)
+uv sync --extra accel   # Numba JIT + joblib parallel backend (NODDI speedup)
+uv sync --extra notebook  # JupyterLab
+uv sync --extra dev     # pytest, ruff, mypy
+```
+
+---
+
+## Module overview
+
+| Module | What it does | Key outputs |
+|--------|-------------|-------------|
+| `t1_t2_mapping.py` | T1, T2, T1ρ, T2ρ relaxometry (10 models) | T1/T2 maps (ms), MWF, IEWF |
+| `dwi_mapping.py` | ADC, IVIM, DTI, DKI, FWE-DTI | MD, FA, AD, RD, ficvf, ODI, K |
+| `noddi_mapping.py` | NODDI AMICo-style dictionary fitting | ficvf, ODI, fiso |
+| `pydce/` | Full DCE-MRI pharmacokinetic pipeline | Ktrans, ve, kep, vp, IAUGCBN |
+| `asl_mapping.py` | pCASL, PASL, multi-TI CBF mapping | CBF map (mL/100g/min), ATT |
+| `mt_mapping.py` | MTR, ihMTR, qMT two-pool fitting | MTR (%), F, kf, T2f |
+| `mrs_mapping.py` | LCModel-style MRS basis fitting | NAA, Cr, Cho concentrations and ratios |
+| `synthetic_mri.py` | Analytical contrast synthesis from T1/T2/PD | SE, IR, FLAIR, STIR, GRE, bSSFP, DWI |
+| `aria_analysis.py` | ARIA-E and ARIA-H detection and grading | Lesion masks, grade, clinical action |
+| `corrections_mri.py` | 12 MRI corrections (N4, Gibbs, eddy, Dixon…) | Corrected NIfTI series |
+| `registration.py` | ANTs normalisation, atlas ROI extraction | Warped maps, transform files, ROI CSVs |
+| `segmentation_ml.py` | ANTsPyNet pre-trained segmentation models | Brain mask, tissue labels, parcellations |
+| `species_params.py` | Physical constants for human / NHP / rodent | ASL, DCE, NODDI, N4 parameters |
+| `bids_output.py` | BIDS-compliant derivative output | BIDS NIfTIs + JSON sidecars |
+| `fmri_analysis.py` | Task GLM, resting-state (ALFF/fALFF, ReHo, seed FC), motion QC | Beta/t/Z maps, ALFF, ReHo, FD, DVARS |
+| `radiomics.py` | First-order, GLCM (Haralick), shape (IBSI), wavelet texture features | Feature dicts, `RoiRadiomics` class, CSV export |
+| `group_analysis.py` | Voxelwise t-test, permutation FWER, FDR (BH/Bonferroni), TFCE, paired change | p-maps, corrected maps, Cohen's d, effect-size labels |
+| `cest_mapping.py` | CEST/APT Z-spectrum, WASSR B0 correction, MTR_asym, Lorentzian fitting | Z-spectrum, APT* map, B0 shift, pool amplitudes |
+| `liver_mapping.py` | Hepatic PDFF (Dixon), R2\* fitting, LIC (Wood/Rydahl), clinical grading | PDFF map, R2\* map, LIC map, steatosis/iron grade |
+| `cardiac_mapping.py` | MOLLI/ShMOLLI T1, T2\* log-linear, ECV, AHA 16-segment bullseye | T1 map (ms), T2\* map, ECV map, polar bullseye figure |
+| `physiological_noise.py` | RETROICOR cardiac/respiratory phase, HRV, RVT, nuisance regression | Cleaned BOLD, regressor matrix, R² map |
+| `tractography.py` | FACT and RK4 deterministic DTI tractography, tract profile, bundle stats | Streamline list, FA/metric profiles, bundle summary dict |
+| `phantom_qc.py` | ACR phantom QC (SNR, PIU, geometric accuracy, ghosting) + NIST sphere T1/T2 | Pass/fail flags, ratio maps, per-sphere % error |
+| `mri_thermometry.py` | PRF-shift and T1-based thermometry, CEM43 thermal dose, drift correction | ΔT maps (°C), CEM43 map, lethal-dose mask |
+| `hyperpolarized_mri.py` | HP 13C Bloch-McConnell kPL fitting, AER, T1-relaxation correction | kPL map, kPL std map, AUC-ratio map, HPResult |
+| `mrsi_mapping.py` | MRSI FID processing: apodisation, FFT, B0 referencing, metabolite integration | NAA/Cr/Cho maps, ratio maps, MRSIResult |
+| `uncertainty.py` | Bootstrap and Monte Carlo CIs for parameter maps, Gaussian error propagation | CI maps, bootstrap distributions, UncertaintyResult |
+| `longitudinal.py` | % change, Z-score, annualised rate, Jacobian determinant, ROI summary | Change maps, Z maps, fold/expansion masks, ROI table |
+| `dicom_bridge.py` | DICOM series reading, tag extraction, rescale, echo-time grouping, NIfTI write | Pixel stacks, acq-param dicts, TE-sorted volumes, NIfTI files |
+| `__main__.py` | `python -m mri_suite` CLI batch dispatcher (11 subcommands) | Runs any module from the command line with NIfTI I/O |
+
+---
+
+## Installation
+
+**Minimum requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/)
+
+```bash
+uv sync                         # core (relaxometry, diffusion, DCE, ASL, MT, MRS)
+uv sync --extra dl              # + ANTsPyNet segmentation
+uv sync --extra accel           # + numba/joblib (NODDI 3–5× faster)
+uv sync --extra dl accel        # both
+uv sync --all-extras            # everything including dev tools and notebook
+```
+
+**Optional system tools** (wrapped by mri-suite when available in PATH):
+
+| Tool | Used by | Install |
+|------|---------|---------|
+| FSL `topup` / `eddy_openmp` | B0 distortion, eddy correction | [fsl.fmrib.ox.ac.uk](https://fsl.fmrib.ox.ac.uk) |
+| MRtrix3 `mrdegibbs` | Gibbs ringing correction | [mrtrix.org](https://www.mrtrix.org) |
+| HCP `gradient_unwarp.py` | Gradient nonlinearity | [github.com/Washington-University/gradunwarp](https://github.com/Washington-University/gradunwarp) |
+
+All tools above have pure-Python fallbacks built in; FSL and MRtrix3 are
+recommended but not required.
+
+---
+
+## Modules in detail
+
+### T1 / T2 / T1ρ / T2ρ relaxometry
+
+```python
+from t1_t2_mapping import calculate_t1, calculate_t2, calculate_t1rho, calculate_t2rho
+import numpy as np
+
+# T1 — 4-parameter inversion recovery (most common clinical method)
+out = calculate_t1("sub01_IR.nii.gz", model="ir4",
+                   acq_params={"ti": [100, 300, 600, 1000, 2000, 3000]})
+# out["t1"]    — T1 map (ms)
+# out["t1std"] — uncertainty (ms)
+# out["t1msk"] — quality mask
+
+# T1 — Variable Flip Angle (fast, requires B1 map at 3T)
+out = calculate_t1("sub01_VFA.nii.gz", model="vfa",
+                   acq_params={"fa_deg": [2, 5, 10, 15, 20], "tr_ms": 4.2})
+
+# T1 — Look-Locker / MOLLI (cardiac)
+out = calculate_t1("sub01_MOLLI.nii.gz", model="ll",
+                   acq_params={"ti": [100, 200, 400, 800, 1200, 1800]})
+
+# T2 — multi-echo NNLS with myelin water fraction
+out = calculate_t2("sub01_MSE.nii.gz", model="t2me", acq_params={
+    "te":             list(range(10, 330, 10)),   # 32 echoes at 10ms spacing
+    "t2_grid":        np.logspace(np.log10(1), np.log10(2000), 60),
+    "mwf_cutoff_ms":  40.0,    # myelin water: T2 < 40ms
+    "iewf_cutoff_ms": 200.0,   # IE water: 40–200ms
+})
+# Additional out keys: "mwf" (myelin water fraction), "iewf"
+
+# T1ρ and T2ρ spin-lock relaxometry
+out = calculate_t1rho("sub01_SL.nii.gz", tsl=[5, 15, 30, 60, 100])
+out = calculate_t2rho("sub01_SL.nii.gz", tsl=[5, 15, 30, 60, 100])
+```
+
+**Available T1 models:** `ir4`, `ir2`, `sr`, `vfa`, `ll`, `t1rho`
+**Available T2 models:** `t2se`, `t2s` (T2\*), `t2p` (T2-prep), `t2me`, `t2rho`
+
+---
+
+### Diffusion
+
+```python
+import numpy as np
+from dwi_mapping import (
+    calculate_adc, calculate_ivim, calculate_dti,
+    calculate_dki, calculate_fwe_dti,
+)
+from noddi_mapping import NODDIModel, calculate_noddi
+
+b_vals = np.loadtxt("sub01.bval")
+b_vecs = np.loadtxt("sub01.bvec").T   # FSL: (3,N) → transpose → (N,3)
+
+# Mono-exponential ADC
+out = calculate_adc("sub01_DWI.nii.gz", b_vals=[0, 500, 1000])
+
+# IVIM (two-stage: D from high-b, then f and D* jointly)
+out = calculate_ivim("sub01_DWI.nii.gz",
+                     b_vals=[0, 10, 20, 50, 100, 200, 400, 800, 1000],
+                     ivim_split_b=200)
+# out keys: D, D_star, f, D_msk
+
+# DTI — requires ≥6 non-collinear directions + b=0
+out = calculate_dti("sub01_DTI.nii.gz", b_vals=b_vals, b_vecs=b_vecs)
+# out keys: MD, FA, AD, RD, tensor (6 elements)
+
+# DKI — requires b ≥ 2000 s/mm² for kurtosis sensitivity
+out = calculate_dki("sub01_DWI.nii.gz",
+                    b_vals=[0, 500, 1000, 2000, 3000])
+# out keys: adc, K (kurtosis), mk (mean kurtosis)
+
+# FWE-DTI — free water elimination via IRLS
+out = calculate_fwe_dti("sub01_DTI.nii.gz",
+                         b_vals=b_vals, b_vecs=b_vecs, d_free=3.0e-3)
+# out keys: f_free, MD, FA, AD, RD (all free-water corrected)
+
+# NODDI — build dictionary once per protocol, reuse across subjects
+model = NODDIModel(n_odi=20, n_ficvf=20,
+                   d_par=1.7e-3)   # 1.5e-3 NHP, 1.2e-3 rodent
+model.build(b_vals, b_vecs)
+out = calculate_noddi("sub01_NODDI.nii.gz",
+                      b_vals=b_vals, b_vecs=b_vecs, model=model)
+# out keys: ficvf, ODI, fiso
+```
+
+---
+
+### DCE-MRI pharmacokinetics
+
+```python
+from pydce import DCE, init_params, get_relaxivity, StudySummary
+from pydce.aif_fitting import fit_aif
+from pydce.qc import recirculation_index, annotate_exchange_regime
+
+params = init_params()
+
+# Contrast agent
+params["Relaxivity"] = get_relaxivity("Gd-DTPA", field_T=3.0)  # 4.5 mM⁻¹s⁻¹
+
+# Kinetic model
+params["Model"] = "Standard"   # "Standard" (Tofts) or "Extended" (+ vp)
+params["AIF"]   = "Parker"     # or "Checkley", "Yankeelov", "BiExp", "IDIF"
+
+# Corrections
+params["B1Correction"]["enabled"]            = True
+params["B1Correction"]["file"]               = "b1_map.nii.gz"
+params["RFSpoilingCorrection"]["enabled"]    = True
+params["RFSpoilingCorrection"]["phi0_deg"]   = 117.0
+params["MotionCorrection"]["enabled"]        = True
+params["BolusDelay"]["enabled"]              = True
+params["SpatialInit"]["enabled"]             = True
+params["FitRetry"]["enabled"]                = True
+params["ModelSelection"]["enabled"]          = True   # AIC-based Std vs Ext Tofts
+params["ExchangeAnnotation"]["enabled"]      = True
+
+# Tissue ROI
+params["ROI"]["enabled"] = True
+params["ROI"]["file"]    = "roi_tumor.nii.gz"
+
+dce    = DCE("sub01_DCE.nii.gz", vfa="sub01_VFA.nii.gz", params=params)
+result = dce.run(contrast_tp=4, iaugcbn_bins=[(0, 30), (30, 60), (60, 90)])
+
+# Write parameter maps
+result.write_maps(outdir="./out/", prefix="sub01_")
+result.write_iaugcbn_bins(outdir="./out/")
+
+# Semi-quantitative metrics (no T1 or AIF required)
+result.compute_semiquant(signal_4d=dce.DCE.array,
+                         contrast_index=4, outfile="./out/semiquant.csv")
+
+# Bi-exponential IDIF fitting
+import numpy as np
+t  = result.inputs.t
+cp = result.inputs.Cp
+cp_fit, aif_params, fig = fit_aif(t, cp, smooth_window=3, plot=True)
+
+# Study-level summary with CoV and ICC
+summary = StudySummary()
+summary.add_result(result, subject_id="sub01", roi_label="Tumor",
+                   timepoint_id="BL")
+summary.write("study_summary.csv")
+icc = summary.compute_icc("Kt")   # ICC(2,1) across subjects
+```
+
+**Kinetic models:** Standard Tofts, Extended Tofts, Patlak, Two-Compartment Exchange (2CXM)
+**AIF options:** Parker (human), Checkley / Yankeelov / Beaumont (preclinical), bi-exponential IDIF
+
+---
+
+### ASL perfusion
+
+```python
+from asl_mapping import calculate_cbf
+from species_params import get_asl_constants
+
+# Single-PLD pCASL (human, 3T — Alsop et al. 2015 defaults)
+out = calculate_cbf(
+    "sub01_ASL.nii.gz",
+    model      = "pcasl",
+    acq_params = {
+        "pld_s":    1.8,
+        "tau_s":    1.8,
+        "m0_image": "sub01_M0.nii.gz",
+    },
+    cbf_max = 200.0,   # mL/100g/min — use 250 (NHP) or 500 (rodent)
+)
+
+# Species-appropriate constants
+c = get_asl_constants("nhp", field_T=3.0)
+out = calculate_cbf("macaque01_ASL.nii.gz", model="pcasl",
+                    acq_params={"pld_s": 1.2, "tau_s": 1.5,
+                                "m0_image": "macaque01_M0.nii.gz",
+                                "t1b_s": c["t1b_s"],   # 1.40 s
+                                "alpha": c["alpha"]},   # 0.85
+                    cbf_max=c["cbf_max"])                # 250
+
+# Multi-TI (simultaneous CBF + arterial transit time)
+out = calculate_cbf("sub01_ASL_multiTI.nii.gz", model="multi",
+                    acq_params={
+                        "ti_s":     [0.5, 1.0, 1.5, 2.0, 2.5, 3.0],
+                        "tau_s":    1.8,
+                        "m0_image": "sub01_M0.nii.gz",
+                    })
+# out keys: cbf, att (arterial transit time), cbf_msk
+```
+
+> **Species note:** always supply `t1b_s`, `alpha`, and `cbf_max` from
+> `species_params.get_asl_constants()` for NHP and rodent data.
+> The module defaults are human 3T values.
+
+---
+
+### Magnetisation transfer
+
+```python
+from mt_mapping import calculate_mtr, calculate_ihmtr, calculate_qmt
+
+# Simple MTR — (M0 - Msat) / M0 × 100%
+out = calculate_mtr("sub01_MT_on.nii.gz", "sub01_MT_off.nii.gz")
+
+# ihMTR — dual-frequency, myelin-specific
+out = calculate_ihmtr("sub01_MT_pos.nii.gz",
+                       "sub01_MT_neg.nii.gz",
+                       "sub01_MT_off.nii.gz")
+
+# Quantitative MT — two-pool Ramani/Sled model from Z-spectrum
+out = calculate_qmt(
+    "sub01_Zspec.nii.gz",
+    offsets_ppm = [1, 2, 5, 10, 20, 50, 1000],
+    b0_hz       = 3.0 * 42.577e6,   # 3T ¹H Larmor frequency
+)
+# out keys: F (bound pool fraction), kf (exchange rate s⁻¹), T2f (s)
+```
+
+---
+
+### MR spectroscopy
+
+```python
+from mrs_mapping import load_mrs_fid, fit_mrs_spectrum
+
+# Load FID (.rda, NIfTI-MRS, or .npy)
+fid, header = load_mrs_fid("sub01_voxel.rda")
+
+# Fit LCModel-style basis (NAA, Cr, Cho, mI, Glx, Lac)
+result = fit_mrs_spectrum(fid, header=header, ppm_range=(0.5, 4.2))
+# result["concentrations"]  — relative amplitudes
+# result["ratios"]          — NAA/Cr, Cho/Cr, NAA/Cho, mI/Cr, Glx/Cr
+# result["snr"]             — signal-to-noise estimate
+# result["lw_hz_fitted"]    — NAA linewidth (Hz)
+```
+
+---
+
+### Synthetic MRI
+
+```python
+from synthetic_mri import SyntheticMRI
+
+# Build from quantitative maps
+syn = SyntheticMRI.from_maps(
+    t1_map  = "sub01_T1map.nii.gz",   # ms
+    t2_map  = "sub01_T2map.nii.gz",   # ms
+    pd_map  = "sub01_PDmap.nii.gz",   # optional
+    t2s_map = "sub01_T2starmap.nii.gz",  # for GRE
+    adc_map = "sub01_ADCmap.nii.gz",     # for DWI
+)
+
+# Species / field-specific auto-TI (FLAIR/STIR)
+syn_nhp = SyntheticMRI(T1=t1_arr, T2=t2_arr, PD=pd_arr,
+                        species="nhp", field_T=3.0)
+
+# Synthesise any contrast
+flair   = syn.synthesise("FLAIR", TR=9000, TE=90)    # TI auto-computed
+t2w     = syn.synthesise("SE",    TR=5000, TE=80)
+gre     = syn.synthesise("GRE",   TR=50,   TE=5, FA=70)
+
+# What TI nulls CSF for this species?
+ti = syn.null_ti("CSF", TR=9000)   # uses species_params automatically
+
+# Write all 8 standard clinical contrasts at once
+out = syn.write_standard_contrasts("./synthetic/", subject_id="sub01")
+# T1w_SE, T2w_SE, PDw_SE, FLAIR, STIR, T2w_GRE, T1w_GRE, DWI_b1000
+```
+
+---
+
+### ARIA safety monitoring
+
+```python
+from aria_analysis import ARIAAnalysis, run_aria_study
+from segmentation_ml import enhance_aria_analysis
+
+# Single subject — longitudinal (preferred)
+aria = ARIAAnalysis(
+    flair_fu   = "sub01_ses-W8_FLAIR.nii.gz",
+    swi_fu     = "sub01_ses-W8_SWI.nii.gz",
+    t1w        = "sub01_ses-W8_T1w.nii.gz",
+    flair_bl   = "sub01_ses-BL_FLAIR.nii.gz",  # baseline subtraction
+    swi_bl     = "sub01_ses-BL_SWI.nii.gz",
+    outdir     = "./aria/sub01/",
+    subject_id = "sub01",
+    session_id = "W8",
+)
+
+# Optionally upgrade brain mask + NAWM with DL models (requires --extra dl)
+enhance_aria_analysis(aria, t1_image="sub01_T1w.nii.gz",
+                      flair_image="sub01_FLAIR.nii.gz",
+                      outdir="./aria/dl/", run_wmh=True)
+# After enhance_aria_analysis(), aria.dl_masks is automatically used by run()
+
+result = aria.run()
+# result.aria_e["grade"]   → "None" / "Mild" / "Moderate" / "Severe"
+# result.aria_h["grade"]   → 0 – 4
+report = aria.write_report(result)  # JSON + CSV
+
+# Cohort study (multi-subject, multi-session)
+cohort_results = run_aria_study(subjects=[...], outdir="./aria_study/")
+```
+
+**ARIA-E grading** (Sperling 2011 / FDA 2023): `None` / `Mild` / `Moderate` / `Severe`
+**ARIA-H grading**: `Grade 0–4` by microhemorrhage count; siderosis → Grade 4
+**Clinical actions**: `CONTINUE` / `CAUTION` / `WITHHOLD` / `DISCONTINUE`
+
+---
+
+### Image corrections
+
+```python
+from corrections_mri import (
+    correct_bias_field, correct_gibbs_ringing, correct_rician_bias,
+    correct_b0_distortion, correct_eddy_motion, correct_dixon,
+    correct_physiological_noise, preprocess_dwi,
+)
+from species_params import get_species_params
+
+# N4ITK bias field correction
+params = get_species_params("rodent", field_T=9.4)
+out = correct_bias_field("rat01_T2w.nii.gz",
+                          shrink_factor=params["corrections"]["shrink_factor"],  # 2
+                          n_iterations=[50, 50, 50, 50])
+
+# Recommended DWI pipeline — runs in the correct order:
+# Gibbs → Rician → N4(b=0) → B0 distortion (topup) → Eddy
+out = preprocess_dwi(
+    dwi_image  = "sub01_DTI.nii.gz",
+    bval_file  = "sub01_DTI.bval",
+    bvec_file  = "sub01_DTI.bvec",
+    outdir     = "./corrected/",
+    blip_up    = "sub01_blipup_b0.nii.gz",
+    blip_down  = "sub01_blipdown_b0.nii.gz",
+    run_gibbs  = True,
+    run_rician = True,
+    run_n4     = True,
+    run_b0     = True,
+    run_eddy   = True,   # requires FSL eddy in PATH
+)
+# out["final_dwi"], out["final_bvecs"], out["intermediate_files"]
+
+# 2-point Dixon fat/water separation
+out = correct_dixon([("sub01_TE1.nii.gz", 2.46),   # in-phase (ms)
+                     ("sub01_TE2.nii.gz", 1.23)],  # opposed-phase (ms)
+                    method="2point")
+# out["water_image"], out["fat_image"], out["fat_fraction"]
+```
+
+**All 12 corrections:**
+
+| # | Function | When to apply |
+|---|----------|--------------|
+| 1 | `correct_gibbs_ringing` | DWI, quantitative T2, NNLS — **first in DWI chain** |
+| 2 | `correct_rician_bias` | DWI (high b), T2 NNLS — **before any model fitting** |
+| 3 | `correct_bias_field` | Every anatomical acquisition — use `shrink_factor=2` for rodent |
+| 4 | `correct_gradient_nonlinearity` | Multi-site studies, radiosurgery |
+| 5 | `correct_b0_distortion` | All EPI (DWI, fMRI, DSC) |
+| 6 | `correct_eddy_motion` | All DTI / NODDI / DKI — **last geometric correction** |
+| 7 | `correct_nyquist_ghost` | EPI when N/2 ghost visible |
+| 8 | `correct_bssfp_banding` | Balanced SSFP (cardiac, musculoskeletal) |
+| 9 | `correct_slice_timing` | 2-D multi-slice fMRI |
+| 10 | `correct_b0_drift` | Acquisitions > 15 min |
+| 11 | `correct_dixon` | Body MRI fat quantification |
+| 12 | `correct_physiological_noise` | BOLD fMRI (RETROICOR) |
+
+---
+
+### Registration and atlas ROI extraction
+
+```python
+from registration import (
+    register_to_species_template, extract_atlas_rois_species,
+    register_longitudinal, apply_transform,
+)
+
+# Normalise to species-appropriate template
+reg = register_to_species_template(
+    moving_image = "macaque01_T1w.nii.gz",
+    template     = "NMT_v2.0_sym.nii.gz",   # download from afni.nimh.nih.gov/NMT
+    outdir       = "./reg/",
+    species      = "nhp",         # sets BIDS space-label to NMT2 automatically
+    subject_id   = "macaque01",
+)
+
+# Apply warp to parameter maps
+apply_transform("macaque01_Ktmap.nii.gz",
+                transform=reg["composite_transform"],
+                reference="NMT_v2.0_sym.nii.gz",
+                outdir="./reg/", subject_id="macaque01")
+
+# Extract ROI statistics using species-matched atlas labels
+roi_values = extract_atlas_rois_species(
+    param_map = "macaque01_Ktmap_NMT2.nii.gz",
+    atlas     = "D99_atlas_v2.nii.gz",
+    species   = "nhp",     # uses built-in D99 partial label set
+    stat      = "mean",    # or "median", "std", "p05", "p95"
+)
+
+# Longitudinal registration (follow-up → baseline)
+long = register_longitudinal(
+    baseline_image = "sub01_ses-BL_T1w.nii.gz",
+    followup_image = "sub01_ses-FU_T1w.nii.gz",
+    outdir         = "./longitudinal/",
+)
+# long["difference_map"] — (follow-up − baseline) NIfTI
+```
+
+**Species templates and atlases:**
+
+| Species | Template | Atlas | Download |
+|---------|----------|-------|---------|
+| Human | MNI152 NLin2009cAsym | DKT (84 cortical) / HOA (48 subcortical) | FSL / fMRIPrep |
+| NHP macaque | NMT v2.0 symmetric | D99 v2.0 / CHARM v1 | [afni.nimh.nih.gov/NMT](https://afni.nimh.nih.gov/NMT) |
+| Rat | Waxholm Space v4 | 76 brain regions | [nitrc.org](https://www.nitrc.org/projects/whs-sd-atlas) |
+| Mouse | DSURQE 40 µm | Allen CCFv3 (582 regions) | [wiki.mouseimaging.ca](https://wiki.mouseimaging.ca) |
+
+---
+
+### Deep-learning segmentation (ANTsPyNet)
+
+Requires `uv sync --extra dl` (antspynet + TensorFlow). Model weights
+download automatically on first call and are cached in `~/.keras/`.
+
+```python
+from segmentation_ml import (
+    segment_brain, segment_tissues, segment_nawm,
+    segment_wmh, segment_hippocampus, compute_cortical_thickness,
+    parcellate_dkt, parcellate_subcortical, segment_pvs,
+    estimate_brain_age, segment_tumor, super_resolve,
+    augment_image, segment_vessels, segment_cerebellum,
+    segment_rodent_brain, segment_mouse_parcellation,
+)
+
+# Brain extraction — modalities: t1, t2, flair, bold, fa
+result = segment_brain("sub01_T1w.nii.gz", modality="t1")
+# result["brain_mask"], result["masked_image"], result["probability_map"]
+
+# Six-tissue Deep Atropos (CSF, cortical GM, WM, deep GM, brainstem, cerebellum)
+result = segment_tissues("sub01_T1w.nii.gz")
+# result["wm_mask"], result["gm_mask"], result["csf_mask"], result["segmentation"]
+
+# WMH — four models: "antsxnet" (default), "sysu", "hypermapp3r", "shiva"
+result = segment_wmh("sub01_FLAIR.nii.gz", t1_image="sub01_T1w.nii.gz")
+# result["wmh_mask"], result["wmh_volume_ml"], result["wmh_count"]
+
+# Hippocampal subfields (DeepFLASH, 11 MTL regions)
+result = segment_hippocampus("sub01_T1w.nii.gz", t2_image="sub01_T2w.nii.gz")
+
+# Cortical thickness (DiReCT via DL tissue segmentation)
+result = compute_cortical_thickness("sub01_T1w.nii.gz")
+
+# DKT 84-region cortical parcellation (no atlas file needed)
+result = parcellate_dkt("sub01_T1w.nii.gz")
+
+# Brain tumour segmentation (BraTS: ET / TC / WT)
+result = segment_tumor(flair_image="sub01_FLAIR.nii.gz",
+                        t1ce_image="sub01_T1ce.nii.gz")
+
+# MRI super-resolution (2× upscaling before segmentation)
+result = super_resolve("sub01_T1w.nii.gz", scale=2)
+
+# Mouse-specific models
+brain  = segment_rodent_brain("mouse01_T2w.nii.gz", species="mouse", modality="t2")
+parc   = segment_mouse_parcellation("mouse01_T2w.nii.gz")   # Allen CCFv3
+
+# Data augmentation for model training
+aug = augment_image("train_T1w.nii.gz", segmentation="train_labels.nii.gz",
+                    n_augmentations=8, outdir="./augmented/")
+```
+
+---
+
+### Species adaptation
+
+```python
+from species_params import get_species_params, get_tissue_relaxation
+
+# Full parameter set for a species and field strength
+p = get_species_params("nhp", field_T=3.0)
+print(p["asl"]["t1b_s"])              # 1.40 s (vs human 1.65)
+print(p["asl"]["cbf_max"])            # 250 mL/100g/min (vs human 200)
+print(p["dce"]["relaxivity"])         # 4.5 mM⁻¹s⁻¹
+print(p["noddi"]["d_par"])            # 1.5e-3 mm²/s (vs human 1.7e-3)
+print(p["corrections"]["shrink_factor"])  # 3 (vs human 4; rodent must be 2)
+print(p["dce"]["aif_recommendation"]) # "IDIF" (Parker only for human)
+
+# Key species differences
+# ─────────────────────────────────────────────────────────
+# Parameter          Human/3T  NHP/3T   Rodent/9.4T
+# Blood T1 (s)       1.65      1.40     1.45
+# CBF max (mL/100g)  200       250      500
+# pCASL alpha        0.85      0.85     0.65
+# NODDI d_par (e-3)  1.7       1.5      1.2
+# N4 shrink_factor   4         3        2  ← CRITICAL for rodent
+# Gd-DTPA r1 (3T)   4.5       4.5      3.5 (at 9.4T)
+# AIF recommendation Parker    IDIF     IDIF
+
+# Tissue T1/T2 at any field (for synthetic MRI, FLAIR TI, etc.)
+wm = get_tissue_relaxation("nhp", field_T=3.0, tissue="WM")
+# {"T1_ms": 850, "T2_ms": 75, "T2s_ms": 40}
+```
+
+---
+
+### BIDS output
+
+```python
+from bids_output import BIDSWriter
+
+writer = BIDSWriter("./derivatives/qMRI/", pipeline_name="mri-suite")
+writer.write_dataset_description(name="qMRI Study", authors=["Smith, J."])
+
+# Write a single map
+writer.write_map(arr=kt_array, spacing=(1.5, 1.5, 4.0), origin=(0, 0, 0),
+                 subject_id="01", session_id="BL",
+                 suffix="Ktmap", space="individual", desc="StandardTofts",
+                 meta={"Units": "min-1", "ContrastAgent": "Gd-DTPA"})
+
+# Write all maps from a DCEResult at once
+writer.write_maps_from_dict(
+    maps       = result.maps,
+    spacing    = result.header["Spacing"][:3],
+    origin     = result.header["Origin"][:3],
+    subject_id = "01",
+    session_id = "BL",
+)
+```
+
+Output structure:
+```
+derivatives/qMRI/
+  dataset_description.json
+  sub-01/ses-BL/anat/
+    sub-01_ses-BL_space-individual_desc-StandardTofts_Ktmap.nii.gz
+    sub-01_ses-BL_space-individual_desc-StandardTofts_Ktmap.json
+    sub-01_ses-BL_space-individual_desc-StandardTofts_vemap.nii.gz
+    ...
+```
+
+---
+
+### fMRI analysis
+
+```python
+from fmri_analysis import BOLDPreprocessor, glm_first_level, compute_alff, compute_reho, seed_correlation
+
+# ── Resting-state preprocessing pipeline ────────────────────────────────────
+prep = BOLDPreprocessor(
+    bold_image   = "sub01_task-rest_bold.nii.gz",
+    tr_s         = 2.0,
+    outdir       = "./fmri/sub01/",
+    wm_mask      = "sub01_wm_mask.nii.gz",   # from segment_tissues()
+    csf_mask     = "sub01_csf_mask.nii.gz",
+    do_motion    = True,    # ANTs rigid registration, saves motion params
+    do_scrub     = True,    # FD > 0.5 mm or DVARS > 1.5% censored
+    do_regress   = True,    # WM + CSF + motion parameter regression
+    do_filter    = True,    # 0.01–0.10 Hz Butterworth bandpass
+)
+result = prep.run()
+# result["clean_bold"]  — (x,y,z,T_keep) preprocessed BOLD
+# result["fd"]          — framewise displacement per volume (mm)
+# result["scrub_mask"]  — boolean keep-mask
+# result["tsnr"]        — temporal SNR map of cleaned data
+
+# ── ALFF / fALFF ────────────────────────────────────────────────────────────
+alff = compute_alff(
+    result["clean_bold"], tr_s=2.0,
+    mask    = result["brain_mask"],
+    low_hz  = 0.01,
+    high_hz = 0.10,
+)
+# alff["alff"]   — amplitude of low-frequency fluctuations
+# alff["falff"]  — fractional ALFF (ratio to total power)
+
+# ── Regional Homogeneity (ReHo) ─────────────────────────────────────────────
+reho = compute_reho(
+    result["clean_bold"],
+    mask = result["brain_mask"],
+    nn   = 27,   # 26-connectivity (full 3×3×3 cube)
+)
+# reho["reho"]  — Kendall's W map in [0, 1]
+
+# ── Seed-based functional connectivity ──────────────────────────────────────
+pcc_mask = ...   # (x, y, z) boolean mask for posterior cingulate cortex
+fc = seed_correlation(result["clean_bold"], seed_mask=pcc_mask,
+                      mask=result["brain_mask"])
+# fc["r_map"]   — Pearson r map
+# fc["z_map"]   — Fisher-z map
+
+# ── First-level task GLM ─────────────────────────────────────────────────────
+events = [
+    {"onset_s": 10.0, "duration_s": 20.0, "condition": "visual"},
+    {"onset_s": 60.0, "duration_s": 20.0, "condition": "visual"},
+    {"onset_s": 35.0, "duration_s": 20.0, "condition": "motor"},
+]
+glm_out = glm_first_level(
+    bold_image  = "sub01_task-localiser_bold.nii.gz",
+    events      = events,
+    tr_s        = 2.0,
+    confounds   = result["motion_params"],   # (T, 6) optional
+    ar1_whiten  = True,    # Worsley & Friston 1995 AR(1) pre-whitening
+    outdir      = "./glm/sub01/",
+)
+# glm_out["z_maps"]["visual"]   — Z-statistic map for the visual condition
+# glm_out["beta_maps"]["motor"] — beta estimate map
+# glm_out["design_matrix"]      — (T, C) design matrix
+```
+
+**Pipeline steps and thresholds:**
+
+| Step | Default | Override parameter |
+|------|---------|--------------------|
+| Motion correction | ANTs rigid (6-DOF) | `do_motion=False` to skip |
+| FD scrubbing threshold | 0.5 mm | `fd_thresh` |
+| DVARS scrubbing threshold | 1.5 % signal | `dvars_thresh` |
+| Minimum contiguous run | 4 volumes | `min_contiguous` in `scrub_volumes()` |
+| Bandpass | 0.01–0.10 Hz | `low_hz`, `high_hz` |
+| Global signal regression | Off | `include_global_signal=True` |
+
+---
+
+## What's new in v2.0.0
+
+### New modules and capabilities
+- **`segmentation_ml.py`** — 14 ANTsPyNet pre-trained segmentation models: brain extraction (6 modalities), Deep Atropos six-tissue segmentation, WMH (4 models), hippocampal subfields (DeepFLASH), cortical thickness, DKT/HOA parcellation, perivascular spaces (SHIVA), brain AGE, tumour (BraTS), super-resolution, data augmentation, TOF-MRA vessels, cerebellar lobules. Mouse-specific models via `segment_rodent_brain()` and `segment_mouse_parcellation()`.
+- **`species_params.py`** — centralised physical constant tables for human, NHP (macaque), and rodent at multiple field strengths: ASL blood T1 and labelling efficiency, NODDI parallel diffusivity, DCE relaxivity and AIF recommendation, N4 shrink factor, tissue T1/T2, recommended templates and atlases.
+- **`corrections_mri.py`** — 12 retrospective corrections: N4 bias field, Gibbs ringing, Rician noise bias, gradient nonlinearity, B0 distortion (FSL topup or fieldmap), eddy current + motion, Nyquist ghost, bSSFP banding, slice timing, B0 drift, Dixon fat/water, physiological noise (RETROICOR). Convenience function `preprocess_dwi()` chains the DWI-specific subset in the correct order (Gibbs → Rician → N4 → B0 → Eddy).
+- **`aria_analysis.py`** — `enhance_aria_analysis()` now fully wires DL outputs into `ARIAAnalysis.run()` via `dl_masks`: ANTsPyNet FLAIR brain mask replaces the Otsu fallback, Deep Atropos WM label replaces the percentile NAWM estimate, and WMH segmentation is applied as a pre-existing lesion prior before ARIA-E thresholding.
+- **`synthetic_mri.py`** — `SyntheticMRI` now accepts `species` and `field_T` arguments. `null_ti()` and FLAIR/STIR auto-TI use species-specific tissue T1 values from `species_params` (e.g. NHP FLAIR TI = 2294 ms vs human 2548 ms at TR=9000 ms).
+- **Registration** — `register_to_species_template()` sets the BIDS space label automatically from species; `extract_atlas_rois_species()` has built-in partial label sets for D99 (30 NHP regions), Waxholm (20 rat regions), and DSURQE (20 mouse regions); `SPECIES_TEMPLATE_INFO` includes download URLs and atlas notes for all four species.
+
+### Fixes
+- **`pydce/models.py`** — 2CXM no longer contains a duplicated inner `_conv` function. A shared `_convolve_decay(t, Cp, K)` is now used by both the Tofts and 2CXM paths, giving one convolution implementation to maintain.
+- **`segmentation_ml.py`** — `enhance_aria_analysis()` previously had a dead `_save(*shape, ...)` call that would have crashed if executed, and wired the wrong mask path into `aria_instance.brain_mask`. Both are fixed; the correct path from `segment_brain()` is now used and `aria_instance.dl_masks` is set automatically.
+- **`corrections_mri.py`** — `correct_b0_drift()` no longer returns all-zero `drift_hz` values from the registration path. It now attempts to extract the translational displacement from the ITK transform and convert to Hz using `PixelBandwidth` from the JSON sidecar; returns `nan` (not `0.0`) when the conversion is unavailable.
+- **`asl_mapping.py`** — raises `UserWarning` when `t1b_s` is not explicitly supplied, alerting users that the human 3T default (1.65 s) is being applied.
+- **All 13 top-level modules** now declare `__all__`, documenting the intended public API surface and preventing namespace pollution from wildcard imports.
+
+---
+
+Runnable end-to-end examples in `examples/`:
+
+| Script | Covers |
+|--------|--------|
+| `01_t1_t2_mapping.py` | All 10 relaxometry models with parameter rationale |
+| `02_dwi_dti_dki.py` | ADC, IVIM, DTI, DKI, FWE-DTI |
+| `03_noddi.py` | Dictionary build, multi-subject loop, CST tract stats |
+| `04_dce_pipeline.py` | Full DCE: AIC model selection, IDIF, exchange regime, BIDS |
+| `05_asl_mt_mrs.py` | pCASL / PASL / multi-TI, MTR / ihMTR / qMT, LCModel MRS |
+| `06_synthetic_mri.py` | All 8 contrasts, CNR optimisation, from_acquisition fitting |
+| `07_registration_bids.py` | SyN normalisation, atlas ROI CSV, longitudinal, BIDS |
+| `08_full_study_pipeline.py` | Multi-modal oncology study (DCE + DWI + NODDI + ASL) |
+| `09_aria_pipeline.py` | Cross-sectional, longitudinal, cohort ARIA + DL enhancement |
+| `10_corrections.py` | All 12 corrections with when/why guidance |
+| `11_segmentation_ml.py` | All 14 ANTsPyNet functions + ARIA enhancement |
+| `12_species_adaptation.py` | Human / NHP / rat / mouse parameter comparison |
+| `13_atlas_registration.py` | Atlas-based ROI extraction, bilateral merge, QuantSummary bridge |
+| `14_intracranial_tumor.py` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics |
+| `15_fmri_pipeline.py` | Resting-state preprocessing, ALFF, ReHo, seed FC, task GLM |
+| `16_radiomics.py` | IBSI first-order, GLCM texture, shape, wavelet features, RoiRadiomics class |
+| `17_group_analysis.py` | Voxelwise t-test, BH FDR, permutation FWER, TFCE, paired change, mixed effects |
+| `18_cest_mapping.py` | Z-spectrum, WASSR B0 correction, MTR_asym / APT*, 3-pool Lorentzian fit |
+| `19_liver_mapping.py` | R2* log-linear fit, LIC (Wood / Rydahl), Dixon PDFF, steatosis / iron grading |
+| `20_cardiac_mapping.py` | MOLLI / ShMOLLI T1, T2* fitting, ECV, AHA 16-segment bullseye |
+| `21_physiological_noise.py` | RETROICOR cardiac & respiratory phases, HRV, RVT, BOLD cleaning |
+| `22_tractography.py` | FACT & RK4 DTI tractography, tract FA profile, bundle statistics |
+| `23_phantom_qc.py` | ACR SNR / PIU / geometric accuracy / ghosting, NIST sphere T1/T2 |
+| `24_mri_thermometry.py` | PRF-shift & T1-based ΔT maps, drift correction, CEM43 thermal dose |
+| `25_hyperpolarized_mri.py` | HP 13C Bloch-McConnell kPL fitting, AER, T1-relaxation correction |
+| `26_mrsi_mapping.py` | MRSI FID apodisation / FFT / B0-ref, metabolite integration, NAA/Cr/Cho maps |
+| `27_uncertainty.py` | Bootstrap & Monte Carlo CIs for T1/ECV maps, Gaussian error propagation |
+| `28_longitudinal.py` | % change, Z-score, annualised atrophy rate, Jacobian, ROI summary |
+| `29_dicom_bridge.py` | DICOM series reading, tag extraction, echo-time grouping, NIfTI conversion |
+| `30_cli_usage.py` | `python -m mri_suite` CLI dispatcher tutorial with all 11 subcommands |
+
+---
+
+## Testing
+
+```bash
+uv sync --extra dev
+uv run pytest tests/ -q                # all 723 tests
+uv run pytest tests/ -v --tb=short    # verbose
+
+# Test files
+# tests/test_mapping.py              —  15  T1/T2/DWI unit tests
+# tests/test_comprehensive.py        —  93  numerical ground-truth tests
+# tests/test_new_modules.py          —  37  B0/B1/QSM/DSC mapping tests
+# tests/test_pydce_coverage.py       —  50  pydce submodule tests
+# tests/test_fmri.py                 —  37  fMRI analysis tests
+# tests/test_uncovered_modules.py    —  78  atlas, tumour, study_summary tests
+# tests/test_radiomics.py            —  22  radiomics feature extraction tests
+# tests/test_group_analysis.py       —  19  voxelwise statistics, FDR, TFCE tests
+# tests/test_cest.py                 —  19  CEST/APT mapping tests
+# tests/test_liver.py                —  20  liver PDFF, R2*, LIC, grading tests
+# tests/test_cardiac.py              —  29  MOLLI T1, T2*, ECV, AHA bullseye tests
+# tests/test_physiological_noise.py  —  35  RETROICOR, HRV, RVT, PhysioRegressors tests
+# tests/test_tractography.py         —  20  FACT/RK4 tractography, tract profile tests
+# tests/test_phantom_qc.py           —  28  ACR SNR, PIU, geom accuracy, NIST QC tests
+# tests/test_thermometry.py          —  24  PRF/T1 thermometry, CEM43 dose tests
+# tests/test_hyperpolarized.py       —  27  HP 13C kPL fitting, AER, T1-correction tests
+# tests/test_mrsi.py                 —  32  MRSI FID processing, metabolite map tests
+# tests/test_uncertainty.py          —  29  bootstrap CI, Monte Carlo, error propagation tests
+# tests/test_longitudinal.py         —  32  % change, Z-score, Jacobian, ROI summary tests
+# tests/test_dicom_bridge.py         —  26  DICOM read/extract/rescale/write tests
+# tests/test_cli.py                  —  50  CLI argparse subcommand parsing tests
+#                                        ———
+#                                        723  total (1 skipped: pywt optional)
+```
+
+Test categories:
+- **Physics formula verification** — SE signal, IR null, FLAIR TI, Buxton CBF,
+  Patlak linearisation, MTR formula, Dixon water/fat, Rician VST
+- **Model parameter recovery** — Tofts Ktrans/ve within 1–2% on noiseless data,
+  DKI kurtosis, Patlak Ki/Vp, bSSFP SOS formula
+- **ARIA grading invariants** — all grade transitions, action thresholds,
+  synthetic lesion detection, subtraction mode suppression
+- **fMRI analysis** — HRF shape, tSNR, scrubbing logic, bandpass attenuation,
+  ALFF band selectivity, ReHo Kendall's W invariants, seed correlation,
+  GLM activation detection on synthetic BOLD
+- **Species parameter ordering** — CBF_MAX (rodent > NHP > human),
+  NODDI d_par (human > NHP > rodent), N4 shrink_factor, relaxivity vs field,
+  FLAIR null TI shorter for NHP than human
+- **pydce submodules** — util (Otsu bin-centre regression, dictmerge, pad_to_size),
+  semiquant (enhancement formula, CSV round-trip, wash-in NaN invariant),
+  aif_fitting (parameter recovery, IDIF extraction), NIfTIMask, QIBA grid
+- **Atlas / tumour / summary** — `extract_roi_table` stat correctness, bilateral merge,
+  `AtlasManager` metadata, `TumorMasks` sub-region geometry, `classify_pseudoprogression`
+  majority-vote logic, `QuantSummary` row accumulation, ICC, filter, CSV write
+- **Radiomics** — IBSI first-order features, GLCM Haralick contrast/homogeneity/energy,
+  shape sphericity/elongation/flatness (inertia tensor), wavelet subband statistics
+- **Group analysis** — voxelwise Welch/paired t-test vs scipy ground truth, max-T FWER,
+  BH rank formula, TFCE cluster scoring, mixed-effects ROI group comparison
+- **CEST/APT** — Z-spectrum normalisation, WASSR B0 shift recovery within 0.5 ppm,
+  MTR_asym symmetry invariant, 3-pool Lorentzian amplitude/width recovery
+- **Liver qMRI** — log-linear R2\* recovery within 5%, PDFF 3-point Dixon formula,
+  Wood2005/Rydahl2018 LIC models, steatosis/iron grading 0–3/0–4
+- **Cardiac mapping** — MOLLI T1 recovery within 1%, T2\*/R2\* consistency, ECV analytic
+  formula, AHA 16-segment mean values, headless bullseye rendering
+- **Physiological noise** — RETROICOR phase range [0, 2π], cos/sin orthogonality,
+  HRV non-negativity, RVT amplitude scaling, apply_retroicor R² finite in mask
+- **Tractography** — FACT/RK4 direction follows PEV, length ≤ max_length + 2 steps,
+  tract profile uniform-FA constant, bundle n_streamlines count, empty-bundle grace
+- **Phantom QC** — SNR scales with signal, PIU = 100% for flat phantom, geometric ratio
+  self-consistency, NIST sphere % error, pass/fail thresholds (ACR 82%/1mm/2.5%)
+- **MRI thermometry** — PRF-shift formula (Δφ/α·γ·B0·TE·2π), T1 slope ΔT, B0-scaling
+  invariant, CEM43 Sapareto-Dewey exact check, lethal mask ≥ 240 min
+- **Hyperpolarized 13C** — Bloch-McConnell simulation (zero kPL → no lactate, mass
+  conservation), kPL recovery within 10%, AER increases with kPL, T1-correction flat
+- **MRSI** — FID apodisation shape, FFT peak bin, zero-fill doubling, water-peak
+  alignment, metabolite integration, NAA/Cr ratio non-zero for realistic spectrum
+- **Uncertainty** — bootstrap/MC CI contains true value, width narrows with more
+  samples, higher noise → wider CI, Gaussian error propagation zero-std invariant
+- **Longitudinal** — % change exact formula, Z-score two-std invariant, identity
+  warp J = 1, Jacobian fold mask empty for zero-displacement, ROI summary per-region
+- **DICOM bridge** — tag extraction (TE/TR/flip-angle/B0), missing tag → None,
+  rescale slope/intercept, TE-sorted grouping, nibabel NIfTI round-trip
+- **CLI** — all 11 subcommand parsers accept correct args, `--outdir` defaults to `"output"`,
+  missing required args raise SystemExit, help lists all subcommands
+
+---
+
+## Dependencies
+
+### Core
+
+| Package | Purpose |
+|---------|---------|
+| `numpy >= 2.0` | Array operations |
+| `scipy >= 1.13` | Curve fitting, NNLS, signal processing |
+| `antspyx >= 0.4.2` | NIfTI I/O, N4 bias correction, image registration |
+| `lmfit >= 1.2` | Tofts / Patlak model fitting with confidence intervals |
+| `matplotlib >= 3.8` | QC plots and diagnostic figures |
+| `tqdm >= 4.66` | Progress bars for per-voxel loops |
+
+### Optional extras
+
+| Extra | Packages | Enables |
+|-------|---------|---------|
+| `dl` | `tensorflow >= 2.12` (+ antspynet manually) | All 14 ANTsPyNet segmentation models |
+| `accel` | `numba >= 0.60`, `joblib >= 1.4` | NODDI 3–5× speedup, parallel voxel loops |
+| `notebook` | `jupyterlab >= 4.2`, `ipykernel`, `ipywidgets` | Jupyter notebook environment |
+| `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy` | Testing and linting |
+
+### Optional system tools (pure-Python fallbacks available)
+
+| Tool | Purpose |
+|------|---------|
+| FSL `topup` / `eddy_openmp` | B0 distortion + eddy correction for DWI |
+| MRtrix3 `mrdegibbs` | Gibbs ringing correction |
+| HCP `gradient_unwarp.py` | Gradient nonlinearity correction |
+
+---
+
+## Known limitations
+
+- **NHP segmentation:** ANTsPyNet models are trained on human data.
+  For macaque, use template registration (NMT v2.0 + D99) rather than DL segmentation.
+  No pre-trained NHP DL models are currently available in ANTsPyNet.
+- **Rodent segmentation:** Mouse models (`segment_rodent_brain`, `segment_mouse_parcellation`)
+  use ANTsPyNet DevCCF-based weights; rat models are not available — the Otsu + morphological
+  cleanup fallback is used for rat, with a `UserWarning` advising template-based segmentation.
+- **pydce DICOM I/O:** Direct DICOM loading requires pydicom.
+  The workflow is NIfTI-first; DICOM conversion with dcm2niix is recommended upstream.
+- **DCE Parker AIF:** validated for human brain at 3T only.
+  For NHP or rodent studies always measure an IDIF; `species_params.DCE_AIF_RECOMMENDATION`
+  returns `"IDIF"` for both NHP and rodent.
+- **ASL species defaults:** module-level constants in `asl_mapping.py` are human 3T values.
+  A `UserWarning` is raised when `t1b_s` is not explicitly supplied. Always pass
+  `t1b_s`, `alpha`, and `cbf_max` from `species_params.get_asl_constants()` for
+  non-human data.
+- **NODDI `d_par` defaults:** `NODDIModel` defaults to `d_par=1.7e-3 mm²/s` (human WM,
+  Zhang 2012). For NHP use `1.5e-3` (Jbabdi 2015); for rodent use `1.2e-3`
+  (Jelescu 2016). No warning is raised — the correct value must be supplied explicitly.
+- **B0 drift Hz estimation:** `correct_b0_drift()` with `method="registration"` returns
+  `nan` for `drift_hz` values when `PixelBandwidth` is absent from the JSON sidecar or
+  when the `itk` Python package is not installed. The corrected image is still produced
+  correctly; only the Hz-unit drift estimate is unavailable.
+- **`dl` extra — antspynet must be installed manually:** `antspynet 0.3.2`
+  (the latest on PyPI) declares `antspyx>=0.6.1` as a dependency, which conflicts
+  with the `antspyx<0.6` wheel cap for macOS 12 x86_64.  It is therefore excluded
+  from the `dl` optional-dependencies list and must be installed separately:
+  ```bash
+  pip install antspynet   # needs Xcode CLT on macOS 12 x86_64 for the antspyx source build
+  ```
+  On macOS 13+, modern Linux, or Windows with a compiler, this installs without issue.
+
+---
+
+## References
+
+| Model / method | Reference |
+|----------------|-----------|
+| Tofts / Extended Tofts | Tofts PS et al. (1999). *J Magn Reson Imaging* 10:223–232 |
+| Parker AIF | Parker GJ et al. (2006). *Magn Reson Med* 56:993–1000 |
+| Patlak | Patlak CS et al. (1983). *J Cereb Blood Flow Metab* 3:1–7 |
+| 2CXM | Sourbron SP & Buckley DL (2012). *Magn Reson Med* 66:735–745 |
+| NODDI | Zhang H et al. (2012). *NeuroImage* 61:1000–1016 |
+| DKI | Jensen JH et al. (2005). *Magn Reson Med* 53:1432–1440 |
+| IVIM | Le Bihan D et al. (1988). *Radiology* 168:497–505 |
+| Buxton ASL | Buxton RB et al. (1998). *Magn Reson Med* 40:383–396 |
+| Alsop pCASL | Alsop DC et al. (2015). *Magn Reson Med* 73:102–116 |
+| N4ITK | Tustison NJ et al. (2010). *IEEE TMI* 29:1310–1320 |
+| Kellner Gibbs | Kellner E et al. (2016). *Magn Reson Med* 76:1574–1581 |
+| RETROICOR | Glover GH et al. (2000). *Magn Reson Med* 44:162–167 |
+| Sperling ARIA | Sperling RA et al. (2011). *Alzheimers Dement* 7:367–385 |
+| ANTsX | Tustison NJ et al. (2021). *arXiv* 2104.13159 |
+| SyMRI | Warntjes M et al. (2008). *Magn Reson Med* 60:320–329 |
+| NMT template | Seidlitz J et al. (2018). *Neuron* 100:1400–1414 |
+| Waxholm rat | Papp EA et al. (2014). *NeuroImage* 97:374–386 |

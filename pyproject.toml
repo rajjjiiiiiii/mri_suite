@@ -1,0 +1,89 @@
+[project]
+name = "mri-suite"
+version = "2.0.0"
+description = "Unified MRI quantitative mapping suite: relaxometry (T1/T2/T1rho), diffusion (DWI/DTI/DKI/NODDI/FWE-DTI), DCE-MRI, ASL perfusion, qMT, MRS, fMRI (task GLM, ALFF, ReHo, seed FC), and spatial normalisation"
+readme = "README.md"
+requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspynet on Py3.14/Win
+
+dependencies = [
+    # ── Core numerics ───────────────────────────────────────────────────────
+    "numpy>=2.0",
+    "scipy>=1.13",          # cumulative_trapezoid (≥1.11), modern solver APIs
+
+    # ── Neuroimaging I/O ─────────────────────────────────────────────────────
+    "antspyx>=0.4.2,<0.6",  # NIfTI I/O + ANTs registration; <0.6: no pre-built wheel on macOS 12 x86_64 for ≥0.6
+    "nibabel>=5.2",         # FSL bvec/bval loading, header inspection
+    "pydicom>=2.3",         # DICOM reading (pydce)
+
+    # ── DCE pharmacokinetic fitting ──────────────────────────────────────────
+    "lmfit>=1.2",           # Tofts model fitting with confidence intervals
+
+    # ── Plotting ─────────────────────────────────────────────────────────────
+    "matplotlib>=3.8",
+
+    # ── Tabular data / cohort summaries ─────────────────────────────────────
+    "pandas>=2.0",
+
+    # ── Progress reporting ───────────────────────────────────────────────────
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+# Deep learning segmentation (ANTsPyNet + TensorFlow)
+# NOTE: antspynet requires antspyx>=0.6.1 which conflicts with the antspyx<0.6
+# wheel cap for macOS 12 x86_64.  Install antspynet manually after the extras:
+#   pip install antspynet  (needs Xcode CLT for antspyx source build on macOS 12)
+dl = [
+    "tensorflow>=2.12",
+]
+
+# Faster NODDI dictionary builds and parallel voxel loops
+accel = [
+    "numba>=0.60",          # JIT Watson convolution (NODDI speedup)
+    "joblib>=1.4",          # parallel voxel-loop backend
+]
+
+# Jupyter / notebook support
+notebook = [
+    "ipykernel>=6.29",
+    "ipywidgets>=8.1",
+    "jupyterlab>=4.2",
+]
+
+# Development and testing
+dev = [
+    "pytest>=8.2",
+    "pytest-cov>=5.0",
+    "ruff>=0.4",
+    "mypy>=1.10",
+    "ipykernel>=6.29",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/mri_suite"]
+
+[tool.uv]
+index-url = "https://pypi.org/simple"
+
+# ── Tool config ───────────────────────────────────────────────────────────────
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_return_any = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts   = "-v --tb=short"

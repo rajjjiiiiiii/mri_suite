@@ -1,0 +1,692 @@
+"""
+pydce.fitting
+=============
+Per-voxel DCE model fitting with:
+
+  - Spatial p0 initialisation  (fast Kt pre-estimate seeds per-voxel starting values)
+  - Fit retry on failure       (widens bounds and retries once before writing NaN)
+  - Bolus delay fitting        (tau shift of Cp as a free per-voxel parameter)
+  - Noise-normalised chi-sq    (sigma estimated from pre-contrast frames)
+  - R² goodness-of-fit map
+  - Ktrans-ve correlation map  (flags poorly conditioned voxels)
+"""
+
+from __future__ import annotations
+
+__all__ = [
+    "fit",
+    "fit_scipy",
+    "get_confidence_interval",
+    "calculate_chisq",
+    "calculate_r2",
+    "estimate_noise_sigma",
+    "select_model_aic",
+    "estimate_kt_spatial",
+]
+
+
+import numpy as np
+from scipy.ndimage import gaussian_filter
+from scipy.optimize import curve_fit
+from tqdm import tqdm
+
+from .models import tofts, tofts_extended
+
+# ============================================================================
+# Spatial p0 initialisation
+# ============================================================================
+
+def estimate_kt_spatial(t: np.ndarray, cp: np.ndarray, ct: np.ndarray,
+                         smooth_fwhm_vox: float = 2.0,
+                         spatial_shape: tuple | None = None) -> np.ndarray:
+    """
+    Fast per-voxel Ktrans pre-estimate by fitting a mono-exponential uptake
+    to the post-peak portion of each tissue curve.
+
+    Used to seed the starting value of Ktrans in the full Tofts fit, replacing
+    the uniform scalar p0 that causes unnecessary convergence failures in
+    low-uptake voxels and overshoot in high-uptake ones.
+
+    Parameters
+    ----------
+    t : (N_tp,) time vector in seconds
+    cp : (N_tp,) AIF concentration
+    ct : (N_voxels, N_tp) tissue concentration
+    smooth_fwhm_vox : float
+        Gaussian smoothing FWHM (voxels) applied after estimation to reduce
+        noise in the seed map.
+    spatial_shape : tuple or None
+        Original (x, y, z) shape for reshaping before smoothing.
+        If None, smoothing is skipped.
+
+    Returns
+    -------
+    kt_seed : (N_voxels,) per-voxel Ktrans starting value (s^-1)
+    """
+    N, n_tp = ct.shape
+    cp_auc = np.trapz(cp, t) if hasattr(np, 'trapz') else np.trapezoid(cp, t)
+    if cp_auc <= 0:
+        return np.full(N, 0.01)
+
+    # Fast estimate: Kt ≈ AUC(ct) / AUC(cp) (zeroth-order approximation)
+    try:
+        _trapz = np.trapezoid
+    except AttributeError:
+        _trapz = np.trapz
+
+    ct_auc = _trapz(np.clip(ct, 0, None), t, axis=1)
+    kt_seed = np.clip(ct_auc / cp_auc, 1e-5, 1.0)
+
+    # Smooth in 3-D if spatial shape provided
+    if spatial_shape is not None and len(spatial_shape) == 3:
+        sigma = smooth_fwhm_vox / (2 * np.sqrt(2 * np.log(2)))
+        kt_seed = gaussian_filter(
+            kt_seed.reshape(spatial_shape), sigma=sigma
+        ).reshape(N)
+
+    return kt_seed
+
+
+# ============================================================================
+# Bolus delay model wrappers
+# ============================================================================
+
+def _shift_cp(cp: np.ndarray, t: np.ndarray, tau: float) -> np.ndarray:
+    """
+    Linearly interpolate Cp shifted by tau seconds (tau >= 0 delays the AIF).
+    Returns a new Cp array on the same time grid.
+    """
+    t_shifted = t - tau
+    return np.interp(t, t_shifted, cp, left=0.0)
+
+
+def _tofts_delayed(t, tau, Kt, ve, cp):
+    """
+    Standard Tofts model with bolus arrival delay.
+
+    Shifts the AIF by tau seconds (using linear interpolation) before
+    evaluating the Standard Tofts model.  Used in the second-pass bolus
+    delay fitting performed by ``fit()`` when BolusDelay is enabled.
+
+    Parameters
+    ----------
+    t   : (N,) time in minutes.
+    tau : float  Bolus delay in minutes.
+    Kt  : float  Ktrans (min⁻¹).
+    ve  : float  EES volume fraction.
+    cp  : (N,)   AIF plasma concentration (mM).
+    """
+    return tofts(t, _shift_cp(cp, t, tau), Kt=Kt, ve=ve)
+
+
+def _tofts_extended_delayed(t, tau, Kt, ve, vp, cp):
+    """
+    Extended Tofts model with bolus arrival delay.
+
+    Shifts the AIF by tau seconds before evaluating the Extended Tofts model.
+    Adds vp (plasma volume fraction) relative to _tofts_delayed.
+
+    Parameters
+    ----------
+    t   : (N,) time in minutes.
+    tau : float  Bolus delay in minutes.
+    Kt  : float  Ktrans (min⁻¹).
+    ve  : float  EES volume fraction.
+    vp  : float  Plasma volume fraction.
+    cp  : (N,)   AIF plasma concentration (mM).
+    """
+    return tofts_extended(t, _shift_cp(cp, t, tau), Kt=Kt, ve=ve, vp=vp)
+
+
+# ============================================================================
+# Main fit function
+# ============================================================================
+
+def fit(
+    model,
+    t: np.ndarray,
+    cp: np.ndarray,
+    ct: np.ndarray,
+    p0: dict | None = None,
+    plims: dict | None = None,
+    spatial_shape: tuple | None = None,
+    spatial_init: bool = False,
+    spatial_init_smooth: float = 2.0,
+    fit_delay: bool = False,
+    delay_max_s: float = 30.0,
+    fit_retry: bool = True,
+    retry_bound_scale: float = 5.0,
+    **kwargs,
+):
+    """
+    Solve tissue model for each voxel and return parameter maps.
+
+    Parameters
+    ----------
+    model : lmfit.Model
+        DCE model — MODEL_TOFTS, MODEL_TOFTS_EXTENDED, MODEL_PATLAK, or MODEL_2CXM.
+    t : (N_tp,) time vector in **minutes** (Tofts model convention).
+    cp : (N_tp,) AIF plasma concentration.
+    ct : (N_voxels, N_tp) tissue concentration.
+    p0 : dict, optional
+        Override starting values for named parameters.
+    plims : dict, optional
+        Override (min, max) bounds for named parameters.
+    spatial_shape : tuple or None
+        Original (x, y, z) volume shape, required for spatial smoothing.
+    spatial_init : bool
+        Seed Ktrans p0 from a fast per-voxel pre-estimate.
+    spatial_init_smooth : float
+        Gaussian smoothing FWHM (voxels) applied to the Kt seed map.
+    fit_delay : bool
+        Fit bolus arrival delay tau (seconds) as a free per-voxel parameter.
+    delay_max_s : float
+        Upper bound on delay (seconds). Default 30.
+    fit_retry : bool
+        On convergence failure, retry once with bounds scaled by retry_bound_scale.
+    retry_bound_scale : float
+        Factor to scale parameter bounds on retry.
+    **kwargs
+        Passed through to lmfit Model.fit().
+
+    Returns
+    -------
+    param_maps : dict
+        Fitted parameter maps keyed by parameter name.
+        When fit_delay=True, includes 'tau' (seconds).
+    ci_maps : dict
+        95 % CI half-widths for each fitted parameter.
+    """
+    if p0 is None:
+        p0 = {}
+    if plims is None:
+        plims = {}
+
+    N, n_tp = ct.shape
+    param_names = model.param_names
+    param_maps = {x: np.zeros(N) for x in param_names}
+    ci_maps    = {x: np.zeros(N) for x in param_names}
+    if fit_delay:
+        param_maps['tau'] = np.zeros(N)
+        ci_maps['tau']    = np.zeros(N)
+
+    # ── Spatial p0 seed for Ktrans ───────────────────────────────────────────
+    if spatial_init:
+        kt_seed = estimate_kt_spatial(
+            t, cp, ct,
+            smooth_fwhm_vox = spatial_init_smooth,
+            spatial_shape   = spatial_shape,
+        )
+    else:
+        kt_seed = None
+
+    # ── Per-voxel loop ───────────────────────────────────────────────────────
+    for idx in tqdm(range(N)):
+        params = model.make_params()
+        for param in param_names:
+            if param == 'Kt':
+                default_val = float(kt_seed[idx]) if kt_seed is not None else 0.01
+                params[param].set(value=default_val, min=0, max=1.0)
+            else:
+                params[param].set(value=0.01, min=0, max=1)
+            if param in plims:
+                params[param].set(min=plims[param][0], max=plims[param][1])
+            if param in p0:
+                params[param].set(value=p0[param])
+
+        success = False
+
+        # First attempt
+        try:
+            lmres  = model.fit(ct[idx, :], params, t=t, Cp=cp, **kwargs)
+            ci_res = get_confidence_interval(lmres)
+            for param in param_names:
+                param_maps[param][idx] = lmres.best_values[param]
+                ci_maps[param][idx]    = ci_res[param]
+            success = True
+        except Exception:
+            pass
+
+        # Retry with widened bounds
+        if not success and fit_retry:
+            try:
+                params_retry = model.make_params()
+                for param in param_names:
+                    lo = params[param].min
+                    hi = params[param].max
+                    val = params[param].value
+                    lo_r = lo * retry_bound_scale if lo > 0 else lo
+                    hi_r = hi * retry_bound_scale
+                    params_retry[param].set(value=val, min=lo_r, max=hi_r)
+                lmres  = model.fit(ct[idx, :], params_retry, t=t, Cp=cp, **kwargs)
+                ci_res = get_confidence_interval(lmres)
+                for param in param_names:
+                    param_maps[param][idx] = lmres.best_values[param]
+                    ci_maps[param][idx]    = ci_res[param]
+                success = True
+            except Exception:
+                pass
+
+        if not success:
+            for param in param_names:
+                param_maps[param][idx] = np.nan
+                ci_maps[param][idx]    = np.nan
+
+    # ── Post-loop: warn if no voxels converged ───────────────────────────────
+    n_finite = sum(
+        int(np.isfinite(param_maps[p]).sum())
+        for p in param_names
+    )
+    if n_finite == 0:
+        import warnings
+        warnings.warn(
+            "pydce.fitting.fit(): zero voxels converged — all output maps are NaN. "
+            "Check that the concentration maps (ct) are non-zero and finite, that "
+            "the AIF (cp) has a clear bolus peak, and that the contrast_tp index "
+            "correctly separates pre-contrast from post-contrast frames.",
+            UserWarning, stacklevel=2,
+        )
+
+        # ── Bolus delay fit (scipy, post-lmfit) ──────────────────────────────
+        # Bolus delay is fitted as a second pass after lmfit converges.
+        # We use scipy.optimize.curve_fit (not lmfit) because adding tau
+        # as a free parameter in lmfit would increase the parameter count
+        # and destabilise the primary fit.  Instead we seed the delay at
+        # tau=0, fix Kt and ve from the lmfit result as the starting point,
+        # and allow the optimizer to refine all three simultaneously.
+        # The updated Kt/ve from this corrected fit replace the lmfit values.
+        if fit_delay:
+            Kt_est = param_maps['Kt'][idx]
+            ve_est = param_maps['ve'][idx]
+            extended = 'vp' in param_names
+            vp_est = param_maps['vp'][idx] if extended else None
+
+            if np.isnan(Kt_est):
+                param_maps['tau'][idx] = np.nan
+                ci_maps['tau'][idx]    = np.nan
+            else:
+                try:
+                    if extended:
+                        def _f(t_, tau, Kt, ve, vp):
+                            return _tofts_extended_delayed(t_, tau, Kt, ve, vp, cp)
+                        p0_d = [0.0, Kt_est, ve_est, vp_est]
+                        lo_d = [0.0, 0.0,    0.0,    0.0   ]
+                        hi_d = [delay_max_s, 1.0, 1.0, 1.0]
+                    else:
+                        def _f(t_, tau, Kt, ve):
+                            return _tofts_delayed(t_, tau, Kt, ve, cp)
+                        p0_d = [0.0, Kt_est, ve_est]
+                        lo_d = [0.0, 0.0,    0.0   ]
+                        hi_d = [delay_max_s, 1.0, 1.0]
+
+                    popt_d, pcov_d = curve_fit(
+                        _f, t, ct[idx, :],
+                        p0     = p0_d,
+                        bounds = (lo_d, hi_d),
+                        maxfev = 3000,
+                    )
+                    param_maps['tau'][idx] = float(popt_d[0])
+                    # Update Kt and ve from the delay-corrected fit
+                    param_maps['Kt'][idx] = float(popt_d[1])
+                    param_maps['ve'][idx] = float(popt_d[2])
+                    if extended and vp_est is not None:
+                        param_maps['vp'][idx] = float(popt_d[3])
+                    perr_d = np.sqrt(np.diag(pcov_d))
+                    ci_maps['tau'][idx] = float(perr_d[0]) * 1.96
+                except Exception:
+                    param_maps['tau'][idx] = np.nan
+                    ci_maps['tau'][idx]    = np.nan
+
+    return param_maps, ci_maps
+
+
+def fit_scipy(ct, cp, t, extended=False):
+    """
+    Solve tissue model for each voxel using scipy.optimize.curve_fit.
+    Kept for backward compatibility; prefer fit() for new code.
+    """
+    N, ndyn = ct.shape
+    Kt = np.zeros(N)
+    ve = np.zeros(N)
+    Kt_cov = np.zeros(N)
+    ve_cov = np.zeros(N)
+
+    if extended:
+        vp = np.zeros(N)
+        vp_cov = np.zeros(N)
+        def fit_func(t, Kt, ve, vp):
+            return tofts_extended(t, cp, Kt=Kt, ve=ve, vp=vp)
+        coef0        = [0.01, 0.01, 0.01]
+        popt_default = [-1, -1, -1]
+        pcov_default = np.ones((3, 3))
+    else:
+        def fit_func(t, Kt, ve):
+            return tofts(t, cp, Kt=Kt, ve=ve)
+        coef0        = [0.01, 0.01]
+        popt_default = [-1, -1]
+        pcov_default = np.ones((2, 2))
+
+    for idx in tqdm(range(N)):
+        try:
+            popt, pcov = curve_fit(fit_func, t, ct[idx, :], p0=coef0)
+        except RuntimeError:
+            popt = popt_default
+            pcov = pcov_default
+        Kt[idx] = popt[0]
+        ve[idx] = popt[1]
+        try:
+            Kt_cov[idx] = pcov[0, 0]
+            ve_cov[idx] = pcov[1, 1]
+        except TypeError:
+            pass
+        if extended:
+            vp[idx] = popt[2]
+            vp_cov[idx] = pcov[2, 2]
+
+    params = [Kt, ve]
+    stds = [np.sqrt(Kt_cov), np.sqrt(ve_cov)]
+    if extended:
+        params.append(vp)
+        stds.append(np.sqrt(vp_cov))
+    return params, stds
+
+
+# ============================================================================
+# Confidence intervals
+# ============================================================================
+
+def get_confidence_interval(lmres) -> dict:
+    """
+    95 % CI half-widths from lmfit ModelResult covariance matrix.
+    Returns {param: half-width}; NaN when covariance is unavailable.
+    """
+    if lmres.covar is not None:
+        se = np.sqrt(np.diag(lmres.covar)) * 1.96
+    else:
+        se = np.full(len(lmres.params), np.nan)
+    return dict(zip(lmres.var_names, se))
+
+
+# ============================================================================
+# Goodness-of-fit metrics
+# ============================================================================
+
+def calculate_chisq(
+    model,
+    t: np.ndarray,
+    cp: np.ndarray,
+    ct: np.ndarray,
+    noise_sigma: np.ndarray | None = None,
+    **kwargs,
+) -> np.ndarray:
+    """
+    Noise-normalised reduced chi-squared goodness-of-fit map.
+
+    When noise_sigma is provided (estimated from pre-contrast frames),
+    chi-squared is properly normalised:
+
+        chi2 = (1 / dof) * sum((observed - predicted)^2 / sigma^2)
+
+    where dof = N_timepoints - N_params - 1.
+
+    When noise_sigma is None, falls back to the original shift-based
+    approximation (preserved for backward compatibility).
+
+    Parameters
+    ----------
+    model : lmfit.Model
+    t : (N_tp,) time vector
+    cp : (N_tp,) AIF
+    ct : (N_voxels, N_tp) tissue concentrations
+    noise_sigma : (N_voxels,) or None
+        Per-voxel noise standard deviation estimated from pre-contrast frames.
+        Compute with estimate_noise_sigma().
+    **kwargs
+        Fitted parameter arrays keyed by model parameter name.
+
+    Returns
+    -------
+    chisq : (N_voxels,)
+    """
+    ntp     = ct.shape[1]
+    n_params = len(model.param_names)
+    dof      = max(ntp - n_params - 1, 1)
+    chisq    = np.zeros(ct.shape[0])
+
+    for i in range(ct.shape[0]):
+        params  = {x: kwargs.get(x)[i] for x in model.param_names}
+        s       = ct[i, :]
+        p       = model.func(t, cp, **params)
+        resid   = s[1:] - p[1:]   # exclude t=0 (model always predicts 0)
+
+        if noise_sigma is not None and np.isfinite(noise_sigma[i]) and noise_sigma[i] > 0:
+            chisq[i] = np.sum(resid ** 2 / noise_sigma[i] ** 2) / dof
+        else:
+            # Legacy: shift-normalised approximation
+            shift   = 1.0
+            s_shift = s[1:] + shift
+            p_shift = p[1:] + shift
+            chisq[i] = np.sum((s_shift - p_shift) ** 2 / p_shift) / dof
+
+    return chisq
+
+
+def calculate_r2(
+    model,
+    t: np.ndarray,
+    cp: np.ndarray,
+    ct: np.ndarray,
+    **kwargs,
+) -> np.ndarray:
+    """
+    R² (coefficient of determination) goodness-of-fit map.
+
+    R² = 1 - SS_res / SS_tot
+
+    Scale-free complement to chi-squared: R²=1 is perfect fit, R²=0 means
+    the model explains no variance beyond the mean.
+
+    Parameters
+    ----------
+    model, t, cp, ct, **kwargs : same as calculate_chisq
+
+    Returns
+    -------
+    r2 : (N_voxels,)  values in (-inf, 1]
+    """
+    r2 = np.zeros(ct.shape[0])
+    for i in range(ct.shape[0]):
+        params  = {x: kwargs.get(x)[i] for x in model.param_names}
+        s       = ct[i, 1:]
+        p       = model.func(t, cp, **params)[1:]
+        ss_res  = np.sum((s - p) ** 2)
+        ss_tot  = np.sum((s - s.mean()) ** 2)
+        r2[i]   = 1.0 - ss_res / ss_tot if ss_tot > 0 else np.nan
+    return r2
+
+
+def calculate_kt_ve_correlation(ci_maps: dict, param_maps: dict) -> np.ndarray:
+    """
+    Estimate the Ktrans-ve correlation coefficient from the CI maps.
+
+    A full per-voxel covariance matrix isn't stored by lmfit in the
+    current pipeline, so we use a proxy: the ratio of CI width to fitted
+    value as a condition index.  Voxels where both Kt and ve have
+    CI/value > 1 (i.e. CI wider than the fitted value itself) are flagged
+    as poorly conditioned — this is a reliable indicator of high
+    cross-parameter correlation.
+
+    Returns a binary mask: 1 = poorly conditioned, 0 = acceptable.
+
+    Parameters
+    ----------
+    ci_maps : dict with keys 'Kt' and 've' (95 % CI half-widths, same shape as maps)
+    param_maps : dict with keys 'Kt' and 've' (fitted values)
+
+    Returns
+    -------
+    corr_mask : np.ndarray  Boolean array, same shape as param_maps['Kt'].
+    """
+    Kt = param_maps['Kt']
+    ve = param_maps['ve']
+    Kt_ci = ci_maps['Kt']
+    ve_ci = ci_maps['ve']
+
+    with np.errstate(divide='ignore', invalid='ignore'):
+        kt_rel = np.where(Kt > 0, Kt_ci / Kt, np.inf)
+        ve_rel = np.where(ve > 0, ve_ci / ve, np.inf)
+
+    # Flag as poorly conditioned if either relative CI exceeds 100 %
+    corr_mask = (kt_rel > 1.0) | (ve_rel > 1.0) | ~np.isfinite(kt_rel) | ~np.isfinite(ve_rel)
+    return corr_mask.astype(np.float32)
+
+
+def estimate_noise_sigma(
+    signal: np.ndarray,
+    contrast_index: int,
+) -> np.ndarray:
+    """
+    Estimate per-voxel noise standard deviation from pre-contrast frames.
+
+    Uses the standard deviation of the signal across pre-contrast timepoints,
+    which is a valid noise estimator when pre-contrast signal is approximately
+    stationary.
+
+    Parameters
+    ----------
+    signal : np.ndarray, shape (N_voxels, N_tp) or (x, y, z, N_tp)
+        Raw signal intensity array.
+    contrast_index : int
+        Index of contrast arrival. Frames [0, contrast_index) are used.
+
+    Returns
+    -------
+    sigma : np.ndarray, shape (N_voxels,)
+        Per-voxel noise standard deviation. Minimum-clipped to 1e-9.
+    """
+    if signal.ndim == 4:
+        nx, ny, nz, nt = signal.shape
+        signal = signal.reshape(-1, nt)
+
+    if contrast_index < 2:
+        # Not enough pre-contrast frames for std — return unit sigma
+        return np.ones(signal.shape[0])
+
+    sigma = signal[:, :contrast_index].std(axis=1)
+    return np.clip(sigma, 1e-9, None)
+
+
+# ============================================================================
+# AIC-based model selection
+# ============================================================================
+
+def calculate_aic(
+    model,
+    t: np.ndarray,
+    cp: np.ndarray,
+    ct: np.ndarray,
+    **kwargs,
+) -> np.ndarray:
+    """
+    Akaike Information Criterion (AIC) for a fitted DCE model.
+
+    AIC = N * ln(SS_res / N) + 2 * k
+
+    where N = number of timepoints (excluding t=0), k = number of free
+    parameters, and SS_res is the sum of squared residuals.
+
+    Lower AIC = better model (accounting for parameter count).  The
+    difference ΔAIC = AIC_complex - AIC_simple is used to decide whether
+    the extra parameter in the Extended Tofts model is justified:
+        ΔAIC < -2   → Extended Tofts preferred
+        ΔAIC > +2   → Standard Tofts preferred
+        |ΔAIC| ≤ 2  → models are essentially equivalent; prefer simpler
+
+    Parameters
+    ----------
+    model : lmfit.Model
+    t : (N_tp,) time vector in minutes
+    cp : (N_tp,) AIF plasma concentration
+    ct : (N_voxels, N_tp) tissue concentrations
+    **kwargs
+        Fitted parameter arrays keyed by model parameter name.
+
+    Returns
+    -------
+    aic : (N_voxels,)
+    """
+    k    = len(model.param_names)  # number of free parameters
+    aic  = np.full(ct.shape[0], np.nan)
+
+    for i in range(ct.shape[0]):
+        params = {x: kwargs.get(x)[i] for x in model.param_names}
+        s      = ct[i, 1:]
+        p      = model.func(t, cp, **params)[1:]
+        N      = len(s)
+        ss_res = np.sum((s - p) ** 2)
+        if N > 0 and ss_res > 0:
+            aic[i] = N * np.log(ss_res / N) + 2 * k
+
+    return aic
+
+
+def select_model_aic(
+    t: np.ndarray,
+    cp: np.ndarray,
+    ct: np.ndarray,
+    res_standard: dict,
+    res_extended: dict,
+    model_standard,
+    model_extended,
+    delta_aic_threshold: float = 2.0,
+) -> dict:
+    """
+    Per-voxel AIC-based selection between Standard and Extended Tofts.
+
+    For each voxel, computes AIC for both models and selects the simpler
+    model (Standard) unless the Extended model's AIC is lower by more than
+    delta_aic_threshold.
+
+    Parameters
+    ----------
+    t : (N_tp,) time in minutes
+    cp : (N_tp,) AIF
+    ct : (N_voxels, N_tp) tissue concentrations
+    res_standard : dict   fitted parameters for Standard Tofts {Kt, ve}
+    res_extended : dict   fitted parameters for Extended Tofts {Kt, ve, vp}
+    model_standard : lmfit.Model
+    model_extended : lmfit.Model
+    delta_aic_threshold : float
+        Extended Tofts chosen only when AIC_extended < AIC_standard - threshold.
+        Default 2.0 (conventional threshold for meaningful AIC difference).
+
+    Returns
+    -------
+    dict with keys:
+        'aic_standard'    : (N_voxels,)  AIC for Standard Tofts
+        'aic_extended'    : (N_voxels,)  AIC for Extended Tofts
+        'delta_aic'       : (N_voxels,)  AIC_extended - AIC_standard
+        'selected'        : (N_voxels,)  int8  0=Standard, 1=Extended
+        'selected_params' : dict  parameter maps from the selected model
+                            (Kt, ve, vp where vp=0 for Standard-selected voxels)
+    """
+    aic_s = calculate_aic(model_standard, t, cp, ct, **res_standard)
+    aic_e = calculate_aic(model_extended, t, cp, ct, **res_extended)
+    delta = aic_e - aic_s   # negative → extended is better
+
+    # 0 = Standard selected, 1 = Extended selected
+    selected = (delta < -delta_aic_threshold).astype(np.int8)
+
+    N = ct.shape[0]
+    # Build merged parameter maps: use Extended values where selected, else Standard
+    Kt_sel = np.where(selected, res_extended['Kt'], res_standard['Kt'])
+    ve_sel = np.where(selected, res_extended['ve'], res_standard['ve'])
+    vp_sel = np.where(selected.astype(bool), res_extended.get('vp', np.zeros(N)), 0.0)
+
+    return {
+        'aic_standard':    aic_s,
+        'aic_extended':    aic_e,
+        'delta_aic':       delta,
+        'selected':        selected,
+        'selected_params': {'Kt': Kt_sel, 've': ve_sel, 'vp': vp_sel},
+    }

@@ -1,0 +1,484 @@
+"""
+Hyperpolarized 13C MRI Kinetic Modelling
+=========================================
+Bloch-McConnell two-site exchange modelling for hyperpolarized (HP) 13C MRI,
+with emphasis on pyruvate-to-lactate exchange (kPL).
+
+Physics background
+------------------
+Hyperpolarized 13C pyruvate is injected and its conversion to lactate is
+monitored in vivo.  The governing ODEs (simplified Bloch-McConnell) are:
+
+    dP/dt = -R1P * P - kPL * P
+    dL/dt = -R1L * L + kPL * P
+
+where P = pyruvate signal, L = lactate signal, R1P = 1/T1_pyr, R1L = 1/T1_lac,
+and kPL is the forward exchange rate constant (s⁻¹).
+
+Discrete-time (forward Euler) solution over one TR:
+
+    P(t+TR) = P(t) * exp(-(R1P + kPL) * TR)
+    L(t+TR) = L(t) * exp(-R1L * TR)
+              + kPL * P(t) * (1 - exp(-(R1L - R1P - kPL) * TR))
+                / (R1L - R1P - kPL)
+
+When the denominator |R1L - R1P - kPL| < ε a numerically stable fallback is
+used:
+
+    L(t+TR) ≈ L(t) * exp(-R1L * TR) + kPL * P(t) * TR * exp(-R1L * TR)
+
+Quick start
+-----------
+    from mri_suite.methods.hyperpolarized_mri import simulate_hp_exchange, fit_kPL
+    from mri_suite.methods.hyperpolarized_mri import compute_apparent_exchange_rate
+    from mri_suite.methods.hyperpolarized_mri import correct_t1_relaxation, HPResult
+
+    # Simulate
+    sim = simulate_hp_exchange(kPL=0.05, n_timepoints=20, tr_s=3.0)
+
+    # Fit back
+    result = fit_kPL(sim["pyruvate_signal"], sim["lactate_signal"], tr_s=3.0)
+    print(result["kPL_map"])
+"""
+
+from __future__ import annotations
+
+import logging
+
+logger = logging.getLogger(__name__)
+
+import os
+from dataclasses import dataclass
+
+import numpy as np
+from scipy.optimize import curve_fit
+
+# ============================================================================
+# Public API
+# ============================================================================
+__all__ = [
+    "simulate_hp_exchange",
+    "fit_kPL",
+    "compute_apparent_exchange_rate",
+    "correct_t1_relaxation",
+    "HPResult",
+]
+
+# Numerical threshold for denominator near-zero fallback
+_DENOM_EPS = 1e-9
+
+
+# ============================================================================
+# I/O helpers
+# ============================================================================
+
+def _load_image(path: str) -> np.ndarray:
+    """Load a NIfTI via ANTs and return a float32 numpy array (lazy import)."""
+    import ants  # noqa: PLC0415 — intentionally lazy
+    return ants.image_read(str(path)).numpy().astype(np.float32)
+
+
+def _save_nifti(array: np.ndarray, fname: str, outdir: str) -> None:
+    """Save *array* as a NIfTI to *outdir/fname*.  No-op when outdir == ''."""
+    if outdir == "":
+        return
+    import ants  # noqa: PLC0415
+    os.makedirs(outdir, exist_ok=True)
+    img = ants.from_numpy(array.astype(np.float32))
+    ants.image_write(img, os.path.join(outdir, fname))
+    logger.debug("Saved %s to %s", fname, outdir)
+
+
+# ============================================================================
+# Dataclass
+# ============================================================================
+
+@dataclass
+class HPResult:
+    """Container for a complete HP-13C kinetic modelling result.
+
+    Attributes
+    ----------
+    kPL_map : np.ndarray
+        Voxel-wise kPL estimates (x, y, z) or scalar for 1-D input.
+    kPL_std_map : np.ndarray
+        Standard deviation of the kPL fit (same shape as *kPL_map*).
+    aer_map : np.ndarray or None
+        Apparent exchange rate map (optional; same spatial shape).
+    method : str
+        Identifier for the fitting approach used.
+    """
+
+    kPL_map: np.ndarray
+    kPL_std_map: np.ndarray
+    aer_map: np.ndarray | None = None
+    method: str = "bloch_mcconnell"
+
+
+# ============================================================================
+# Simulation
+# ============================================================================
+
+def simulate_hp_exchange(
+    kPL: float,
+    t1_pyr_s: float = 30.0,
+    t1_lac_s: float = 25.0,
+    n_timepoints: int = 20,
+    tr_s: float = 3.0,
+    m0_pyr: float = 1.0,
+    m0_lac: float = 0.0,
+) -> dict:
+    """Simulate forward Bloch-McConnell exchange for HP 13C pyruvate → lactate.
+
+    Uses the discrete-time analytic solution over each TR interval.
+
+    Parameters
+    ----------
+    kPL : float
+        Forward exchange rate constant (s⁻¹).
+    t1_pyr_s : float
+        Longitudinal relaxation time of pyruvate (s).
+    t1_lac_s : float
+        Longitudinal relaxation time of lactate (s).
+    n_timepoints : int
+        Number of time points (acquisitions).
+    tr_s : float
+        Repetition time / time step (s).
+    m0_pyr : float
+        Initial pyruvate magnetisation (arbitrary units).
+    m0_lac : float
+        Initial lactate magnetisation (arbitrary units).
+
+    Returns
+    -------
+    dict
+        ``pyruvate_signal`` — (n_timepoints,) array.
+        ``lactate_signal``  — (n_timepoints,) array.
+        ``time_s``          — (n_timepoints,) array of acquisition times.
+        ``kPL``             — echo of the input kPL value.
+    """
+    if n_timepoints < 1:
+        raise ValueError("n_timepoints must be >= 1.")
+    if tr_s <= 0:
+        raise ValueError("tr_s must be positive.")
+
+    r1p = 1.0 / t1_pyr_s
+    r1l = 1.0 / t1_lac_s
+
+    pyr = np.zeros(n_timepoints, dtype=np.float64)
+    lac = np.zeros(n_timepoints, dtype=np.float64)
+    time = np.arange(n_timepoints, dtype=np.float64) * tr_s
+
+    pyr[0] = float(m0_pyr)
+    lac[0] = float(m0_lac)
+
+    # Pre-compute decay factors for efficiency
+    decay_p = np.exp(-(r1p + kPL) * tr_s)
+    decay_l = np.exp(-r1l * tr_s)
+
+    denom = r1l - r1p - kPL
+
+    for t in range(n_timepoints - 1):
+        p_now = pyr[t]
+        l_now = lac[t]
+
+        p_next = p_now * decay_p
+
+        if abs(denom) < _DENOM_EPS:
+            # Numerically stable fallback (L'Hopital / Taylor)
+            l_next = l_now * decay_l + kPL * p_now * tr_s * decay_l
+        else:
+            l_next = (
+                l_now * decay_l
+                + kPL * p_now * (1.0 - np.exp(-denom * tr_s)) / denom
+            )
+
+        pyr[t + 1] = p_next
+        lac[t + 1] = l_next
+
+    logger.info(
+        "simulate_hp_exchange: kPL=%.4f, n=%d, TR=%.2f s",
+        kPL, n_timepoints, tr_s,
+    )
+    return {
+        "pyruvate_signal": pyr.astype(np.float64),
+        "lactate_signal":  lac.astype(np.float64),
+        "time_s":          time,
+        "kPL":             float(kPL),
+    }
+
+
+# ============================================================================
+# kPL fitting
+# ============================================================================
+
+def _build_lactate_model(tr_s: float, t1_pyr_s: float, t1_lac_s: float):
+    """Return a callable ``model(pyruvate_signal, kPL) -> lactate_signal``."""
+    def _lactate_from_kPL(pyr_signal: np.ndarray, kPL: float) -> np.ndarray:
+        n = len(pyr_signal)
+        r1l = 1.0 / t1_lac_s
+        denom = (1.0 / t1_lac_s) - (1.0 / t1_pyr_s) - kPL
+        decay_l = np.exp(-r1l * tr_s)
+
+        lac = np.zeros(n, dtype=np.float64)
+        for t in range(n - 1):
+            if abs(denom) < _DENOM_EPS:
+                lac[t + 1] = lac[t] * decay_l + kPL * pyr_signal[t] * tr_s * decay_l
+            else:
+                lac[t + 1] = (
+                    lac[t] * decay_l
+                    + kPL * pyr_signal[t] * (1.0 - np.exp(-denom * tr_s)) / denom
+                )
+        return lac
+
+    return _lactate_from_kPL
+
+
+def _fit_single_voxel(
+    pyr: np.ndarray,
+    lac: np.ndarray,
+    tr_s: float,
+    t1_pyr_s: float,
+    t1_lac_s: float,
+    kPL_bounds: tuple,
+) -> tuple[float, float, float]:
+    """Fit kPL for a single voxel.  Returns (kPL, kPL_std, r2)."""
+    model = _build_lactate_model(tr_s, t1_pyr_s, t1_lac_s)
+
+    def _model_for_curve_fit(_, kPL):  # noqa: ANN001
+        return model(pyr, kPL)
+
+    try:
+        popt, pcov = curve_fit(
+            _model_for_curve_fit,
+            np.arange(len(lac), dtype=np.float64),  # dummy x-axis
+            lac,
+            p0=[0.02],
+            bounds=([kPL_bounds[0]], [kPL_bounds[1]]),
+            maxfev=5000,
+        )
+        kpl_val = float(popt[0])
+        kpl_std = float(np.sqrt(np.diag(pcov)[0])) if pcov is not None else 0.0
+    except (RuntimeError, ValueError):
+        logger.debug("curve_fit failed; returning kPL=0.")
+        kpl_val = 0.0
+        kpl_std = 0.0
+
+    # R² between measured and predicted lactate
+    lac_pred = model(pyr, kpl_val)
+    ss_res = float(np.sum((lac - lac_pred) ** 2))
+    ss_tot = float(np.sum((lac - lac.mean()) ** 2))
+    r2 = 1.0 - ss_res / ss_tot if ss_tot > 1e-12 else 1.0
+
+    # Clamp r2 to [0, 1] for numerical stability
+    r2 = float(np.clip(r2, 0.0, 1.0))
+
+    return kpl_val, kpl_std, r2
+
+
+def fit_kPL(
+    pyruvate_signal: np.ndarray,
+    lactate_signal: np.ndarray,
+    tr_s: float,
+    t1_pyr_s: float = 30.0,
+    t1_lac_s: float = 25.0,
+    mask: np.ndarray | None = None,
+    kPL_bounds: tuple = (0.0, 1.0),
+    outdir: str = "",
+) -> dict:
+    """Fit the exchange rate constant kPL voxel-wise using scipy curve_fit.
+
+    For 1-D input (single voxel / time-series), scalar estimates are returned.
+    For 4-D input (x, y, z, n_timepoints), maps are returned.
+
+    Parameters
+    ----------
+    pyruvate_signal : np.ndarray
+        Observed pyruvate signal; shape (n_timepoints,) or
+        (x, y, z, n_timepoints).
+    lactate_signal : np.ndarray
+        Observed lactate signal; same shape as *pyruvate_signal*.
+    tr_s : float
+        Repetition time (s).
+    t1_pyr_s : float
+        T1 of pyruvate (s).
+    t1_lac_s : float
+        T1 of lactate (s).
+    mask : np.ndarray or None
+        Spatial boolean mask (x, y, z); ignored for 1-D input.  Voxels
+        outside the mask receive kPL=0, std=0, r2=0.
+    kPL_bounds : tuple
+        (lower, upper) bounds for kPL optimisation (s⁻¹).
+    outdir : str
+        Output directory for NIfTI saves.  Empty string disables all I/O.
+
+    Returns
+    -------
+    dict
+        ``kPL_map``     — fitted kPL value(s).
+        ``kPL_std_map`` — standard deviation of kPL estimate(s).
+        ``r2_map``      — coefficient of determination R².
+    """
+    pyr = np.asarray(pyruvate_signal, dtype=np.float64)
+    lac = np.asarray(lactate_signal, dtype=np.float64)
+
+    if pyr.shape != lac.shape:
+        raise ValueError(
+            f"pyruvate_signal and lactate_signal must have the same shape; "
+            f"got {pyr.shape} vs {lac.shape}."
+        )
+
+    # ---------------------------------------------------------------
+    # 1-D (single voxel)
+    # ---------------------------------------------------------------
+    if pyr.ndim == 1:
+        kpl_val, kpl_std, r2 = _fit_single_voxel(
+            pyr, lac, tr_s, t1_pyr_s, t1_lac_s, kPL_bounds
+        )
+        logger.info("fit_kPL (1-D): kPL=%.4f ± %.4f, R²=%.4f", kpl_val, kpl_std, r2)
+        return {
+            "kPL_map":     kpl_val,
+            "kPL_std_map": kpl_std,
+            "r2_map":      r2,
+        }
+
+    # ---------------------------------------------------------------
+    # 4-D (spatial)
+    # ---------------------------------------------------------------
+    if pyr.ndim != 4:
+        raise ValueError(
+            f"pyruvate_signal must be 1-D or 4-D; got {pyr.ndim}-D."
+        )
+
+    nx, ny, nz, _ = pyr.shape
+
+    if mask is None:
+        mask = np.ones((nx, ny, nz), dtype=bool)
+
+    kPL_map     = np.zeros((nx, ny, nz), dtype=np.float32)
+    kPL_std_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    r2_map      = np.zeros((nx, ny, nz), dtype=np.float32)
+
+    for ix in range(nx):
+        for iy in range(ny):
+            for iz in range(nz):
+                if not mask[ix, iy, iz]:
+                    continue
+                kpl_val, kpl_std, r2 = _fit_single_voxel(
+                    pyr[ix, iy, iz, :],
+                    lac[ix, iy, iz, :],
+                    tr_s, t1_pyr_s, t1_lac_s, kPL_bounds,
+                )
+                kPL_map[ix, iy, iz]     = kpl_val
+                kPL_std_map[ix, iy, iz] = kpl_std
+                r2_map[ix, iy, iz]      = r2
+
+    _save_nifti(kPL_map,     "kPL_map.nii.gz",     outdir)
+    _save_nifti(kPL_std_map, "kPL_std_map.nii.gz", outdir)
+    _save_nifti(r2_map,      "r2_map.nii.gz",       outdir)
+
+    logger.info(
+        "fit_kPL (4-D): mean kPL = %.4f over %d masked voxels.",
+        float(np.nanmean(kPL_map[mask])),
+        int(mask.sum()),
+    )
+    return {
+        "kPL_map":     kPL_map,
+        "kPL_std_map": kPL_std_map,
+        "r2_map":      r2_map,
+    }
+
+
+# ============================================================================
+# Apparent Exchange Rate (AER)
+# ============================================================================
+
+def compute_apparent_exchange_rate(
+    pyruvate_signal: np.ndarray,
+    lactate_signal: np.ndarray,
+    tr_s: float,
+) -> float:
+    """Compute a simplified AUC-based apparent exchange rate (AER).
+
+    The AER is defined as:
+
+        AER = AUC(lactate) / (AUC(pyruvate) * TR)
+
+    where the area-under-the-curve is computed with the trapezoidal rule.
+
+    Parameters
+    ----------
+    pyruvate_signal : np.ndarray
+        1-D observed pyruvate signal (n_timepoints,).
+    lactate_signal : np.ndarray
+        1-D observed lactate signal (n_timepoints,).
+    tr_s : float
+        Repetition time (s) — used as the uniform time step.
+
+    Returns
+    -------
+    float
+        Apparent exchange rate (s⁻¹).  Returns 0.0 when the pyruvate AUC
+        is zero to avoid division by zero.
+    """
+    pyr = np.asarray(pyruvate_signal, dtype=np.float64)
+    lac = np.asarray(lactate_signal, dtype=np.float64)
+
+    if pyr.ndim != 1 or lac.ndim != 1:
+        raise ValueError("pyruvate_signal and lactate_signal must be 1-D arrays.")
+
+    auc_pyr = float(np.trapezoid(pyr)) * tr_s
+    auc_lac = float(np.trapezoid(lac)) * tr_s
+
+    if abs(auc_pyr) < 1e-12:
+        logger.debug("compute_apparent_exchange_rate: pyruvate AUC ≈ 0; returning 0.")
+        return 0.0
+
+    aer = auc_lac / (auc_pyr * tr_s)
+    logger.debug(
+        "AER = %.4f (AUC_lac=%.4f, AUC_pyr=%.4f, TR=%.2f)",
+        aer, auc_lac, auc_pyr, tr_s,
+    )
+    return float(aer)
+
+
+# ============================================================================
+# T1 relaxation correction
+# ============================================================================
+
+def correct_t1_relaxation(
+    signal: np.ndarray,
+    t1_s: float,
+    tr_s: float,
+) -> np.ndarray:
+    """Divide out the T1 relaxation envelope from an HP signal time-series.
+
+    The T1 decay envelope is modelled as:
+
+        envelope(t) = exp(-t / T1)
+
+    and the corrected signal is:
+
+        signal_corrected(t) = signal(t) / envelope(t)
+
+    Parameters
+    ----------
+    signal : np.ndarray
+        1-D observed signal array of shape (n_timepoints,).
+    t1_s : float
+        Longitudinal relaxation time T1 (s).
+    tr_s : float
+        Repetition time (s); defines the time axis as t = [0, TR, 2*TR, …].
+
+    Returns
+    -------
+    np.ndarray
+        T1-corrected signal array; same shape as *signal*.
+    """
+    sig = np.asarray(signal, dtype=np.float64)
+    n = sig.shape[0]
+    time = np.arange(n, dtype=np.float64) * tr_s
+    envelope = np.exp(-time / t1_s)
+    corrected = sig / envelope  # envelope[0] == 1.0, so t=0 is unchanged
+    logger.debug("correct_t1_relaxation: T1=%.2f s, TR=%.2f s, n=%d", t1_s, tr_s, n)
+    return corrected.astype(np.float64)
