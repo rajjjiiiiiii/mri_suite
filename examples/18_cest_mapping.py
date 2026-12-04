@@ -73,7 +73,7 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.cest_mapping import (
+from mri_suite.mapping.exchange.cest_mapping import (
     # Z-spectrum
     compute_zspectrum,
     # B0 correction

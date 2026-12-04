@@ -108,6 +108,8 @@ from typing import Any
 import ants
 import numpy as np
 
+from mri_suite.core.io import to_ants
+
 # ---------------------------------------------------------------------------
 # Import suite registration primitives
 # ---------------------------------------------------------------------------
@@ -1129,11 +1131,8 @@ class AtlasRegistration:
                             f"Supply 'spacing' and 'origin' when passing "
                             f"numpy arrays (map '{name}')."
                         )
-                    sp = list(spacing) + [1.0] * (src.ndim - len(spacing))
-                    or_ = list(origin) + [0.0] * (src.ndim - len(origin))
                     tmp_path = str(Path(tmp) / f"{name}.nii.gz")
-                    ants.from_numpy(src.astype(np.float32),
-                                    spacing=sp, origin=or_).to_file(tmp_path)
+                    to_ants(src, spacing, origin).to_file(tmp_path)
                     src_path = tmp_path
                 else:
                     src_path = src

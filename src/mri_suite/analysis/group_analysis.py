@@ -78,6 +78,8 @@ import numpy as np
 from scipy import ndimage
 from scipy import stats as scipy_stats
 
+from mri_suite.core.io import image_geometry, save_nifti
+
 # ── Internal helpers ─────────────────────────────────────────────────────────
 
 def _pooled_std(a: np.ndarray, b: np.ndarray) -> np.ndarray:
@@ -772,7 +774,7 @@ class GroupAnalysis:
         a, b = self._get_groups(group_a, group_b)
         return permutation_test(a, b, self.mask, n_perms=self.n_perms)
 
-    def write_results(self, outdir: str) -> dict[str, str]:
+    def write_results(self, outdir: str, geometry=None) -> dict[str, str]:
         """
         Save t-map and p-map NIfTI files for the most recently run t-test.
 
@@ -783,6 +785,10 @@ class GroupAnalysis:
         ----------
         outdir : str
             Output directory path.  Created if it does not exist.
+        geometry : str, ImageGeometry or None
+            Geometry for the maps: a reference NIfTI in the analysis space
+            (e.g. the template or any subject map) or an ImageGeometry.
+            Without it maps are written with 1 mm voxels at the origin.
 
         Returns
         -------
@@ -797,7 +803,7 @@ class GroupAnalysis:
             If ``antspyx`` is not installed.
         """
         try:
-            import ants
+            import ants  # noqa: F401  (availability check)
         except ImportError as exc:
             raise ImportError(
                 "antspyx is required for write_results(). "
@@ -816,9 +822,8 @@ class GroupAnalysis:
         result = self._last_ttest
         paths: dict[str, str] = {}
         for key in ("t_map", "p_map"):
-            img = ants.from_numpy(result[key].astype(np.float32))
             path = str(out / f"{key}.nii.gz")
-            ants.image_write(img, path)
+            save_nifti(result[key], path, geometry=image_geometry(geometry))
             paths[key] = path
 
         return paths

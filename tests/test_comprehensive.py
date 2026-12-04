@@ -37,7 +37,7 @@ def _make_nifti(arr, tmp_path, name="test.nii.gz"):
 class TestSpinLock:
 
     def test_t1rho_recovers_true_value(self, tmp_path):
-        from mri_suite.mapping.t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1
 
         tsl        = np.array([5., 15., 30., 60., 100., 150.])
         true_t1rho = 45.0   # ms
@@ -53,7 +53,7 @@ class TestSpinLock:
             f"T1rho error: mean={vals.mean():.1f} expected {true_t1rho}"
 
     def test_t2rho_recovers_true_value(self, tmp_path):
-        from mri_suite.mapping.t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t2
 
         tsl        = np.array([5., 10., 20., 40., 80.])
         true_t2rho = 35.0
@@ -74,7 +74,7 @@ class TestSpinLock:
 class TestDKI:
 
     def test_dki_recovers_adc_and_kurtosis(self, tmp_path):
-        from mri_suite.mapping.dwi_mapping import calculate_dki
+        from mri_suite.mapping.diffusion.dwi_mapping import calculate_dki
 
         b_vals    = np.array([0., 500., 1000., 2000., 3000.])
         true_adc  = 0.8e-3
@@ -97,7 +97,7 @@ class TestDKI:
 
     def test_dki_k_zero_gives_adc_only(self, tmp_path):
         """When K=0, DKI should recover the same ADC as mono-exponential."""
-        from mri_suite.mapping.dwi_mapping import calculate_adc, calculate_dki
+        from mri_suite.mapping.diffusion.dwi_mapping import calculate_adc, calculate_dki
 
         b_vals = np.array([0., 500., 1000., 2000.])
         true_adc = 0.7e-3
@@ -208,7 +208,7 @@ class TestTwoCompartment:
 class TestASL:
 
     def test_pcasl_single_pld_recovers_cbf(self, tmp_path):
-        from mri_suite.mapping.asl_mapping import _quantify_single_pld
+        from mri_suite.mapping.perfusion.asl_mapping import _quantify_single_pld
 
         # True CBF = 60 mL/100g/min
         true_cbf = 60.0
@@ -229,7 +229,7 @@ class TestASL:
 
     def test_pcasl_raises_without_m0(self, tmp_path):
 
-        from mri_suite.mapping.asl_mapping import calculate_cbf
+        from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
         arr  = np.ones((4,4,1,1), dtype=np.float32)
         path = _make_nifti(arr, tmp_path, "asl.nii.gz")
         with pytest.raises(ValueError, match="m0_image"):
@@ -243,7 +243,7 @@ class TestASL:
 class TestMT:
 
     def test_mtr_formula(self, tmp_path):
-        from mri_suite.mapping.mt_mapping import calculate_mtr
+        from mri_suite.mapping.exchange.mt_mapping import calculate_mtr
 
         m0_val   = 1000.0
         msat_val = 800.0
@@ -267,7 +267,7 @@ class TestMT:
 class TestMRS:
 
     def test_synthetic_basis_fitting(self):
-        from mri_suite.mapping.mrs_mapping import fit_mrs_spectrum
+        from mri_suite.mapping.spectroscopy.mrs_mapping import fit_mrs_spectrum
 
         sw_hz = 2000.0
         N     = 1024
@@ -291,7 +291,7 @@ class TestMRS:
             f"Ratio order wrong: {conc}"
 
     def test_ratios_computed(self):
-        from mri_suite.mapping.mrs_mapping import fit_mrs_spectrum
+        from mri_suite.mapping.spectroscopy.mrs_mapping import fit_mrs_spectrum
 
         sw_hz = 2000.0
         N = 512

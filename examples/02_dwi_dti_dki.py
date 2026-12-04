@@ -65,7 +65,7 @@ Analysis notes
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.dwi_mapping import (
+from mri_suite.mapping.diffusion.dwi_mapping import (
     calculate_adc,
     calculate_ivim,
     calculate_dti,

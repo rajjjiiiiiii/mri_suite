@@ -90,7 +90,7 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.liver_mapping import (
+from mri_suite.mapping.body.liver_mapping import (
     # R2* fitting
     fit_r2star,
     # Iron quantification

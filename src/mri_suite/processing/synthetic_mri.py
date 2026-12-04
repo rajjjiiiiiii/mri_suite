@@ -84,6 +84,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 from tqdm import tqdm
 
+from mri_suite.core.io import load_ants, to_ants
 from mri_suite.processing.species_params import get_tissue_relaxation as _sp_get_tissue
 
 logger = logging.getLogger(__name__)
@@ -426,8 +427,8 @@ class SyntheticMRI:
         SyntheticMRI
         """
         def _load(path):
-            im = ants.image_read(path)
-            return im.numpy(), tuple(im.spacing[:3]), tuple(im.origin[:3])
+            _, arr, sp, or_ = load_ants(path, dtype=None)
+            return arr, sp, or_
 
         T1, sp, or_ = _load(t1_map)
         T2, _, _    = _load(t2_map)
@@ -551,7 +552,7 @@ class SyntheticMRI:
             (PD_map, "PDmap", "a.u."),
         ]:
             out = Path(outdir) / f"{name}.nii.gz"
-            ants.from_numpy(arr, spacing=(list(sp) + [1.0]*(arr.ndim-len(sp)))[:arr.ndim], origin=(list(or_) + [0.0]*(arr.ndim-len(or_)))[:arr.ndim]).to_file(str(out))
+            to_ants(arr, sp, or_).to_file(str(out))
             (out.with_suffix("").with_suffix(".json")).write_text(
                 json.dumps({"SeriesDescription": name, "Units": units})
             )
@@ -722,11 +723,7 @@ class SyntheticMRI:
 
             fname = f"{prefix}sub-{subject_id}_desc-{name}_synthetic.nii.gz"
             path  = Path(outdir) / fname
-            ants.from_numpy(
-                img,
-                spacing=list(self.spacing),
-                origin=list(self.origin),
-            ).to_file(str(path))
+            to_ants(img, self.spacing, self.origin).to_file(str(path))
 
             # JSON sidecar with synthesis provenance
             sidecar = {

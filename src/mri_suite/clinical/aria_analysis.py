@@ -91,6 +91,8 @@ from scipy.ndimage import (
     label as nd_label,
 )
 
+from mri_suite.core.io import load_ants, save_nifti
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -132,20 +134,14 @@ _SWI_EROSION_VOXELS   = 1     # erode SWI candidates to remove noise fringe
 
 def _load(path: str) -> tuple[np.ndarray, tuple, tuple]:
     """Load a NIfTI image; return (array_float32, spacing_3d, origin_3d)."""
-    im = ants.image_read(path)
-    return im.numpy().astype(np.float32), tuple(im.spacing[:3]), tuple(im.origin[:3])
+    _, arr, sp, or_ = load_ants(path)
+    return arr, sp, or_
 
 
 def _save(arr: np.ndarray, spacing: tuple, origin: tuple,
           path: str, meta: dict | None = None) -> None:
     """Write array to NIfTI and co-write a JSON sidecar with metadata."""
-    ants.from_numpy(
-        arr.astype(np.float32),
-        spacing=list(spacing),
-        origin=list(origin),
-    ).to_file(path)
-    jp = Path(path).with_suffix("").with_suffix(".json")
-    jp.write_text(json.dumps(meta or {}, indent=2, default=str))
+    save_nifti(arr, path, spacing=spacing, origin=origin, sidecar=meta or {})
 
 
 def _register(moving: str, fixed: str,

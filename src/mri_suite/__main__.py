@@ -542,7 +542,7 @@ def _run_t1(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.t1_t2_mapping")
+    mod = importlib.import_module("mri_suite.mapping.relaxometry.t1_t2_mapping")
     result = mod.calculate_t1(
         input_image=args.input,
         model=args.model,
@@ -561,7 +561,7 @@ def _run_t2(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.t1_t2_mapping")
+    mod = importlib.import_module("mri_suite.mapping.relaxometry.t1_t2_mapping")
     result = mod.calculate_t2(
         input_image=args.input,
         model=args.model,
@@ -604,7 +604,7 @@ def _run_dti(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.dwi_mapping")
+    mod = importlib.import_module("mri_suite.mapping.diffusion.dwi_mapping")
     result = mod.calculate_dti(
         input_image=args.input,
         b_vals=b_vals,
@@ -656,7 +656,7 @@ def _run_asl(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.asl_mapping")
+    mod = importlib.import_module("mri_suite.mapping.perfusion.asl_mapping")
     result = mod.calculate_cbf(
         asl_image=args.input,
         model=args.model,
@@ -677,7 +677,7 @@ def _run_cest(args: argparse.Namespace) -> None:
     offsets_ppm = np.asarray(offsets, dtype=np.float64)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.cest_mapping")
+    mod = importlib.import_module("mri_suite.mapping.exchange.cest_mapping")
     result = mod.compute_zspectrum(
         cest_series=args.input,
         s0_image=args.s0,
@@ -697,7 +697,7 @@ def _run_liver(args: argparse.Namespace) -> None:
     te_ms = _load_json_arg(args.te_ms_json)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.liver_mapping")
+    mod = importlib.import_module("mri_suite.mapping.body.liver_mapping")
 
     r2star_result = mod.fit_r2star(
         multi_echo_image=args.input,
@@ -725,7 +725,7 @@ def _run_cardiac(args: argparse.Namespace) -> None:
     ti_ms = _load_json_arg(args.ti_ms_json)
 
     import importlib
-    mod = importlib.import_module("mri_suite.mapping.cardiac_mapping")
+    mod = importlib.import_module("mri_suite.mapping.body.cardiac_mapping")
     result = mod.fit_molli_t1(
         ir_image=args.input,
         ti_ms=np.asarray(ti_ms, dtype=np.float64),

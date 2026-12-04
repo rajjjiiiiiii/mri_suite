@@ -25,7 +25,7 @@ class TestFitR2Star:
 
     def test_known_r2star_recovered_within_5pct(self):
         """Known R2*=50 s⁻¹ → recovered value within 5% of truth."""
-        from mri_suite.mapping.liver_mapping import fit_r2star
+        from mri_suite.mapping.body.liver_mapping import fit_r2star
         te_ms    = [1.2, 3.6, 6.0, 8.4, 10.8, 13.2]
         true_r2s = 50.0
         vol      = self._make_signal(true_r2s, te_ms)
@@ -35,7 +35,7 @@ class TestFitR2Star:
 
     def test_zero_r2star_no_decay(self):
         """Flat signal (no decay, R2*≈0) → fitted R2* ≈ 0."""
-        from mri_suite.mapping.liver_mapping import fit_r2star
+        from mri_suite.mapping.body.liver_mapping import fit_r2star
         te_ms = [1.2, 3.6, 6.0, 8.4]
         # Constant signal → R2* = 0
         vol   = np.ones((4, 4, 2, len(te_ms)), dtype=np.float32) * 500.0
@@ -45,7 +45,7 @@ class TestFitR2Star:
 
     def test_mask_restricts_fitting(self):
         """Voxels outside the mask must stay zero in all output maps."""
-        from mri_suite.mapping.liver_mapping import fit_r2star
+        from mri_suite.mapping.body.liver_mapping import fit_r2star
         te_ms = [1.2, 3.6, 6.0, 8.4]
         vol   = self._make_signal(80.0, te_ms, shape=(6, 6, 2))
         mask  = np.zeros((6, 6, 2), dtype=bool)
@@ -55,7 +55,7 @@ class TestFitR2Star:
 
     def test_output_keys_present(self):
         """Return dict must contain all four expected keys."""
-        from mri_suite.mapping.liver_mapping import fit_r2star
+        from mri_suite.mapping.body.liver_mapping import fit_r2star
         te_ms = [1.2, 3.6, 6.0]
         vol   = self._make_signal(30.0, te_ms)
         out   = fit_r2star(vol, te_ms, outdir="")
@@ -64,7 +64,7 @@ class TestFitR2Star:
 
     def test_r2star_clipped_at_2000(self):
         """Very fast-decaying signal → R2* clipped at 2000 s⁻¹."""
-        from mri_suite.mapping.liver_mapping import fit_r2star
+        from mri_suite.mapping.body.liver_mapping import fit_r2star
         te_ms = [1.2, 3.6, 6.0, 8.4]
         # Extremely large R2* (5000 s⁻¹) makes signal ~ 0 by echo 2
         vol = self._make_signal(5000.0, te_ms)
@@ -82,7 +82,7 @@ class TestEstimateLIC:
 
     def test_wood2005_known_lic(self):
         """Wood 2005 formula: R2* → known LIC."""
-        from mri_suite.mapping.liver_mapping import estimate_lic
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
         # Choose R2* such that LIC is a round number, e.g. LIC=5.0
         # LIC = (R2* - 0.202) / 0.0254  →  R2* = LIC * 0.0254 + 0.202
         target_lic = 5.0
@@ -94,7 +94,7 @@ class TestEstimateLIC:
 
     def test_rydahl2018_3T_formula(self):
         """Rydahl 2018 (3 T): R2* → known LIC."""
-        from mri_suite.mapping.liver_mapping import estimate_lic
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
         # LIC = R2* * 0.0309 - 0.66  →  R2* = (LIC + 0.66) / 0.0309
         target_lic = 3.0
         r2s_val    = (target_lic + 0.66) / 0.0309
@@ -105,7 +105,7 @@ class TestEstimateLIC:
 
     def test_grade_assignment(self):
         """LIC = 5.0 mg/g → grade 2 (3.2–7.0)."""
-        from mri_suite.mapping.liver_mapping import estimate_lic
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
         r2s_val = 5.0 * 0.0254 + 0.202   # maps to LIC=5.0 via wood2005
         r2s_map = np.full((4, 4, 2), r2s_val, dtype=np.float32)
         out     = estimate_lic(r2s_map, field_T=1.5, model="wood2005")
@@ -115,7 +115,7 @@ class TestEstimateLIC:
 
     def test_zero_r2star_returns_grade_0(self):
         """Zero R2* → negative/zero LIC → clipped to 0 → grade 0."""
-        from mri_suite.mapping.liver_mapping import estimate_lic
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
         r2s_map = np.zeros((4, 4, 2), dtype=np.float32)
         out     = estimate_lic(r2s_map, field_T=1.5, model="wood2005")
         assert int(np.max(out["grade_map"])) == 0
@@ -140,7 +140,7 @@ class TestComputePDFFDixon:
 
     def test_known_water_fat_pdff_within_2pct(self):
         """W=800, F=200 → PDFF = 0.20; recovered within 2% absolute."""
-        from mri_suite.mapping.liver_mapping import compute_pdff_dixon
+        from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         W, F  = 800.0, 200.0
         vol   = self._make_3echo_magnitude(W, F)
         te_ms = [2.4, 4.8, 7.2]
@@ -151,7 +151,7 @@ class TestComputePDFFDixon:
 
     def test_pdff_in_range_zero_to_one(self):
         """PDFF values must lie in [0, 1] for any synthetic input."""
-        from mri_suite.mapping.liver_mapping import compute_pdff_dixon
+        from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         rng  = np.random.default_rng(42)
         W    = rng.uniform(100, 1000, (4, 4, 2))
         F    = rng.uniform(0,   300, (4, 4, 2))
@@ -164,7 +164,7 @@ class TestComputePDFFDixon:
 
     def test_output_keys_present(self):
         """Return dict must contain all five expected keys."""
-        from mri_suite.mapping.liver_mapping import compute_pdff_dixon
+        from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         vol = self._make_3echo_magnitude(700.0, 100.0)
         out = compute_pdff_dixon(vol, [2.4, 4.8, 7.2], b0_T=3.0, outdir="")
         for key in ("pdff_map", "water_map", "fat_map", "r2star_map", "field_map_hz"):
@@ -172,7 +172,7 @@ class TestComputePDFFDixon:
 
     def test_pure_water_pdff_near_zero(self):
         """Pure water signal (F=0) → PDFF ≈ 0."""
-        from mri_suite.mapping.liver_mapping import compute_pdff_dixon
+        from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         vol = self._make_3echo_magnitude(W=1000.0, F=0.0)
         out = compute_pdff_dixon(vol, [2.4, 4.8, 7.2], b0_T=3.0, outdir="")
         pdff_mean = float(np.mean(out["pdff_map"]))
@@ -194,7 +194,7 @@ class TestGradeHepaticSteatosis:
 
     def test_pdff_2pct_is_grade_0(self):
         """PDFF = 2% → grade 0 (none, < 5%)."""
-        from mri_suite.mapping.liver_mapping import grade_hepatic_steatosis
+        from mri_suite.mapping.body.liver_mapping import grade_hepatic_steatosis
         out = grade_hepatic_steatosis(
             self._uniform_pdff_vol(0.02), self._full_mask()
         )
@@ -204,7 +204,7 @@ class TestGradeHepaticSteatosis:
 
     def test_pdff_20pct_is_grade_1(self):
         """PDFF = 20% → grade 1 (mild, 5–33%)."""
-        from mri_suite.mapping.liver_mapping import grade_hepatic_steatosis
+        from mri_suite.mapping.body.liver_mapping import grade_hepatic_steatosis
         out = grade_hepatic_steatosis(
             self._uniform_pdff_vol(0.20), self._full_mask()
         )
@@ -213,7 +213,7 @@ class TestGradeHepaticSteatosis:
 
     def test_pdff_50pct_is_grade_2(self):
         """PDFF = 50% → grade 2 (moderate, 33–66%)."""
-        from mri_suite.mapping.liver_mapping import grade_hepatic_steatosis
+        from mri_suite.mapping.body.liver_mapping import grade_hepatic_steatosis
         out = grade_hepatic_steatosis(
             self._uniform_pdff_vol(0.50), self._full_mask()
         )
@@ -222,7 +222,7 @@ class TestGradeHepaticSteatosis:
 
     def test_pdff_70pct_is_grade_3(self):
         """PDFF = 70% → grade 3 (severe, ≥ 66%)."""
-        from mri_suite.mapping.liver_mapping import grade_hepatic_steatosis
+        from mri_suite.mapping.body.liver_mapping import grade_hepatic_steatosis
         out = grade_hepatic_steatosis(
             self._uniform_pdff_vol(0.70), self._full_mask()
         )
@@ -244,7 +244,7 @@ class TestGradeIronOverload:
 
     def test_lic_0p5_is_grade_0(self):
         """LIC = 0.5 mg/g → grade 0 (normal, 0–1.8)."""
-        from mri_suite.mapping.liver_mapping import grade_iron_overload
+        from mri_suite.mapping.body.liver_mapping import grade_iron_overload
         out = grade_iron_overload(
             self._uniform_lic_vol(0.5), self._full_mask()
         )
@@ -253,7 +253,7 @@ class TestGradeIronOverload:
 
     def test_lic_5p0_is_grade_2(self):
         """LIC = 5.0 mg/g → grade 2 (moderate, 3.2–7.0)."""
-        from mri_suite.mapping.liver_mapping import grade_iron_overload
+        from mri_suite.mapping.body.liver_mapping import grade_iron_overload
         out = grade_iron_overload(
             self._uniform_lic_vol(5.0), self._full_mask()
         )
@@ -261,7 +261,7 @@ class TestGradeIronOverload:
 
     def test_grade_str_not_empty(self):
         """grade_str must be a non-empty string for any LIC value."""
-        from mri_suite.mapping.liver_mapping import grade_iron_overload
+        from mri_suite.mapping.body.liver_mapping import grade_iron_overload
         for lic_val in [0.5, 2.0, 5.0, 10.0, 20.0]:
             out = grade_iron_overload(
                 self._uniform_lic_vol(lic_val), self._full_mask()
