@@ -43,6 +43,12 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - Module-level loggers moved below imports; repository is ruff-clean.
 
 ### Fixed
+- **Python 3.13 could not be installed from the lockfile.** `antspyx<0.6` caps
+  numpy at 2.0.1, which has no Python 3.13 build, so `uv sync` fell back to
+  compiling numpy from source and failed.  Python 3.13 now uses
+  `antspyx>=0.6.1` and `numpy>=2.1`.  Python 3.12 installs are unchanged
+  (antspyx 0.5.4, numpy 2.0.1, scipy 1.17.1), except that the optional `dl`
+  extra now uses TensorFlow 2.21.0 instead of 2.18.1.
 - **CLI subcommands `t1`, `t2`, `dti`, `asl`, `cest`, `liver`, `cardiac`, `qc`,
   `thermometry`, `tractography` failed with `No module named '…'`** outside the
   test suite: they imported pre-2.0 flat module names that only resolved via a
