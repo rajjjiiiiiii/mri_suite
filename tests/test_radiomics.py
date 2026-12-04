@@ -6,7 +6,6 @@ save_csv test (which uses a temporary directory).
 """
 from __future__ import annotations
 
-import math
 import sys
 import tempfile
 from pathlib import Path
@@ -15,17 +14,13 @@ from unittest import mock
 import numpy as np
 import pytest
 
-# Ensure the suite root is importable
-sys.path.insert(0, str(Path(__file__).parent.parent))
-
-from radiomics import (
+from mri_suite.processing.radiomics import (
     RoiRadiomics,
     first_order_features,
     glcm_features,
     shape_features,
     wavelet_features,
 )
-
 
 # ============================================================================
 # TestFirstOrderFeatures
@@ -264,7 +259,6 @@ class TestWaveletFeatures:
 
     # --- 3. Graceful fallback when pywt is absent ---
     def test_graceful_if_pywt_absent(self, caplog):
-        import importlib
         import logging
 
         arr = np.ones((8, 8, 8), dtype=np.float32)

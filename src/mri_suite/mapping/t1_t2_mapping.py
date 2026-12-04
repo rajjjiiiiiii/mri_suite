@@ -50,11 +50,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -64,6 +61,8 @@ import ants
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit, nnls
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # ModelSpec — shared dataclass for T1 and T2 models

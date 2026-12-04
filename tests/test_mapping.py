@@ -6,7 +6,6 @@ Run with:  uv run pytest
 import numpy as np
 import pytest
 
-
 # ============================================================================
 # Helpers — synthetic data generators
 # ============================================================================
@@ -29,7 +28,9 @@ def _make_ivim_signal(b_vals, s0=1000, f=0.15, D=0.8e-3, Ds=15e-3):
 
 def _make_mock_nifti(arr, tmp_path, name="test.nii.gz"):
     """Write a numpy array as a NIfTI + JSON sidecar using antspyx."""
-    import ants, json
+    import json
+
+    import ants
     path = str(tmp_path / name)
     ants.from_numpy(arr.astype(np.float32)).to_file(path)
     stem = name.split(".")[0]
@@ -50,7 +51,7 @@ class TestT1Mapping:
 
     def test_ir4_synthetic(self, tmp_path):
         """IR-4param fit on noise-free synthetic data should recover T1."""
-        from t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.t1_t2_mapping import calculate_t1
 
         ti = np.array([100., 300., 600., 1000., 1500., 2000., 3000.])
         nx, ny, nz = 4, 4, 1
@@ -70,7 +71,7 @@ class TestT1Mapping:
         )
 
     def test_ir2_synthetic(self, tmp_path):
-        from t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.t1_t2_mapping import calculate_t1
 
         ti = np.array([100., 500., 1000., 2000., 3000.])
         signal = np.abs(1000.0 * (1 - 2 * np.exp(-ti / 900.0)))
@@ -83,7 +84,7 @@ class TestT1Mapping:
         assert out["t1"].max() > 0
 
     def test_sr_synthetic(self, tmp_path):
-        from t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.t1_t2_mapping import calculate_t1
 
         ts     = np.array([200., 500., 1000., 2000., 4000.])
         signal = 800.0 * (1 - np.exp(-ts / 1200.0))
@@ -95,8 +96,9 @@ class TestT1Mapping:
         assert out["t1"].max() > 0
 
     def test_unknown_model_raises(self, tmp_path):
-        from t1_t2_mapping import calculate_t1
-        import ants, json
+
+
+        from mri_suite.mapping.t1_t2_mapping import calculate_t1
         arr  = np.ones((2, 2, 1, 3), dtype=np.float32)
         path = _make_mock_nifti(arr, tmp_path, "dummy.nii.gz")
         with pytest.raises(ValueError, match="Unknown T1 model"):
@@ -107,7 +109,7 @@ class TestT1Mapping:
 class TestT2Mapping:
 
     def test_t2se_synthetic(self, tmp_path):
-        from t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.t1_t2_mapping import calculate_t2
 
         te      = np.array([10., 30., 60., 90., 120., 150.])
         true_t2 = 80.0
@@ -124,7 +126,7 @@ class TestT2Mapping:
         )
 
     def test_t2star_synthetic(self, tmp_path):
-        from t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.t1_t2_mapping import calculate_t2
 
         te     = np.array([3., 9., 18., 30., 45.])
         signal = 900.0 * np.exp(-te / 35.0) + 5.0
@@ -136,7 +138,7 @@ class TestT2Mapping:
         assert out["t2"].max() > 0
 
     def test_t2me_nnls(self, tmp_path):
-        from t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.t1_t2_mapping import calculate_t2
 
         te     = np.arange(10, 330, 10, dtype=float)
         signal = _make_t2se_signal(te, t2=80)
@@ -152,7 +154,7 @@ class TestT2Mapping:
         assert out["t2"].max() > 0
 
     def test_unknown_t2_model_raises(self, tmp_path):
-        from t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.t1_t2_mapping import calculate_t2
         arr  = np.ones((2, 2, 1, 3), dtype=np.float32)
         path = _make_mock_nifti(arr, tmp_path, "dummy2.nii.gz")
         with pytest.raises(ValueError, match="Unknown T2 model"):
@@ -167,7 +169,7 @@ class TestT2Mapping:
 class TestDWIMapping:
 
     def test_adc_synthetic(self, tmp_path):
-        from dwi_mapping import calculate_adc
+        from mri_suite.mapping.dwi_mapping import calculate_adc
 
         b_vals   = np.array([0., 500., 1000.])
         true_adc = 0.8e-3
@@ -183,7 +185,7 @@ class TestDWIMapping:
         )
 
     def test_ivim_synthetic(self, tmp_path):
-        from dwi_mapping import calculate_ivim
+        from mri_suite.mapping.dwi_mapping import calculate_ivim
 
         b_vals = np.array([0., 10., 20., 50., 100., 200., 400., 800., 1000.])
         signal = _make_ivim_signal(b_vals)
@@ -198,7 +200,7 @@ class TestDWIMapping:
         assert out["f"].max()     > 0
 
     def test_dti_synthetic(self, tmp_path):
-        from dwi_mapping import calculate_dti
+        from mri_suite.mapping.dwi_mapping import calculate_dti
 
         rng    = np.random.default_rng(42)
         n_dirs = 30
@@ -231,7 +233,7 @@ class TestDWIMapping:
         )
 
     def test_dti_too_few_volumes_raises(self, tmp_path):
-        from dwi_mapping import calculate_dti
+        from mri_suite.mapping.dwi_mapping import calculate_dti
 
         b_vals = np.array([0., 1000., 1000., 1000.])
         b_vecs = np.array([[0,0,0],[1,0,0],[0,1,0],[0,0,1]], dtype=float)
@@ -269,7 +271,7 @@ class TestNODDI:
         return b_vals, b_vecs
 
     def test_dictionary_builds(self, noddi_protocol):
-        from noddi_mapping import NODDIModel
+        from mri_suite.mapping.noddi_mapping import NODDIModel
 
         b_vals, b_vecs = noddi_protocol
         model = NODDIModel(n_odi=5, n_ficvf=5)
@@ -279,8 +281,9 @@ class TestNODDI:
         assert model._built
 
     def test_single_shell_raises(self, tmp_path):
-        from noddi_mapping import calculate_noddi
         import numpy as np
+
+        from mri_suite.mapping.noddi_mapping import calculate_noddi
 
         b_vals = np.array([0., 0., 1000., 1000., 1000.])
         b_vecs = np.zeros((5, 3))
@@ -293,7 +296,7 @@ class TestNODDI:
                             outdir=str(tmp_path))
 
     def test_noddi_output_keys(self, tmp_path, noddi_protocol):
-        from noddi_mapping import NODDIModel, calculate_noddi
+        from mri_suite.mapping.noddi_mapping import NODDIModel, calculate_noddi
 
         b_vals, b_vecs = noddi_protocol
         model = NODDIModel(n_odi=4, n_ficvf=4)

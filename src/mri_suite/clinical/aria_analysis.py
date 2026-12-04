@@ -71,12 +71,9 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import csv
 import json
+import logging
 import os
 import warnings
 from dataclasses import dataclass, field
@@ -93,6 +90,8 @@ from scipy.ndimage import (
 from scipy.ndimage import (
     label as nd_label,
 )
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "ARIAResult",
