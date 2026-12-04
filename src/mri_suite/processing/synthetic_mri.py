@@ -71,11 +71,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 import warnings
 from collections.abc import Callable
@@ -88,6 +85,8 @@ from scipy.optimize import curve_fit
 from tqdm import tqdm
 
 from mri_suite.processing.species_params import get_tissue_relaxation as _sp_get_tissue
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Tissue relaxation values (used for CSF/fat nulling TI and QC)

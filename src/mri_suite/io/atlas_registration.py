@@ -108,8 +108,6 @@ from typing import Any
 import ants
 import numpy as np
 
-logger = logging.getLogger(__name__)
-
 # ---------------------------------------------------------------------------
 # Import suite registration primitives
 # ---------------------------------------------------------------------------
@@ -117,6 +115,8 @@ from mri_suite.io.registration import (
     apply_transform,
     register_to_template,
 )
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Atlas metadata catalogue

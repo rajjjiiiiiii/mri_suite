@@ -22,14 +22,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from uncertainty import (
+from mri_suite.methods.uncertainty import (
     UncertaintyResult,
     bootstrap_parameter_ci,
     monte_carlo_parameter_ci,
     propagate_uncertainty,
     voxelwise_bootstrap_ci,
 )
-
 
 # ============================================================================
 # Shared helpers

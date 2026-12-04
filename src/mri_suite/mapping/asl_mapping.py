@@ -51,11 +51,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 import warnings
 from pathlib import Path
@@ -96,6 +93,8 @@ __all__ = [
 # this module stays in sync with the central constant table.
 # Callers should override via acq_params['t1b_s'] for other species/fields.
 from mri_suite.processing.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
+
+logger = logging.getLogger(__name__)
 
 T1_BLOOD_S = _ASL_CONSTANTS["human"]["T1_BLOOD_S"][3.0]   # 1.65 s at 3T (Alsop 2015)
 LAMBDA       = 0.9    # mL/g blood-brain partition coefficient (species-conserved)

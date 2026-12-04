@@ -1,6 +1,6 @@
 [project]
 name = "mri-suite"
-version = "2.0.0"
+dynamic = ["version"]  # single source of truth: git tags (vX.Y.Z) via hatch-vcs
 description = "Unified MRI quantitative mapping suite: relaxometry (T1/T2/T1rho), diffusion (DWI/DTI/DKI/NODDI/FWE-DTI), DCE-MRI, ASL perfusion, qMT, MRS, fMRI (task GLM, ALFF, ReHo, seed FC), and spatial normalisation"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspynet on Py3.14/Win
@@ -57,11 +57,21 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "ipykernel>=6.29",
+    "pre-commit>=3.7",
+    "nbstripout>=0.7",
 ]
 
+[project.scripts]
+mri-suite = "mri_suite.__main__:main"
+
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Used only when building outside a git checkout (e.g. from a bare tarball).
+raw-options = { fallback_version = "0.0.0+unknown" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mri_suite"]
@@ -78,6 +88,10 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "UP"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# Compact test style (several asserts per line, throwaway results) is fine in tests.
+"tests/**" = ["E701", "E702", "F841"]
+
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
@@ -85,5 +99,7 @@ warn_return_any = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
-addopts   = "-v --tb=short"
+addopts   = "-v --tb=short --import-mode=importlib"
+markers = [
+    "slow: long-running tests (deselect with -m 'not slow')",
+]

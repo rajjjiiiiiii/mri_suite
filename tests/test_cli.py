@@ -12,31 +12,10 @@ Tests cover:
 from __future__ import annotations
 
 import json
-import sys
+
 import pytest
-from pathlib import Path
 
-# Make the project root importable so `from __main__ import build_parser` works.
-ROOT = Path(__file__).parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
-
-# Import the parser builder directly from the package entry-point module.
-# The file lives at <root>/__main__.py.  We load it under the name
-# "mri_suite_main" (NOT "__main__") so the `if __name__ == "__main__":`
-# guard is NOT triggered at import time.
-import importlib.util
-
-_spec = importlib.util.spec_from_file_location(
-    "mri_suite_main",
-    ROOT / "src" / "mri_suite" / "__main__.py",
-)
-_mod = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_mod)
-
-build_parser = _mod.build_parser
-_load_json_arg = _mod._load_json_arg
-
+from mri_suite.__main__ import _load_json_arg, build_parser
 
 # ---------------------------------------------------------------------------
 # Fixtures

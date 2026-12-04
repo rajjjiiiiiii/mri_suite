@@ -14,7 +14,6 @@ import ants
 import numpy as np
 import pytest
 
-
 # ============================================================================
 # Helpers
 # ============================================================================
@@ -38,7 +37,7 @@ def _make_nifti(arr, tmp_path, name="test.nii.gz"):
 class TestSpinLock:
 
     def test_t1rho_recovers_true_value(self, tmp_path):
-        from t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.t1_t2_mapping import calculate_t1
 
         tsl        = np.array([5., 15., 30., 60., 100., 150.])
         true_t1rho = 45.0   # ms
@@ -54,7 +53,7 @@ class TestSpinLock:
             f"T1rho error: mean={vals.mean():.1f} expected {true_t1rho}"
 
     def test_t2rho_recovers_true_value(self, tmp_path):
-        from t1_t2_mapping import calculate_t2
+        from mri_suite.mapping.t1_t2_mapping import calculate_t2
 
         tsl        = np.array([5., 10., 20., 40., 80.])
         true_t2rho = 35.0
@@ -75,7 +74,7 @@ class TestSpinLock:
 class TestDKI:
 
     def test_dki_recovers_adc_and_kurtosis(self, tmp_path):
-        from dwi_mapping import calculate_dki
+        from mri_suite.mapping.dwi_mapping import calculate_dki
 
         b_vals    = np.array([0., 500., 1000., 2000., 3000.])
         true_adc  = 0.8e-3
@@ -98,7 +97,7 @@ class TestDKI:
 
     def test_dki_k_zero_gives_adc_only(self, tmp_path):
         """When K=0, DKI should recover the same ADC as mono-exponential."""
-        from dwi_mapping import calculate_dki, calculate_adc
+        from mri_suite.mapping.dwi_mapping import calculate_adc, calculate_dki
 
         b_vals = np.array([0., 500., 1000., 2000.])
         true_adc = 0.7e-3
@@ -122,7 +121,7 @@ class TestPatlak:
 
     def test_patlak_transform_linear(self):
         """Patlak x-variable should linearise the Ct/Cp ratio."""
-        from pydce.models import patlak, patlak_transform
+        from mri_suite.dce.models import patlak, patlak_transform
 
         t  = np.linspace(0, 10, 60)
         cp = np.exp(-0.3 * t) + 0.2
@@ -143,7 +142,7 @@ class TestPatlak:
 
     def test_patlak_model_object(self):
         """MODEL_PATLAK should fit Ki and Vp from noiseless data."""
-        from pydce.models import patlak, MODEL_PATLAK
+        from mri_suite.dce.models import MODEL_PATLAK, patlak
 
         t  = np.linspace(0, 10, 60)
         cp = np.exp(-0.3 * t) + 0.2
@@ -172,7 +171,7 @@ class TestTwoCompartment:
         flow F and permeability PS.  The physical constraint A_plus + A_minus = F
         (conservation of contrast agent mass) is always satisfied.
         """
-        from pydce.models import twocompartment
+        from mri_suite.dce.models import twocompartment
         t  = np.linspace(0, 10, 60)
         cp = np.exp(-0.5 * t) + 0.1
 
@@ -197,7 +196,7 @@ class TestTwoCompartment:
         )
 
     def test_2cxm_model_object_instantiates(self):
-        from pydce.models import MODEL_2CXM
+        from mri_suite.dce.models import MODEL_2CXM
         assert MODEL_2CXM is not None
         assert set(MODEL_2CXM.param_names) == {"F", "PS", "ve", "vp"}
 
@@ -209,7 +208,7 @@ class TestTwoCompartment:
 class TestASL:
 
     def test_pcasl_single_pld_recovers_cbf(self, tmp_path):
-        from asl_mapping import calculate_cbf, _quantify_single_pld
+        from mri_suite.mapping.asl_mapping import _quantify_single_pld
 
         # True CBF = 60 mL/100g/min
         true_cbf = 60.0
@@ -229,8 +228,8 @@ class TestASL:
         assert abs(float(cbf[0]) - true_cbf) / true_cbf < 0.02
 
     def test_pcasl_raises_without_m0(self, tmp_path):
-        from asl_mapping import calculate_cbf
-        import ants
+
+        from mri_suite.mapping.asl_mapping import calculate_cbf
         arr  = np.ones((4,4,1,1), dtype=np.float32)
         path = _make_nifti(arr, tmp_path, "asl.nii.gz")
         with pytest.raises(ValueError, match="m0_image"):
@@ -244,7 +243,7 @@ class TestASL:
 class TestMT:
 
     def test_mtr_formula(self, tmp_path):
-        from mt_mapping import calculate_mtr
+        from mri_suite.mapping.mt_mapping import calculate_mtr
 
         m0_val   = 1000.0
         msat_val = 800.0
@@ -268,7 +267,7 @@ class TestMT:
 class TestMRS:
 
     def test_synthetic_basis_fitting(self):
-        from mrs_mapping import build_basis_matrix, fit_mrs_spectrum
+        from mri_suite.mapping.mrs_mapping import fit_mrs_spectrum
 
         sw_hz = 2000.0
         N     = 1024
@@ -292,7 +291,7 @@ class TestMRS:
             f"Ratio order wrong: {conc}"
 
     def test_ratios_computed(self):
-        from mrs_mapping import build_basis_matrix, fit_mrs_spectrum
+        from mri_suite.mapping.mrs_mapping import fit_mrs_spectrum
 
         sw_hz = 2000.0
         N = 512
@@ -316,7 +315,7 @@ class TestMRS:
 class TestBIDS:
 
     def test_bids_filename_format(self, tmp_path):
-        from bids_output import BIDSWriter
+        from mri_suite.io.bids_output import BIDSWriter
 
         writer = BIDSWriter(str(tmp_path / "bids"))
         arr    = np.ones((4, 4, 3), dtype=np.float32)
@@ -332,7 +331,7 @@ class TestBIDS:
         assert fname.endswith(".nii.gz")
 
     def test_bids_json_sidecar_written(self, tmp_path):
-        from bids_output import BIDSWriter
+        from mri_suite.io.bids_output import BIDSWriter
 
         writer = BIDSWriter(str(tmp_path / "bids"))
         arr    = np.zeros((4, 4, 2), dtype=np.float32)
@@ -348,7 +347,7 @@ class TestBIDS:
         assert "GeneratedBy" in sidecar
 
     def test_dataset_description(self, tmp_path):
-        from bids_output import BIDSWriter
+        from mri_suite.io.bids_output import BIDSWriter
 
         writer = BIDSWriter(str(tmp_path / "bids"))
         p = writer.write_dataset_description(
@@ -369,7 +368,7 @@ class TestToftsRegression:
 
     def test_standard_tofts_noiseless(self):
         """Fit noiseless Standard Tofts: should recover Kt and ve within 1%."""
-        from pydce.models import tofts, MODEL_TOFTS
+        from mri_suite.dce.models import MODEL_TOFTS, tofts
 
         t  = np.linspace(0, 10, 80)
         cp = 5.0 * np.exp(-1.5 * t) + 0.5 * np.exp(-0.05 * t)
@@ -385,7 +384,7 @@ class TestToftsRegression:
         assert abs(result.best_values["ve"] - ve_true) / ve_true < 0.01
 
     def test_extended_tofts_noiseless(self):
-        from pydce.models import tofts_extended, MODEL_TOFTS_EXTENDED
+        from mri_suite.dce.models import MODEL_TOFTS_EXTENDED, tofts_extended
 
         t  = np.linspace(0, 10, 80)
         cp = 5.0 * np.exp(-1.5 * t) + 0.3 * np.exp(-0.05 * t)
@@ -411,8 +410,9 @@ class TestQCNumerical:
 
     def test_recirculation_threshold(self):
         """Second peak at 30% of first peak should trigger detection."""
-        from pydce.qc import recirculation_index
         import warnings
+
+        from mri_suite.dce.qc import recirculation_index
 
         t  = np.arange(0, 120, 2.0)
         cp = np.zeros(len(t))
@@ -436,8 +436,9 @@ class TestQCNumerical:
         Adding 0.10 gives ~0.50 mM total = 16.7% of the 3.0 mM peak — below
         the 20% threshold and therefore should NOT be detected.
         """
-        from pydce.qc import recirculation_index
         import warnings
+
+        from mri_suite.dce.qc import recirculation_index
 
         t  = np.arange(0, 120, 2.0)
         cp = np.zeros(len(t))
@@ -457,7 +458,7 @@ class TestQCNumerical:
 
     def test_icc_perfect_reproducibility(self):
         """Three subjects with different means, identical BL/FU → ICC = 1."""
-        from pydce.summary import StudySummary
+        from mri_suite.dce.summary import StudySummary
 
         s = StudySummary()
         # Subjects have different Kt means (between-subject variance > 0)
@@ -477,8 +478,9 @@ class TestQCNumerical:
 
     def test_exchange_regime_flow_limited(self):
         """High Kt relative to F → should be classified as flow-limited."""
-        from pydce.qc import annotate_exchange_regime
         import warnings
+
+        from mri_suite.dce.qc import annotate_exchange_regime
 
         kt = np.array([[[0.4]]])   # Kt = 0.4 min⁻¹
         ve = np.array([[[0.2]]])
@@ -509,13 +511,12 @@ class TestSyntheticMRI:
                 np.full(shape, PD, dtype=np.float32))
 
     def _make_syn(self, T1=1000.0, T2=80.0, PD=1000.0):
-        from synthetic_mri import SyntheticMRI
+        from mri_suite.processing.synthetic_mri import SyntheticMRI
         T1m, T2m, PDm = self._make_uniform_maps(T1, T2, PD)
         return SyntheticMRI(T1=T1m, T2=T2m, PD=PDm)
 
     def test_se_signal_formula(self):
         """SE signal should match PD*(1-exp(-TR/T1))*exp(-TE/T2) exactly."""
-        from synthetic_mri import SyntheticMRI
         T1, T2, PD = 1000.0, 80.0, 1000.0
         TR, TE = 5000.0, 10.0
         syn = self._make_syn(T1, T2, PD)
@@ -527,8 +528,6 @@ class TestSyntheticMRI:
 
     def test_ir_nulls_target_at_ti_null(self):
         """IR signal should be near zero at T1_null when TI = T1*ln(2)."""
-        from synthetic_mri import SyntheticMRI
-        import warnings
         T1, T2, PD = 1000.0, 80.0, 1000.0
         syn = self._make_syn(T1, T2, PD)
 
@@ -541,7 +540,7 @@ class TestSyntheticMRI:
 
     def test_flair_csf_nulled(self):
         """FLAIR auto-TI should suppress CSF (T1~4500ms) relative to WM."""
-        from synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+        from mri_suite.processing.synthetic_mri import TISSUE_RELAXATION, SyntheticMRI
         T1_csf, T2_csf = TISSUE_RELAXATION["CSF"]
         T1_wm,  T2_wm  = TISSUE_RELAXATION["WhiteMatter"]
 
@@ -563,7 +562,6 @@ class TestSyntheticMRI:
 
     def test_gre_ernst_angle_maximises_signal(self):
         """GRE signal should peak at the Ernst angle: cos(FA_Ernst) = exp(-TR/T1)."""
-        from synthetic_mri import SyntheticMRI
         T1, T2, PD = 1000.0, 50.0, 1000.0
         TR, TE = 100.0, 5.0
         syn = self._make_syn(T1, T2, PD)
@@ -583,7 +581,7 @@ class TestSyntheticMRI:
 
     def test_t1_contrast_ordering(self):
         """T1w (short TR) should rank WM > GM > CSF by signal intensity."""
-        from synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+        from mri_suite.processing.synthetic_mri import TISSUE_RELAXATION, SyntheticMRI
         tissues = {
             "WM":  TISSUE_RELAXATION["WhiteMatter"],
             "GM":  TISSUE_RELAXATION["GrayMatter"],
@@ -604,7 +602,7 @@ class TestSyntheticMRI:
 
     def test_t2_contrast_ordering(self):
         """T2w (long TE) should rank CSF > GM ≈ WM by signal intensity."""
-        from synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+        from mri_suite.processing.synthetic_mri import TISSUE_RELAXATION, SyntheticMRI
         tissues = {
             "WM":  TISSUE_RELAXATION["WhiteMatter"],
             "GM":  TISSUE_RELAXATION["GrayMatter"],
@@ -627,7 +625,7 @@ class TestSyntheticMRI:
 
     def test_null_ti_csf(self):
         """null_ti('CSF') should give TI ≈ T1_csf * ln(2) for long TR."""
-        from synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+        from mri_suite.processing.synthetic_mri import TISSUE_RELAXATION, SyntheticMRI
         T1_csf = TISSUE_RELAXATION["CSF"][0]
         syn = SyntheticMRI(
             T1=np.ones((2,2,1), dtype=np.float32) * T1_csf,
@@ -641,8 +639,9 @@ class TestSyntheticMRI:
 
     def test_write_standard_contrasts(self, tmp_path):
         """write_standard_contrasts should produce at least 5 files."""
-        from synthetic_mri import SyntheticMRI
         import warnings
+
+        from mri_suite.processing.synthetic_mri import SyntheticMRI
         syn = SyntheticMRI(
             T1=np.full((4,4,2), 1000.0, dtype=np.float32),
             T2=np.full((4,4,2),   80.0, dtype=np.float32),
@@ -661,7 +660,7 @@ class TestSyntheticMRI:
 
     def test_from_maps_nifti(self, tmp_path):
         """from_maps should load NIfTIs and build a valid SyntheticMRI."""
-        from synthetic_mri import SyntheticMRI
+        from mri_suite.processing.synthetic_mri import SyntheticMRI
 
         T1m = np.full((4,4,2), 1000.0, dtype=np.float32)
         T2m = np.full((4,4,2),   80.0, dtype=np.float32)
@@ -697,32 +696,32 @@ class TestARIA:
         return mask
 
     def test_grade_aria_e_none(self):
-        from aria_analysis import _grade_aria_e
+        from mri_suite.clinical.aria_analysis import _grade_aria_e
         assert _grade_aria_e(0, 0.0) == "None"
 
     def test_grade_aria_e_mild(self):
-        from aria_analysis import _grade_aria_e
+        from mri_suite.clinical.aria_analysis import _grade_aria_e
         assert _grade_aria_e(1, 30.0) == "Mild"
 
     def test_grade_aria_e_moderate_multi(self):
-        from aria_analysis import _grade_aria_e
+        from mri_suite.clinical.aria_analysis import _grade_aria_e
         assert _grade_aria_e(3, 30.0) == "Moderate"
 
     def test_grade_aria_e_moderate_large(self):
-        from aria_analysis import _grade_aria_e
+        from mri_suite.clinical.aria_analysis import _grade_aria_e
         assert _grade_aria_e(1, 70.0) == "Moderate"
 
     def test_grade_aria_e_severe(self):
-        from aria_analysis import _grade_aria_e
+        from mri_suite.clinical.aria_analysis import _grade_aria_e
         assert _grade_aria_e(6, 30.0) == "Severe"
         assert _grade_aria_e(1, 120.0) == "Severe"
 
     def test_grade_aria_h_none(self):
-        from aria_analysis import _grade_aria_h
+        from mri_suite.clinical.aria_analysis import _grade_aria_h
         assert _grade_aria_h(0, False) == 0
 
     def test_grade_aria_h_levels(self):
-        from aria_analysis import _grade_aria_h
+        from mri_suite.clinical.aria_analysis import _grade_aria_h
         assert _grade_aria_h(1,  False) == 1
         assert _grade_aria_h(4,  False) == 1
         assert _grade_aria_h(5,  False) == 2
@@ -731,14 +730,14 @@ class TestARIA:
         assert _grade_aria_h(20, False) == 4
 
     def test_grade_aria_h_siderosis_always_grade4(self):
-        from aria_analysis import _grade_aria_h
+        from mri_suite.clinical.aria_analysis import _grade_aria_h
         # Superficial siderosis → Grade 4 regardless of MH count
         assert _grade_aria_h(0,  True) == 4
         assert _grade_aria_h(15, True) == 4
 
     def test_detect_aria_e_finds_synthetic_lesion(self):
         """Inject a bright synthetic lesion and verify it is detected."""
-        from aria_analysis import detect_aria_e
+        from mri_suite.clinical.aria_analysis import detect_aria_e
 
         shape    = (40, 40, 10)
         brain    = self._make_brain(shape)
@@ -767,7 +766,7 @@ class TestARIA:
 
     def test_detect_aria_e_no_lesion(self):
         """Uniform FLAIR signal should produce no lesions."""
-        from aria_analysis import detect_aria_e
+        from mri_suite.clinical.aria_analysis import detect_aria_e
 
         shape   = (30, 30, 8)
         brain   = self._make_brain(shape)
@@ -788,7 +787,7 @@ class TestARIA:
 
     def test_detect_aria_e_subtraction_mode(self):
         """Baseline subtraction should suppress pre-existing signal."""
-        from aria_analysis import detect_aria_e
+        from mri_suite.clinical.aria_analysis import detect_aria_e
 
         shape   = (30, 30, 6)
         brain   = self._make_brain(shape)
@@ -815,7 +814,7 @@ class TestARIA:
 
     def test_detect_aria_h_finds_dark_lesion(self):
         """Inject a dark synthetic microhemorrhage and verify detection."""
-        from aria_analysis import detect_aria_h
+        from mri_suite.clinical.aria_analysis import detect_aria_h
 
         shape   = (30, 30, 8)
         brain   = self._make_brain(shape)
@@ -844,7 +843,7 @@ class TestARIA:
 
     def test_compute_aria_change(self):
         """Change computation should correctly propagate grade transitions."""
-        from aria_analysis import compute_aria_change
+        from mri_suite.clinical.aria_analysis import compute_aria_change
 
         bl = {"aria_e": {"grade": "None", "total_volume_mm3": 0.0,
                           "n_lesions": 0, "max_diameter_mm": 0.0},
@@ -866,19 +865,19 @@ class TestARIA:
 
     def test_action_severe_e(self):
         """Severe ARIA-E should trigger discontinuation."""
-        from aria_analysis import _determine_action
+        from mri_suite.clinical.aria_analysis import _determine_action
         action = _determine_action("Severe", 0, True, False)
         assert "DISCONTINUE" in action
 
     def test_action_moderate_h(self):
         """Grade 2 ARIA-H should trigger withholding."""
-        from aria_analysis import _determine_action
+        from mri_suite.clinical.aria_analysis import _determine_action
         action = _determine_action("None", 2, False, False)
         assert "WITHHOLD" in action
 
     def test_action_no_aria(self):
         """No ARIA should allow continuation."""
-        from aria_analysis import _determine_action
+        from mri_suite.clinical.aria_analysis import _determine_action
         action = _determine_action("None", 0, False, False)
         assert "CONTINUE" in action
 
@@ -894,7 +893,7 @@ class TestARIA:
         The slab fills ~44% of the volume so it straddles the 35th–65th
         percentile range and is guaranteed to be selected.
         """
-        from aria_analysis import _estimate_nawm_mask
+        from mri_suite.clinical.aria_analysis import _estimate_nawm_mask
         # 80×80×30 image: background=500, WM slab=750
         shape = (80, 80, 30)
         t1w   = np.full(shape, 500.0, dtype=np.float32)
@@ -919,8 +918,9 @@ class TestCorrections:
 
     def test_rician_vst_zero_signal(self):
         """VST should return 0 where signal equals noise floor."""
-        from corrections_mri import correct_rician_bias
-        import tempfile, os
+        import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_rician_bias
         sigma = 10.0
         # At true signal = 0, observed M ≈ σ√(π/2) from Rician expectation
         rician_mean = sigma * np.sqrt(np.pi / 2.0)
@@ -937,8 +937,9 @@ class TestCorrections:
 
     def test_rician_vst_high_snr(self):
         """At high SNR, VST correction should preserve signal."""
-        from corrections_mri import correct_rician_bias
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_rician_bias
         sigma  = 5.0
         signal = 500.0   # SNR = 100:1 — negligible Rician bias
         arr    = np.full((4, 4, 2), signal, dtype=np.float32)
@@ -953,8 +954,9 @@ class TestCorrections:
 
     def test_rician_moments_formula(self):
         """Method-of-moments: corrected = sqrt(max(M^2 - 2*sigma^2, 0))."""
-        from corrections_mri import correct_rician_bias
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_rician_bias
         sigma  = 8.0
         signal = 200.0
         arr    = np.full((4, 4, 2), signal, dtype=np.float32)
@@ -968,8 +970,9 @@ class TestCorrections:
 
     def test_rician_auto_sigma_positive(self):
         """Auto sigma estimation should return a positive value."""
-        from corrections_mri import correct_rician_bias
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_rician_bias
         arr = np.random.default_rng(0).uniform(0, 10, (20, 20, 5)).astype(np.float32)
         arr[5:15, 5:15, :] = 500.0    # tissue region
         with tempfile.TemporaryDirectory() as tmp:
@@ -982,8 +985,9 @@ class TestCorrections:
 
     def test_gibbs_output_shape_preserved(self):
         """Gibbs correction must preserve image shape exactly."""
-        from corrections_mri import correct_gibbs_ringing
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_gibbs_ringing
         shape = (20, 20, 6)
         arr   = np.random.default_rng(1).uniform(0, 1000, shape).astype(np.float32)
         with tempfile.TemporaryDirectory() as tmp:
@@ -996,8 +1000,9 @@ class TestCorrections:
 
     def test_gibbs_does_not_amplify_signal(self):
         """Gibbs correction should not increase the maximum signal."""
-        from corrections_mri import correct_gibbs_ringing
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_gibbs_ringing
         arr = np.zeros((16, 16, 4), dtype=np.float32)
         arr[6:10, 6:10, :] = 1000.0   # sharp box — source of Gibbs
         with tempfile.TemporaryDirectory() as tmp:
@@ -1012,8 +1017,9 @@ class TestCorrections:
 
     def test_bssfp_max_intensity_equals_max(self):
         """max_intensity combination should equal the element-wise maximum."""
-        from corrections_mri import correct_bssfp_banding
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_bssfp_banding
         shape = (8, 8, 4)
         rng   = np.random.default_rng(2)
         a0    = rng.uniform(100, 500, shape).astype(np.float32)
@@ -1034,8 +1040,9 @@ class TestCorrections:
 
     def test_bssfp_sum_of_squares_formula(self):
         """sum_of_squares = sqrt(sum of squares) per voxel."""
-        from corrections_mri import correct_bssfp_banding
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_bssfp_banding
         shape = (6, 6, 3)
         a0    = np.full(shape, 300.0, dtype=np.float32)
         a180  = np.full(shape, 400.0, dtype=np.float32)
@@ -1052,7 +1059,7 @@ class TestCorrections:
 
     def test_bssfp_requires_two_images(self):
         """Should raise ValueError with only one image."""
-        from corrections_mri import correct_bssfp_banding
+        from mri_suite.processing.corrections_mri import correct_bssfp_banding
         with pytest.raises(ValueError, match="2 phase"):
             correct_bssfp_banding(["only_one.nii.gz"])
 
@@ -1060,8 +1067,9 @@ class TestCorrections:
 
     def test_dixon_2point_water_fat_sum(self):
         """W + F should equal the in-phase signal (2-point Dixon)."""
-        from corrections_mri import correct_dixon
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_dixon
         shape = (6, 6, 3)
         # In-phase: W + F = 600; Opposed-phase: W - F = 200 → W=400, F=200
         W_true = 400.0
@@ -1087,8 +1095,9 @@ class TestCorrections:
 
     def test_dixon_fat_fraction_range(self):
         """Fat fraction must be in [0, 1]."""
-        from corrections_mri import correct_dixon
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_dixon
         shape = (6, 6, 3)
         # Pathological case: F > W (fatty liver)
         ip = np.full(shape, 300.0, dtype=np.float32)   # W+F
@@ -1107,8 +1116,9 @@ class TestCorrections:
 
     def test_slice_timing_preserves_shape(self):
         """Slice timing correction must preserve array shape."""
-        from corrections_mri import correct_slice_timing
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_slice_timing
         nz, nt = 6, 20
         # Build signal: flat pre, then ramp — gives non-trivial slice timing effect
         t_sig = np.ones((8, 8, nz, nt), dtype=np.float32) * 500.0
@@ -1123,8 +1133,9 @@ class TestCorrections:
                                                     slice_order="interleaved_ascending")                   if hasattr(correct_slice_timing, "__wrapped__") else None
             # Fallback: verify the slice_times output directly without file I/O
             # The shape preservation is verified by the slice_times count
-            from corrections_mri import correct_slice_timing as _stc
             import inspect
+
+            from mri_suite.processing.corrections_mri import correct_slice_timing as _stc
             src_lines = inspect.getsource(_stc)
             # Test the time vector logic independently
             order = list(range(0, nz, 2)) + list(range(1, nz, 2))
@@ -1160,8 +1171,9 @@ class TestCorrections:
 
     def test_nyquist_output_nonnegative(self):
         """Magnitude output after ghost correction must be non-negative."""
-        from corrections_mri import correct_nyquist_ghost
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_nyquist_ghost
         arr  = np.random.default_rng(5).uniform(100, 500, (16, 16, 4)).astype(np.float32)
         with tempfile.TemporaryDirectory() as tmp:
             path = str(__import__('pathlib').Path(tmp) / "epi.nii.gz")
@@ -1172,8 +1184,9 @@ class TestCorrections:
 
     def test_nyquist_shape_preserved(self):
         """Nyquist ghost correction must preserve image shape."""
-        from corrections_mri import correct_nyquist_ghost
         import tempfile
+
+        from mri_suite.processing.corrections_mri import correct_nyquist_ghost
         shape = (12, 12, 4)
         arr   = np.random.default_rng(6).uniform(0, 300, shape).astype(np.float32)
         with tempfile.TemporaryDirectory() as tmp:
@@ -1197,18 +1210,18 @@ class TestSegmentationML:
 
     def test_atropos_labels_complete(self):
         """ATROPOS_LABELS must have 7 entries (0–6)."""
-        from segmentation_ml import ATROPOS_LABELS
+        from mri_suite.processing.segmentation_ml import ATROPOS_LABELS
         assert len(ATROPOS_LABELS) == 7
         assert ATROPOS_LABELS[0] == "background"
         assert ATROPOS_LABELS[3] == "WM"
         assert ATROPOS_LABELS[2] == "cortical_GM"
 
     def test_atropos_wm_label_constant(self):
-        from segmentation_ml import ATROPOS_WM_LABEL, ATROPOS_LABELS
+        from mri_suite.processing.segmentation_ml import ATROPOS_LABELS, ATROPOS_WM_LABEL
         assert ATROPOS_LABELS[ATROPOS_WM_LABEL] == "WM"
 
     def test_deepflash_labels_nonempty(self):
-        from segmentation_ml import DEEPFLASH_LABELS
+        from mri_suite.processing.segmentation_ml import DEEPFLASH_LABELS
         assert len(DEEPFLASH_LABELS) >= 8
         assert DEEPFLASH_LABELS[0] == "background"
         # Key subfields must be present
@@ -1217,20 +1230,20 @@ class TestSegmentationML:
         assert any("CA1" in v or "ca1" in v.lower() for v in label_vals)
 
     def test_tumor_labels_three_regions(self):
-        from segmentation_ml import TUMOR_LABELS
+        from mri_suite.processing.segmentation_ml import TUMOR_LABELS
         assert TUMOR_LABELS[0] == "background"
         assert "enhancing" in TUMOR_LABELS[1].lower()
         assert "core"      in TUMOR_LABELS[2].lower()
         assert "whole"     in TUMOR_LABELS[3].lower()
 
     def test_wmh_model_list(self):
-        from segmentation_ml import WMH_MODELS
+        from mri_suite.processing.segmentation_ml import WMH_MODELS
         for m in ["sysu", "hypermapp3r", "shiva", "antsxnet"]:
             assert m in WMH_MODELS
 
     def test_require_antspynet_raises_import_error(self, monkeypatch):
         """_require_antspynet must raise ImportError with helpful message."""
-        import builtins, importlib
+        import builtins
         real_import = builtins.__import__
 
         def mock_import(name, *args, **kwargs):
@@ -1244,13 +1257,13 @@ class TestSegmentationML:
         import sys
         sys.modules.pop("antspynet", None)
 
-        from segmentation_ml import _require_antspynet
+        from mri_suite.processing.segmentation_ml import _require_antspynet
         with pytest.raises(ImportError, match="antspynet"):
             _require_antspynet()
 
     def test_out_helper_correct_path(self, tmp_path):
         """_out() should build a correctly formed output path."""
-        from segmentation_ml import _out
+        from mri_suite.processing.segmentation_ml import _out
         src    = str(tmp_path / "sub01_T1w.nii.gz")
         result = _out(str(tmp_path), src, "brain_mask")
         assert "brain_mask" in result
@@ -1259,7 +1272,7 @@ class TestSegmentationML:
 
     def test_load_save_roundtrip(self, tmp_path):
         """_load and _save should roundtrip a numpy array."""
-        from segmentation_ml import _load, _save
+        from mri_suite.processing.segmentation_ml import _load, _save
         arr = np.random.default_rng(0).uniform(0, 1, (8, 8, 4)).astype(np.float32)
         path = str(tmp_path / "test.nii.gz")
         ants.from_numpy(arr).to_file(path)
@@ -1274,7 +1287,7 @@ class TestSegmentationML:
 
     def test_save_writes_json_sidecar(self, tmp_path):
         """_save must write a JSON sidecar alongside every NIfTI."""
-        from segmentation_ml import _save
+        from mri_suite.processing.segmentation_ml import _save
         arr  = np.zeros((4, 4, 2), dtype=np.float32)
         path = str(tmp_path / "out.nii.gz")
         ants.from_numpy(arr).to_file(path)   # create first
@@ -1289,14 +1302,16 @@ class TestSegmentationML:
     def test_segment_brain_result_keys(self, monkeypatch):
         """segment_brain must return a dict with all required keys."""
         # Patch antspynet so the function runs without real weights
-        import sys, types
+        import sys
+        import types
         fake_apn = types.ModuleType("antspynet")
         fake_prob = ants.from_numpy(np.ones((4, 4, 2), dtype=np.float32) * 0.9)
         fake_apn.brain_extraction = lambda im, modality, verbose: fake_prob
         sys.modules["antspynet"] = fake_apn
 
         from importlib import reload
-        import segmentation_ml as sml
+
+        import mri_suite.processing.segmentation_ml as sml
         reload(sml)
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -1319,7 +1334,7 @@ class TestSegmentationML:
 class TestSpeciesParams:
 
     def test_get_species_params_human_3t(self):
-        from species_params import get_species_params
+        from mri_suite.processing.species_params import get_species_params
         p = get_species_params("human", field_T=3.0)
         assert abs(p["asl"]["t1b_s"] - 1.65) < 0.01
         assert p["asl"]["cbf_max"] == 200.0
@@ -1329,7 +1344,7 @@ class TestSpeciesParams:
         assert p["corrections"]["shrink_factor"] == 4
 
     def test_get_species_params_nhp_3t(self):
-        from species_params import get_species_params
+        from mri_suite.processing.species_params import get_species_params
         p = get_species_params("nhp", field_T=3.0)
         assert abs(p["asl"]["t1b_s"] - 1.40) < 0.01
         assert p["asl"]["cbf_max"] == 250.0
@@ -1338,7 +1353,7 @@ class TestSpeciesParams:
         assert p["corrections"]["shrink_factor"] == 3
 
     def test_get_species_params_rodent_9_4t(self):
-        from species_params import get_species_params
+        from mri_suite.processing.species_params import get_species_params
         p = get_species_params("rodent", field_T=9.4)
         assert p["asl"]["t1b_s"] == pytest.approx(1.45, abs=0.05)
         assert p["asl"]["cbf_max"] == 500.0
@@ -1348,31 +1363,31 @@ class TestSpeciesParams:
         assert p["corrections"]["shrink_factor"] == 2
 
     def test_unknown_species_raises(self):
-        from species_params import get_species_params
+        from mri_suite.processing.species_params import get_species_params
         with pytest.raises(ValueError, match="Unknown species"):
             get_species_params("elephant", field_T=3.0)
 
     def test_asl_constants_field_interpolation(self):
         """Blood T1 should interpolate between tabulated field strengths."""
-        from species_params import get_asl_constants
+        from mri_suite.processing.species_params import get_asl_constants
         # Human T1_blood: 3T=1.65, 7T=2.10 → 5T should be between
         c5t = get_asl_constants("human", field_T=5.0)
         assert 1.65 < c5t["t1b_s"] < 2.10, f"T1b at 5T: {c5t['t1b_s']}"
 
     def test_asl_constants_clamp_low_field(self):
         """Below minimum tabulated field, return the lowest-field value."""
-        from species_params import get_asl_constants
+        from mri_suite.processing.species_params import get_asl_constants
         c = get_asl_constants("human", field_T=0.5)
         assert c["t1b_s"] == pytest.approx(1.35, abs=0.01)
 
     def test_tissue_relaxation_human_wm_3t(self):
-        from species_params import get_tissue_relaxation
+        from mri_suite.processing.species_params import get_tissue_relaxation
         v = get_tissue_relaxation("human", 3.0, "WM")
         assert v["T1_ms"] == pytest.approx(1000, abs=50)
         assert v["T2_ms"] == pytest.approx(80,   abs=20)
 
     def test_tissue_relaxation_nhp_gm_3t(self):
-        from species_params import get_tissue_relaxation
+        from mri_suite.processing.species_params import get_tissue_relaxation
         v = get_tissue_relaxation("nhp", 3.0, "GM")
         h = get_tissue_relaxation("human", 3.0, "GM")
         # NHP GM T1 should be shorter than human GM T1
@@ -1380,7 +1395,7 @@ class TestSpeciesParams:
 
     def test_tissue_relaxation_rodent_field_interpolation(self):
         """T1 at 8T should lie between 7T and 9.4T values."""
-        from species_params import get_tissue_relaxation
+        from mri_suite.processing.species_params import get_tissue_relaxation
         v7   = get_tissue_relaxation("rodent", 7.0, "WM")["T1_ms"]
         v9   = get_tissue_relaxation("rodent", 9.4, "WM")["T1_ms"]
         v8   = get_tissue_relaxation("rodent", 8.0, "WM")["T1_ms"]
@@ -1388,30 +1403,30 @@ class TestSpeciesParams:
             f"T1 at 8T ({v8}) not between 7T ({v7}) and 9.4T ({v9})"
 
     def test_tissue_relaxation_unknown_tissue_raises(self):
-        from species_params import get_tissue_relaxation
+        from mri_suite.processing.species_params import get_tissue_relaxation
         with pytest.raises(KeyError):
             get_tissue_relaxation("human", 3.0, "kidney")
 
     def test_aif_recommendations(self):
-        from species_params import DCE_AIF_RECOMMENDATION
+        from mri_suite.processing.species_params import DCE_AIF_RECOMMENDATION
         assert DCE_AIF_RECOMMENDATION["human"]  == "Parker"
         assert DCE_AIF_RECOMMENDATION["nhp"]    == "IDIF"
         assert DCE_AIF_RECOMMENDATION["rodent"] == "IDIF"
 
     def test_n4_shrink_factor_ordering(self):
         """Rodent must have smallest shrink_factor."""
-        from species_params import N4_PARAMS
+        from mri_suite.processing.species_params import N4_PARAMS
         assert N4_PARAMS["rodent"]["shrink_factor"] < N4_PARAMS["nhp"]["shrink_factor"]
         assert N4_PARAMS["nhp"]["shrink_factor"]    < N4_PARAMS["human"]["shrink_factor"]
 
     def test_noddi_d_par_ordering(self):
         """d_par should decrease: human > nhp > rodent."""
-        from species_params import NODDI_CONSTANTS
+        from mri_suite.processing.species_params import NODDI_CONSTANTS
         assert NODDI_CONSTANTS["human"]["d_par"] > NODDI_CONSTANTS["nhp"]["d_par"]
         assert NODDI_CONSTANTS["nhp"]["d_par"]   > NODDI_CONSTANTS["rodent"]["d_par"]
 
     def test_species_templates_complete(self):
-        from species_params import SPECIES_TEMPLATES
+        from mri_suite.processing.species_params import SPECIES_TEMPLATES
         for key in ["human", "nhp", "rodent_rat", "rodent_mouse"]:
             assert key in SPECIES_TEMPLATES
             assert "template_name" in SPECIES_TEMPLATES[key]
@@ -1420,7 +1435,7 @@ class TestSpeciesParams:
 
     def test_relaxivity_drops_with_field(self):
         """Gd-DTPA relaxivity must decrease as field increases."""
-        from species_params import DCE_RELAXIVITY
+        from mri_suite.processing.species_params import DCE_RELAXIVITY
         fields = sorted(DCE_RELAXIVITY.keys())
         for lo, hi in zip(fields[:-1], fields[1:]):
             assert DCE_RELAXIVITY[lo] >= DCE_RELAXIVITY[hi], \
@@ -1428,13 +1443,13 @@ class TestSpeciesParams:
 
     def test_cbf_max_ordering(self):
         """CBF max clip: rodent > nhp > human."""
-        from species_params import ASL_CONSTANTS
+        from mri_suite.processing.species_params import ASL_CONSTANTS
         assert ASL_CONSTANTS["rodent"]["CBF_MAX"] > ASL_CONSTANTS["nhp"]["CBF_MAX"]
         assert ASL_CONSTANTS["nhp"]["CBF_MAX"]    > ASL_CONSTANTS["human"]["CBF_MAX"]
 
     def test_builtin_labels_nhp(self):
         """NHP D99 labels should include hippocampus."""
-        from registration import _get_builtin_labels
+        from mri_suite.io.registration import _get_builtin_labels
         labels = _get_builtin_labels("nhp")
         assert labels is not None
         assert any("hippocampus" in v.lower() or "Hipp" in v
@@ -1442,18 +1457,18 @@ class TestSpeciesParams:
 
     def test_builtin_labels_human_is_none(self):
         """Human uses DKT/HOA from segmentation_ml — no built-in labels."""
-        from registration import _get_builtin_labels
+        from mri_suite.io.registration import _get_builtin_labels
         assert _get_builtin_labels("human") is None
 
     def test_builtin_labels_rodent_mouse(self):
-        from registration import _get_builtin_labels
+        from mri_suite.io.registration import _get_builtin_labels
         labels = _get_builtin_labels("rodent_mouse")
         assert labels is not None
         assert any("hippocampal" in v.lower() for v in labels.values())
 
     def test_flair_null_ti_nhp_shorter_than_human(self):
         """NHP CSF T1 is shorter → FLAIR null TI must be shorter than human."""
-        from species_params import get_tissue_relaxation
+        from mri_suite.processing.species_params import get_tissue_relaxation
         TR = 9000.0
         t1_csf_human = get_tissue_relaxation("human", 3.0, "CSF")["T1_ms"]
         t1_csf_nhp   = get_tissue_relaxation("nhp",   3.0, "CSF")["T1_ms"]

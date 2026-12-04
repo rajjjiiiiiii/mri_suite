@@ -80,11 +80,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,6 +103,8 @@ __all__ = [
 # stay in sync with the central constant table.
 # Override for NHP (1.5e-3) or rodent (1.2e-3) via NODDIModel(d_par=...).
 from mri_suite.processing.species_params import NODDI_CONSTANTS as _NODDI_CONSTANTS
+
+logger = logging.getLogger(__name__)
 
 D_PAR  = _NODDI_CONSTANTS["human"]["d_par"]   # 1.7e-3 mm²/s (Zhang 2012)
 D_ISO  = 3.0e-3   # mm²/s  free water diffusivity

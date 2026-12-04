@@ -46,11 +46,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -58,6 +55,8 @@ import ants
 import numpy as np
 from scipy.optimize import curve_fit
 from tqdm import tqdm
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # I/O helpers (consistent with other mapping modules)

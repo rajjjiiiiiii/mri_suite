@@ -7,11 +7,10 @@ No NIfTI files, no ANTs I/O, and no network access required.
 from __future__ import annotations
 
 import numpy as np
-import pytest
 from scipy import stats as scipy_stats
 
 # Module under test
-from group_analysis import (
+from mri_suite.analysis.group_analysis import (
     GroupAnalysis,
     effect_size_interpretation,
     fdr_correction,
@@ -21,7 +20,6 @@ from group_analysis import (
     voxelwise_paired_change,
     voxelwise_ttest,
 )
-
 
 # ── Shared fixtures ───────────────────────────────────────────────────────────
 

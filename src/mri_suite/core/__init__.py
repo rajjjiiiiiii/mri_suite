@@ -1,0 +1,37 @@
+"""
+mri_suite.core — shared infrastructure used by every other subpackage.
+
+core.io          — load/save NIfTI images and JSON sidecars (with provenance)
+core.provenance  — version, git commit, inputs and parameters behind each output
+"""
+
+from __future__ import annotations
+
+from mri_suite._version import __version__, get_git_commit
+from mri_suite.core.io import (
+    ImageGeometry,
+    load_image,
+    load_sidecar,
+    save_nifti,
+    sidecar_path,
+)
+from mri_suite.core.provenance import (
+    bids_generated_by,
+    build_provenance,
+    sha256_file,
+    write_provenance_json,
+)
+
+__all__ = [
+    "__version__",
+    "get_git_commit",
+    "ImageGeometry",
+    "load_image",
+    "load_sidecar",
+    "save_nifti",
+    "sidecar_path",
+    "bids_generated_by",
+    "build_provenance",
+    "sha256_file",
+    "write_provenance_json",
+]

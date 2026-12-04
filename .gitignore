@@ -30,3 +30,17 @@ data/
 *.log
 *.tmp
 .env
+
+# Local, per-machine tool settings
+.claude/settings.local.json
+
+# Test / coverage artefacts
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+.ruff_cache/
+.mypy_cache/
+
+# CLI default output directory
+output/

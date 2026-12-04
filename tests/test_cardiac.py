@@ -5,13 +5,11 @@ All tests use synthetic in-memory NumPy arrays.  No NIfTI files or disk I/O.
 """
 from __future__ import annotations
 
-import numpy as np
-import pytest
-
 import matplotlib
+import numpy as np
+
 matplotlib.use("Agg")   # headless backend for CI
 import matplotlib.pyplot as plt
-
 
 # ============================================================================
 # TestFitMOLLIT1
@@ -50,7 +48,7 @@ class TestFitMOLLIT1:
 
     def test_known_t1_recovery(self):
         """Noiseless MOLLI fit recovers T1 within 1%."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         t1_true = 1050.0
         data, ti_ms = self._make_molli_signal(t1_true=t1_true, shape=(2, 2, 1))
         out = fit_molli_t1(data, ti_ms, outdir="")
@@ -62,7 +60,7 @@ class TestFitMOLLIT1:
 
     def test_noisy_data_stability(self):
         """Noisy MOLLI fit stays within 5% of true T1 on average."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         t1_true = 1000.0
         data, ti_ms = self._make_molli_signal(
             t1_true=t1_true, shape=(8, 8, 1), noise_std=20.0
@@ -75,7 +73,7 @@ class TestFitMOLLIT1:
 
     def test_mask_restricts_fitting(self):
         """Voxels outside the mask are zero in the output."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         data, ti_ms = self._make_molli_signal(shape=(4, 4, 1))
         mask = np.zeros((4, 4, 1), dtype=bool)
         mask[1:3, 1:3, 0] = True    # only 4 voxels active
@@ -88,7 +86,7 @@ class TestFitMOLLIT1:
 
     def test_output_keys_present(self):
         """fit_molli_t1 returns all required keys."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         data, ti_ms = self._make_molli_signal(shape=(2, 2, 1))
         out = fit_molli_t1(data, ti_ms, outdir="")
         for key in ["t1_map", "t1star_map", "A_map", "B_map",
@@ -97,7 +95,7 @@ class TestFitMOLLIT1:
 
     def test_t1_clipped_to_5000(self):
         """T1 map is clipped to [0, 5000] ms."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         data, ti_ms = self._make_molli_signal(shape=(2, 2, 1))
         out = fit_molli_t1(data, ti_ms, outdir="")
         assert out["t1_map"].max() <= 5000.0
@@ -105,14 +103,14 @@ class TestFitMOLLIT1:
 
     def test_shmollie_method_label(self):
         """method='ShMOLLI' is stored in the result dict."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         data, ti_ms = self._make_molli_signal(shape=(2, 2, 1))
         out = fit_molli_t1(data, ti_ms, outdir="", method="ShMOLLI")
         assert out["method"] == "ShMOLLI"
 
     def test_output_shape_matches_input(self):
         """Output maps have spatial shape matching input."""
-        from cardiac_mapping import fit_molli_t1
+        from mri_suite.mapping.cardiac_mapping import fit_molli_t1
         shape = (5, 6, 2)
         data, ti_ms = self._make_molli_signal(shape=shape)
         out = fit_molli_t1(data, ti_ms, outdir="")
@@ -143,7 +141,7 @@ class TestFitT2Star:
 
     def test_known_t2star_recovery(self):
         """Noiseless T2* fit recovers T2* within 5%."""
-        from cardiac_mapping import fit_t2star
+        from mri_suite.mapping.cardiac_mapping import fit_t2star
         t2s_true = 25.0
         data, te_ms = self._make_t2star_signal(t2star_true_ms=t2s_true,
                                                 shape=(3, 3, 1))
@@ -154,7 +152,7 @@ class TestFitT2Star:
 
     def test_output_shape(self):
         """t2star_map, r2star_map, s0_map have the correct spatial shape."""
-        from cardiac_mapping import fit_t2star
+        from mri_suite.mapping.cardiac_mapping import fit_t2star
         shape = (4, 5, 2)
         data, te_ms = self._make_t2star_signal(shape=shape)
         out = fit_t2star(data, te_ms, outdir="")
@@ -163,7 +161,7 @@ class TestFitT2Star:
 
     def test_all_zero_echo_gives_zeros(self):
         """All-zero signal voxels result in zero T2* (not NaN or error)."""
-        from cardiac_mapping import fit_t2star
+        from mri_suite.mapping.cardiac_mapping import fit_t2star
         data = np.zeros((2, 2, 1, 6), dtype=np.float32)
         te_ms = [1.5, 3.0, 5.0, 8.0, 12.0, 20.0]
         out = fit_t2star(data, te_ms, outdir="")
@@ -172,7 +170,7 @@ class TestFitT2Star:
 
     def test_output_keys_present(self):
         """fit_t2star returns all required keys."""
-        from cardiac_mapping import fit_t2star
+        from mri_suite.mapping.cardiac_mapping import fit_t2star
         data, te_ms = self._make_t2star_signal()
         out = fit_t2star(data, te_ms, outdir="")
         for key in ["t2star_map", "r2star_map", "s0_map"]:
@@ -180,7 +178,7 @@ class TestFitT2Star:
 
     def test_r2star_t2star_consistency(self):
         """r2star_map * t2star_map ≈ 1000 where both are nonzero."""
-        from cardiac_mapping import fit_t2star
+        from mri_suite.mapping.cardiac_mapping import fit_t2star
         data, te_ms = self._make_t2star_signal(t2star_true_ms=40.0,
                                                 shape=(2, 2, 1))
         out = fit_t2star(data, te_ms, outdir="")
@@ -212,7 +210,7 @@ class TestComputeECV:
 
     def test_known_ecv_calculation(self):
         """ECV matches analytic result for known T1 values."""
-        from cardiac_mapping import compute_ecv
+        from mri_suite.mapping.cardiac_mapping import compute_ecv
         pre_myo, post_myo = 1000.0, 750.0
         pre_blood, post_blood = 1600.0, 900.0
         hct = 0.45
@@ -235,7 +233,7 @@ class TestComputeECV:
 
     def test_zero_hematocrit(self):
         """Hct=0 gives ECV = ΔR1_myo / ΔR1_blood (ratio = 1 × ratio)."""
-        from cardiac_mapping import compute_ecv
+        from mri_suite.mapping.cardiac_mapping import compute_ecv
         shape = (2, 2, 1)
         out = compute_ecv(
             np.full(shape, 1000.0),
@@ -252,7 +250,7 @@ class TestComputeECV:
 
     def test_ecv_clipped_to_0_08(self):
         """ECV is always in [0, 0.8] regardless of extreme inputs."""
-        from cardiac_mapping import compute_ecv
+        from mri_suite.mapping.cardiac_mapping import compute_ecv
         shape = (3, 3, 1)
         # Extreme: very short post T1 → very high ΔR1_myo
         out = compute_ecv(
@@ -267,7 +265,7 @@ class TestComputeECV:
 
     def test_output_keys_present(self):
         """compute_ecv returns all required keys."""
-        from cardiac_mapping import compute_ecv
+        from mri_suite.mapping.cardiac_mapping import compute_ecv
         shape = (2, 2, 1)
         out = compute_ecv(
             np.full(shape, 1000.0), np.full(shape, 750.0),
@@ -278,7 +276,7 @@ class TestComputeECV:
 
     def test_delta_r1_signs(self):
         """ΔR1 values are positive when post-contrast T1 < pre-contrast T1."""
-        from cardiac_mapping import compute_ecv
+        from mri_suite.mapping.cardiac_mapping import compute_ecv
         shape = (2, 2, 1)
         out = compute_ecv(
             np.full(shape, 1000.0), np.full(shape, 700.0),
@@ -318,7 +316,7 @@ class TestSegmentMyocardium:
 
     def test_uniform_t1_all_segments_equal(self):
         """All segments return the same mean T1 for a uniform map."""
-        from cardiac_mapping import segment_myocardium
+        from mri_suite.mapping.cardiac_mapping import segment_myocardium
         t1_map, mask_dict = self._uniform_t1_and_masks(t1_val=1050.0)
         result = segment_myocardium(t1_map, mask_dict)
         for seg_idx, val in result.items():
@@ -328,7 +326,7 @@ class TestSegmentMyocardium:
 
     def test_empty_segment_returns_nan(self):
         """An all-False segment mask returns NaN."""
-        from cardiac_mapping import segment_myocardium
+        from mri_suite.mapping.cardiac_mapping import segment_myocardium
         t1_map = np.ones((4, 4, 1), dtype=np.float32) * 1000.0
         empty_mask = {1: np.zeros((4, 4, 1), dtype=bool)}
         result = segment_myocardium(t1_map, empty_mask)
@@ -336,14 +334,14 @@ class TestSegmentMyocardium:
 
     def test_output_has_all_segment_keys(self):
         """Result dict has exactly the same keys as segment_mask_dict."""
-        from cardiac_mapping import segment_myocardium
+        from mri_suite.mapping.cardiac_mapping import segment_myocardium
         t1_map, mask_dict = self._uniform_t1_and_masks()
         result = segment_myocardium(t1_map, mask_dict)
         assert set(result.keys()) == set(mask_dict.keys())
 
     def test_segment_mean_reflects_heterogeneous_t1(self):
         """Segments with different T1 values return correct per-segment means."""
-        from cardiac_mapping import segment_myocardium
+        from mri_suite.mapping.cardiac_mapping import segment_myocardium
         shape = (4, 4, 1)
         t1_map = np.zeros(shape, dtype=np.float32)
         # Left half = 800 ms, right half = 1200 ms
@@ -368,7 +366,7 @@ class TestAHABullseye:
 
     def test_runs_without_error_16_segments(self):
         """aha_bullseye completes without raising for a full 16-segment dict."""
-        from cardiac_mapping import aha_bullseye
+        from mri_suite.mapping.cardiac_mapping import aha_bullseye
         seg_vals = self._make_16_vals(1000.0)
         fig, ax = aha_bullseye(seg_vals, title="Test T1 (ms)")
         assert fig is not None
@@ -377,8 +375,9 @@ class TestAHABullseye:
 
     def test_returns_fig_ax_tuple(self):
         """aha_bullseye returns a (fig, ax) tuple."""
-        from cardiac_mapping import aha_bullseye
         import matplotlib.figure
+
+        from mri_suite.mapping.cardiac_mapping import aha_bullseye
         seg_vals = {i: float(900 + i * 10) for i in range(1, 17)}
         result = aha_bullseye(seg_vals)
         assert isinstance(result, tuple) and len(result) == 2
@@ -388,7 +387,7 @@ class TestAHABullseye:
 
     def test_accepts_existing_axes(self):
         """aha_bullseye draws on a provided polar axis without error."""
-        from cardiac_mapping import aha_bullseye
+        from mri_suite.mapping.cardiac_mapping import aha_bullseye
         fig_pre, ax_pre = plt.subplots(subplot_kw={"projection": "polar"})
         seg_vals = self._make_16_vals(1100.0)
         fig_out, ax_out = aha_bullseye(seg_vals, ax=ax_pre)
@@ -397,7 +396,7 @@ class TestAHABullseye:
 
     def test_partial_segments_handled_gracefully(self):
         """Missing segments (fewer than 16) don't crash the function."""
-        from cardiac_mapping import aha_bullseye
+        from mri_suite.mapping.cardiac_mapping import aha_bullseye
         seg_vals = {i: float(1000 + i) for i in range(1, 10)}  # only 9 segs
         fig, ax = aha_bullseye(seg_vals)
         assert fig is not None
@@ -420,7 +419,7 @@ class TestCardiacResult:
 
     def test_dataclass_instantiation(self):
         """CardiacResult can be instantiated with the four required fields."""
-        from cardiac_mapping import CardiacResult
+        from mri_suite.mapping.cardiac_mapping import CardiacResult
         t1, t2s, ecv = self._make_maps()
         result = CardiacResult(t1_map=t1, t2star_map=t2s, ecv_map=ecv,
                                method="MOLLI")
@@ -430,7 +429,7 @@ class TestCardiacResult:
 
     def test_method_field_molli(self):
         """method field stores 'MOLLI' correctly."""
-        from cardiac_mapping import CardiacResult
+        from mri_suite.mapping.cardiac_mapping import CardiacResult
         t1, t2s, ecv = self._make_maps()
         r = CardiacResult(t1_map=t1, t2star_map=t2s, ecv_map=ecv,
                           method="MOLLI")
@@ -438,7 +437,7 @@ class TestCardiacResult:
 
     def test_method_field_shmollie(self):
         """method field stores 'ShMOLLI' correctly."""
-        from cardiac_mapping import CardiacResult
+        from mri_suite.mapping.cardiac_mapping import CardiacResult
         t1, t2s, ecv = self._make_maps()
         r = CardiacResult(t1_map=t1, t2star_map=t2s, ecv_map=ecv,
                           method="ShMOLLI")
@@ -446,7 +445,7 @@ class TestCardiacResult:
 
     def test_maps_are_numpy_arrays(self):
         """All map fields are numpy arrays."""
-        from cardiac_mapping import CardiacResult
+        from mri_suite.mapping.cardiac_mapping import CardiacResult
         t1, t2s, ecv = self._make_maps()
         r = CardiacResult(t1_map=t1, t2star_map=t2s, ecv_map=ecv,
                           method="MOLLI")
