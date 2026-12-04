@@ -8,10 +8,16 @@ requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspy
 dependencies = [
     # ── Core numerics ───────────────────────────────────────────────────────
     "numpy>=2.0",
+    "numpy>=2.1; python_version >= '3.13'",  # 2.1 is the first numpy built for Py3.13
     "scipy>=1.13",          # cumulative_trapezoid (≥1.11), modern solver APIs
 
     # ── Neuroimaging I/O ─────────────────────────────────────────────────────
-    "antspyx>=0.4.2,<0.6",  # NIfTI I/O + ANTs registration; <0.6: no pre-built wheel on macOS 12 x86_64 for ≥0.6
+    # NIfTI I/O + ANTs registration.
+    # Py3.12: <0.6 keeps pre-built wheels for macOS 12 x86_64 (0.6.x needs macOS 13+).
+    # Py3.13: antspyx 0.5.x caps numpy<=2.0.1, which has no Py3.13 build, so 3.13
+    #         needs antspyx>=0.6.1 (first release with cp313 wheels; numpy<2.4).
+    "antspyx>=0.4.2,<0.6; python_version < '3.13'",
+    "antspyx>=0.6.1; python_version >= '3.13'",
     "nibabel>=5.2",         # FSL bvec/bval loading, header inspection
     "pydicom>=2.3",         # DICOM reading (pydce)
 
