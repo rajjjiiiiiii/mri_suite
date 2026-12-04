@@ -17,9 +17,9 @@ import numpy as np
 class LogLinearFit:
     """Result of :func:`loglinear_r2star` for the voxels in ``index``."""
 
-    index: np.ndarray      # flat voxel indices that were fitted
-    log_s0: np.ndarray     # log signal at TE = 0
-    r2star: np.ndarray     # R2* in 1/s (unclipped)
+    index: np.ndarray  # flat voxel indices that were fitted
+    log_s0: np.ndarray  # log signal at TE = 0
+    r2star: np.ndarray  # R2* in 1/s (unclipped)
     resid_std: np.ndarray  # std of log-signal residuals (fit-quality proxy)
 
 
@@ -56,10 +56,10 @@ def loglinear_r2star(
     sig = flat[candidates]
     ok = np.all(np.isfinite(sig), axis=1) & np.all(sig > 0, axis=1)
     index = candidates[ok]
-    log_sig = np.log(sig[ok])                              # (N, n_echoes)
+    log_sig = np.log(sig[ok])  # (N, n_echoes)
 
-    design = np.column_stack([np.ones(n_echoes), -te_s])   # (n_echoes, 2)
-    coeffs = log_sig @ np.linalg.pinv(design).T            # (N, 2): [log S0, R2*]
+    design = np.column_stack([np.ones(n_echoes), -te_s])  # (n_echoes, 2)
+    coeffs = log_sig @ np.linalg.pinv(design).T  # (N, 2): [log S0, R2*]
     resid = log_sig - coeffs @ design.T
     return LogLinearFit(
         index=index,
