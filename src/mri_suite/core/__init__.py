@@ -10,10 +10,14 @@ from __future__ import annotations
 from mri_suite._version import __version__, get_git_commit
 from mri_suite.core.io import (
     ImageGeometry,
+    PlacedOrigin,
+    image_geometry,
+    load_ants,
     load_image,
     load_sidecar,
     save_nifti,
     sidecar_path,
+    to_ants,
 )
 from mri_suite.core.provenance import (
     bids_generated_by,
@@ -26,8 +30,12 @@ __all__ = [
     "__version__",
     "get_git_commit",
     "ImageGeometry",
+    "image_geometry",
+    "PlacedOrigin",
+    "load_ants",
     "load_image",
     "load_sidecar",
+    "to_ants",
     "save_nifti",
     "sidecar_path",
     "bids_generated_by",

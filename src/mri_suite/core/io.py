@@ -8,6 +8,14 @@ being migrated here (see CHANGELOG).
 
 Geometry is carried in :class:`ImageGeometry` (spacing, origin, direction),
 matching what ANTs stores, so maps written here line up with their inputs.
+
+Legacy ``(spacing, origin)`` call style
+---------------------------------------
+Many modules pass ``spacing`` and ``origin`` tuples from their loader to their
+writer.  :func:`load_ants` returns the origin as a :class:`PlacedOrigin` -- a
+plain tuple that also remembers the image's direction cosines -- so the
+orientation travels with the origin and :func:`save_nifti` restores it, with no
+change at the call sites.  A plain tuple origin still works (identity direction).
 """
 
 from __future__ import annotations
@@ -25,6 +33,34 @@ from mri_suite.core.provenance import _json_safe, build_provenance
 _NIFTI_SUFFIXES = (".nii.gz", ".nii")
 
 
+class PlacedOrigin(tuple):
+    """
+    An image origin (tuple of floats) that also carries the image orientation.
+
+    Behaves exactly like a tuple for indexing, arithmetic via NumPy, equality and
+    JSON.  ``direction`` holds the direction-cosine matrix (or ``None``).
+    Slicing keeps the direction, so ``origin[:3]`` stays placed.
+    """
+
+    direction: np.ndarray | None
+
+    def __new__(cls, values, direction=None):
+        obj = super().__new__(cls, (float(v) for v in values))
+        obj.direction = None if direction is None else np.asarray(direction, dtype=float)
+        return obj
+
+    def __getitem__(self, key):
+        item = super().__getitem__(key)
+        if isinstance(key, slice):
+            n = len(item)
+            d = self.direction
+            return PlacedOrigin(item, None if d is None or d.shape[0] < n else d[:n, :n])
+        return item
+
+    def __reduce__(self):
+        return (PlacedOrigin, (tuple(self), self.direction))
+
+
 @dataclass(frozen=True)
 class ImageGeometry:
     """Physical-space geometry of an image (first three spatial axes)."""
@@ -36,12 +72,46 @@ class ImageGeometry:
     @classmethod
     def from_ants(cls, img: Any) -> ImageGeometry:
         nd = min(img.dimension, 3)
-        direction = np.asarray(img.direction)[:nd, :nd] if nd == 3 else None
         return cls(
             spacing=tuple(float(s) for s in img.spacing[:nd]),
             origin=tuple(float(o) for o in img.origin[:nd]),
-            direction=direction,
+            direction=np.asarray(img.direction, dtype=float)[:nd, :nd],
         )
+
+    @classmethod
+    def from_parts(cls, spacing: Any, origin: Any) -> ImageGeometry:
+        """Build from legacy ``(spacing, origin)``; uses a PlacedOrigin's direction."""
+        return cls(
+            spacing=tuple(float(s) for s in spacing),
+            origin=tuple(float(o) for o in origin),
+            direction=getattr(origin, "direction", None),
+        )
+
+    @property
+    def placed_origin(self) -> PlacedOrigin:
+        return PlacedOrigin(self.origin, self.direction)
+
+
+def image_geometry(source: Any) -> ImageGeometry | None:
+    """
+    Geometry of ``source``, or ``None`` if it has none.
+
+    ``source`` may be an :class:`ImageGeometry` (returned as-is), a path to a
+    NIfTI file, an ANTs image, or an array / ``None`` (no geometry -> ``None``).
+
+    Paths are read with ``ants.image_read`` so the direction matrix uses the
+    same convention as everywhere else.  (``ants.image_header_info`` would avoid
+    reading voxel data but reports the direction matrix transposed.)
+    """
+    if source is None or isinstance(source, np.ndarray):
+        return None
+    if isinstance(source, ImageGeometry):
+        return source
+    if hasattr(source, "spacing") and hasattr(source, "direction"):
+        return ImageGeometry.from_ants(source)
+    import ants  # deferred: ANTs is heavy to import
+
+    return ImageGeometry.from_ants(ants.image_read(str(source)))
 
 
 def sidecar_path(image_path: str | Path) -> Path:
@@ -98,12 +168,77 @@ def load_image(
     return arr
 
 
+def load_ants(
+    path: str | Path,
+    *,
+    dtype: np.dtype | type | None = np.float32,
+    all_axes: bool = False,
+):
+    """
+    Legacy-style loader: ``(ants_image, array, spacing, origin)``.
+
+    ``spacing`` and ``origin`` cover the first three axes (all axes if
+    ``all_axes``); ``origin`` is a :class:`PlacedOrigin` carrying the direction
+    cosines.  ``dtype=None`` keeps the stored data type.
+    """
+    import ants  # deferred: ANTs is heavy to import
+
+    img = ants.image_read(str(path))
+    n = img.dimension if all_axes else min(img.dimension, 3)
+    arr = img.numpy()
+    if dtype is not None:
+        arr = arr.astype(dtype, copy=False)
+    spacing = tuple(float(x) for x in img.spacing[:n])
+    origin = PlacedOrigin(img.origin[:n], np.asarray(img.direction, dtype=float)[:n, :n])
+    return img, arr, spacing, origin
+
+
+def to_ants(
+    arr: np.ndarray,
+    spacing: Any = None,
+    origin: Any = None,
+    *,
+    like: Any = None,
+    dtype: np.dtype | type = np.float32,
+):
+    """
+    Build an in-memory ANTs image with full geometry (spacing, origin, direction).
+
+    Either copy the geometry of ``like`` (an ANTs image) or use legacy
+    ``spacing`` / ``origin`` (a :class:`PlacedOrigin` origin supplies the
+    direction).  Extra array axes get spacing 1 / origin 0 / identity direction.
+    """
+    import ants  # deferred: ANTs is heavy to import
+
+    data = np.asarray(arr).astype(dtype, copy=False)
+    ndim = data.ndim
+    if like is not None:
+        geom = ImageGeometry.from_ants(like)
+    else:
+        geom = ImageGeometry.from_parts(
+            spacing if spacing is not None else (1.0,) * min(ndim, 3),
+            origin if origin is not None else (0.0,) * min(ndim, 3),
+        )
+    sp = list(geom.spacing[:ndim]) + [1.0] * max(0, ndim - len(geom.spacing))
+    org = list(geom.origin[:ndim]) + [0.0] * max(0, ndim - len(geom.origin))
+    kwargs: dict[str, Any] = {"spacing": sp, "origin": org}
+    if geom.direction is not None:
+        d = np.asarray(geom.direction, dtype=float)
+        k = min(d.shape[0], ndim)
+        direction = np.eye(ndim)
+        direction[:k, :k] = d[:k, :k]
+        kwargs["direction"] = direction
+    return ants.from_numpy(data, **kwargs)
+
+
 def save_nifti(
     arr: np.ndarray,
     path: str | Path,
     *,
     geometry: ImageGeometry | None = None,
     reference: str | Path | None = None,
+    spacing: Any = None,
+    origin: Any = None,
     sidecar: Mapping[str, Any] | None = None,
     provenance: Mapping[str, Any] | bool = True,
     dtype: np.dtype | type = np.float32,
@@ -121,6 +256,9 @@ def save_nifti(
         Spacing/origin/direction to write.  Ignored if ``reference`` is given.
     reference
         Image whose geometry the output should copy (typically the input).
+    spacing, origin
+        Legacy alternative to ``geometry``.  If ``origin`` is a
+        :class:`PlacedOrigin` its direction is written too.
     sidecar
         Extra sidecar keys (e.g. units, BIDS metadata).
     provenance
@@ -137,22 +275,14 @@ def save_nifti(
 
     if reference is not None:
         geometry = ImageGeometry.from_ants(ants.image_read(str(reference)))
+    elif geometry is None and (spacing is not None or origin is not None):
+        geometry = ImageGeometry.from_parts(
+            spacing if spacing is not None else (1.0, 1.0, 1.0),
+            origin if origin is not None else (0.0, 0.0, 0.0),
+        )
     geometry = geometry or ImageGeometry()
 
-    data = np.asarray(arr).astype(dtype, copy=False)
-    ndim = data.ndim
-    spacing = list(geometry.spacing[: min(ndim, 3)])
-    origin = list(geometry.origin[: min(ndim, 3)])
-    # pad for 4-D (time/volume axis)
-    while len(spacing) < ndim:
-        spacing.append(1.0)
-        origin.append(0.0)
-    kwargs: dict[str, Any] = {"spacing": spacing, "origin": origin}
-    if geometry.direction is not None and ndim >= 3:
-        direction = np.eye(ndim)
-        direction[:3, :3] = geometry.direction
-        kwargs["direction"] = direction
-    ants.from_numpy(data, **kwargs).to_file(str(out))
+    to_ants(arr, geometry.spacing, geometry.placed_origin, dtype=dtype).to_file(str(out))
 
     meta: dict[str, Any] = dict(sidecar or {})
     if provenance is True:

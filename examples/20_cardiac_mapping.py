@@ -95,7 +95,7 @@ import matplotlib
 matplotlib.use("Agg")   # headless — no display required
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.cardiac_mapping import (
+from mri_suite.mapping.body.cardiac_mapping import (
     # T1 fitting
     fit_molli_t1,
     # T2* fitting

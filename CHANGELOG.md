@@ -29,6 +29,19 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   tag/version check), pre-commit hooks (ruff, nbstripout, imaging-data guard).
 - `tests/test_core.py` — versioning, lazy exports, provenance, core I/O and a
   check that every module the CLI loads exists under its real name.
+- `mri_suite.core.fitting.loglinear_r2star` — one vectorised log-linear
+  R2* fit shared by cardiac T2*, liver R2*, liver Dixon and PDFF multi-echo
+  (previously four copies of a per-voxel Python loop).  Same results, bit for
+  bit; ~70–100× faster (5.1 s → 0.05 s for a 128×128×32×6 volume).
+- `core.io`: `load_ants`, `to_ants`, `image_geometry`, `PlacedOrigin` — every
+  module's image I/O now goes through `core.io`.
+- `geometry=` keyword on array-only writers: `compute_prf_temperature`,
+  `compute_t1_temperature`, `fit_kPL`, `compute_metabolite_maps`,
+  `GroupAnalysis.write_results` (reference NIfTI path or `ImageGeometry`).
+- Every map written by the suite now has a JSON sidecar with a `Provenance`
+  block (cardiac, liver, PDFF, thermometry, hyperpolarized and MRSI maps had none).
+- `tests/test_geometry.py` (oblique-input checks for every writer family) and
+  `tests/test_compat.py` (old import paths).
 
 ### Changed
 - `import mri_suite` is lazy (PEP 562): top-level names still work
@@ -41,8 +54,33 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   flat-name aliasing in `tests/conftest.py` and `sys.path` edits were removed.
 - `setup.sh` installs from the lockfile (`uv sync`) instead of `uv pip install`.
 - Module-level loggers moved below imports; repository is ruff-clean.
+- **Mapping modules grouped by technique** (`mapping.relaxometry`,
+  `.diffusion`, `.perfusion`, `.exchange`, `.spectroscopy`, `.body`,
+  `.susceptibility`).  See README "Module overview".
+- `matplotlib.pyplot` is imported only inside plotting functions, and the mapping
+  modules no longer import ANTs at load time (ANTs itself loads pyplot):
+  importing `t1_t2_mapping` or `dwi_mapping` takes ~160 ms instead of ~670 ms.
+
+### Deprecated
+- The flat paths `mri_suite.mapping.<module>` (e.g. `mri_suite.mapping.t1_t2_mapping`)
+  still import, but warn (`DeprecationWarning`) and will be removed in 3.0.
+  Top-level imports (`from mri_suite import calculate_t1`) are not affected.
 
 ### Fixed
+- **Output maps were not in the input's physical space.**  Voxel values are
+  unchanged, but image geometry in the written NIfTI files changes:
+  - All writers dropped the orientation (direction cosines): maps from oblique
+    or non-axial acquisitions were rotated relative to their inputs.
+  - Cardiac (MOLLI, T2*), liver (R2*, Dixon), PDFF, thermometry, hyperpolarized
+    and longitudinal maps also dropped spacing and origin (written as 1 mm
+    voxels at the origin).
+  - ANTsPyNet lung/inpainting masks in `segmentation_ml` were built without
+    orientation, so on oblique data mask and image were in different spaces.
+  - `fit_pdff_ideal` / `fit_pdff_complex_multipeak` lost geometry when falling
+    back to `fit_pdff_multiecho` for real-valued input.
+  Verified on an oblique synthetic input: 33/33 maps from 12 functions now match
+  the input's spacing, origin and orientation, with bit-identical voxel data.
+- Example 30 imported a non-existent `run_acr_qc`; it now uses `acr_phantom_report`.
 - **Python 3.13 could not be installed from the lockfile.** `antspyx<0.6` caps
   numpy at 2.0.1, which has no Python 3.13 build, so `uv sync` fell back to
   compiling numpy from source and failed.  Python 3.13 now uses

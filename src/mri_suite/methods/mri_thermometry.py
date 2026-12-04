@@ -75,10 +75,13 @@ Quick start
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import numpy as np
+
+from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
 
@@ -107,16 +110,12 @@ def _load_image(path: str) -> np.ndarray:
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
-def _save_nifti(array: np.ndarray, name: str, outdir: str) -> None:
-    """Save *array* as a NIfTI file in *outdir*.  No-op when outdir is empty."""
+def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> None:
+    """Save *array* as *fname* in *outdir* with *geometry* (no-op when outdir is empty)."""
     if not outdir:
         return
-    import ants
-    os.makedirs(outdir, exist_ok=True)
-    img = ants.from_numpy(array.astype(np.float32))
-    dest = os.path.join(outdir, name)
-    ants.image_write(img, dest)
-    logger.debug("Saved %s", dest)
+    save_nifti(array, Path(outdir) / fname, geometry=geometry)
+    logger.debug("Saved %s to %s", fname, outdir)
 
 
 # ============================================================================
@@ -157,6 +156,7 @@ def compute_prf_temperature(
     mask: np.ndarray | None = None,
     alpha_ppm_per_C: float = -0.01,
     outdir: str = "",
+    geometry: Any = None,
 ) -> dict:
     """
     Compute temperature change maps from PRF-shift thermometry.
@@ -187,6 +187,10 @@ def compute_prf_temperature(
         Output directory for NIfTI files.  No files are written when
         the string is empty (default).
 
+    geometry : str, ImageGeometry or None
+        Geometry for saved maps: a reference NIfTI path (e.g. the
+        source image) or an ImageGeometry.  Without it maps are written
+        with 1 mm isotropic voxels at the origin.
     Returns
     -------
     dict
@@ -195,6 +199,7 @@ def compute_prf_temperature(
         ``te_s``              — echo time (seconds).
         ``b0_T``              — field strength (Tesla).
     """
+    _geom = image_geometry(geometry)
     phase_series   = np.asarray(phase_series,   dtype=np.float64)
     phase_reference = np.asarray(phase_reference, dtype=np.float64)
 
@@ -257,7 +262,7 @@ def compute_prf_temperature(
     )
 
     _save_nifti(delta_T if delta_T.ndim == 3 else delta_T[..., 0],
-                "prf_delta_temperature.nii.gz", outdir)
+                "prf_delta_temperature.nii.gz", outdir, geometry=_geom)
 
     return {
         "delta_temperature": delta_T,
@@ -277,6 +282,7 @@ def compute_t1_temperature(
     mask: np.ndarray | None = None,
     dt1_dt_ms_per_C: float = 1.4,
     outdir: str = "",
+    geometry: Any = None,
 ) -> dict:
     """
     Compute temperature change maps from T1 relaxation time series.
@@ -301,12 +307,17 @@ def compute_t1_temperature(
         Output directory for NIfTI files.  No files are written when
         the string is empty (default).
 
+    geometry : str, ImageGeometry or None
+        Geometry for saved maps: a reference NIfTI path (e.g. the
+        source image) or an ImageGeometry.  Without it maps are written
+        with 1 mm isotropic voxels at the origin.
     Returns
     -------
     dict
         ``delta_temperature`` — (°C) same shape as *t1_series*.
         ``delta_t1_ms``       — (ms) T1 change map, same shape as *t1_series*.
     """
+    _geom = image_geometry(geometry)
     t1_series    = np.asarray(t1_series,    dtype=np.float64)
     t1_reference = np.asarray(t1_reference, dtype=np.float64)
 
@@ -356,7 +367,7 @@ def compute_t1_temperature(
     )
 
     _save_nifti(delta_T if delta_T.ndim == 3 else delta_T[..., 0],
-                "t1_delta_temperature.nii.gz", outdir)
+                "t1_delta_temperature.nii.gz", outdir, geometry=_geom)
 
     return {
         "delta_temperature": delta_T,

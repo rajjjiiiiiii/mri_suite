@@ -79,7 +79,7 @@ Analysis notes
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.t1_t2_mapping import (
+from mri_suite.mapping.relaxometry.t1_t2_mapping import (
     calculate_t1,
     calculate_t2,
     calculate_t1rho,

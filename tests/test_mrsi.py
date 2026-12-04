@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mri_suite.mapping.mrsi_mapping import (
+from mri_suite.mapping.spectroscopy.mrsi_mapping import (
     MRSIResult,
     apodise_fid,
     compute_metabolite_maps,

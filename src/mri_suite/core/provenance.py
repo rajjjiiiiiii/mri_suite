@@ -25,6 +25,7 @@ Example sidecar fragment::
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import platform
@@ -64,6 +65,7 @@ def sha256_file(path: str | Path) -> str:
     return h.hexdigest()
 
 
+@functools.lru_cache(maxsize=8)
 def dependency_versions(names: Iterable[str] = _TRACKED_DEPENDENCIES) -> dict[str, str]:
     """Installed versions of the given distributions (missing ones are skipped)."""
     out: dict[str, str] = {}
@@ -157,7 +159,7 @@ def build_provenance(
         {
             "Python": platform.python_version(),
             "Platform": platform.platform(),
-            "Dependencies": dependency_versions(),
+            "Dependencies": dict(dependency_versions()),
             "CommandLine": " ".join(sys.argv) if sys.argv and sys.argv[0] else None,
             "CreatedAt": datetime.now(UTC).isoformat(timespec="seconds"),
         }

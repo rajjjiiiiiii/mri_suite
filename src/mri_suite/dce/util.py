@@ -16,8 +16,12 @@ __all__ = [
 ]
 
 
-import matplotlib.pyplot as plt
+from typing import TYPE_CHECKING
+
 import numpy as np
+
+if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
+    import matplotlib.pyplot as plt
 
 # ============================================================================
 # Array helpers
@@ -209,6 +213,7 @@ def determine_contrast_timepoint(
     fig : matplotlib.Figure or None
     ax  : matplotlib.Axes or None
     """
+    import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
     if mask is not None:
         m = im[mask].mean(axis=0)
     else:

@@ -78,7 +78,7 @@ Daducci A et al. (2015) IEEE TMI 34:612–621.     AMICo.
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.noddi_mapping import (
+from mri_suite.mapping.diffusion.noddi_mapping import (
     NODDIModel,
     calculate_noddi,
     plot_noddi_summary,

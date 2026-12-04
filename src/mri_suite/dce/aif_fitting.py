@@ -39,13 +39,17 @@ __all__ = [
 ]
 
 
-import matplotlib.pyplot as plt
+from typing import TYPE_CHECKING
+
 import numpy as np
 from scipy.ndimage import uniform_filter1d
 from scipy.optimize import curve_fit, differential_evolution
 
 from .dce import determine_contrast_index
 from .models import aif as _biexp_aif
+
+if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
+    import matplotlib.pyplot as plt
 
 # ============================================================================
 # Core bi-exponential AIF fitter
@@ -101,6 +105,7 @@ def fit_aif(
     fig : matplotlib.Figure or None
         Diagnostic figure (None if plot=False).
     """
+    import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
     t  = np.asarray(t,  dtype=float)
     cp = np.asarray(cp, dtype=float)
 
