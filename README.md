@@ -37,6 +37,7 @@ Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
 ---
 
 ## Quick start
+<!-- --8<-- [start:quickstart] -->
 
 ```bash
 # 1. Install uv
@@ -66,10 +67,12 @@ uv sync --extra accel   # Numba JIT (NODDI speedup)
 uv sync --extra notebook  # JupyterLab
 uv sync --extra dev     # pytest, ruff, mypy
 ```
+<!-- --8<-- [end:quickstart] -->
 
 ---
 
 ## Module overview
+<!-- --8<-- [start:overview] -->
 
 **Package layout** (import paths):
 
@@ -130,15 +133,17 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `longitudinal.py` | % change, Z-score, annualised rate, Jacobian determinant, ROI summary | Change maps, Z maps, fold/expansion masks, ROI table |
 | `dicom_bridge.py` | DICOM series reading, tag extraction, rescale, echo-time grouping, NIfTI write | Pixel stacks, acq-param dicts, TE-sorted volumes, NIfTI files |
 | `__main__.py` | `python -m mri_suite` CLI batch dispatcher (11 subcommands) | Runs any module from the command line with NIfTI I/O |
+<!-- --8<-- [end:overview] -->
 
 ---
 
 ## Cohort pipelines and parallel fitting
+<!-- --8<-- [start:pipelines] -->
 
 ### Running a study: `mri-suite run`
 
 Describe the steps once in a YAML file and run them for every subject and
-session of a BIDS dataset ([`examples/pipeline.yaml`](examples/pipeline.yaml)):
+session of a BIDS dataset ([`examples/pipeline.yaml`](https://github.com/rajjjiiiiiii/mri_suite/blob/master/examples/pipeline.yaml)):
 
 ```yaml
 name: relaxometry
@@ -195,19 +200,22 @@ Control the number of worker processes with the `n_jobs=` argument of those
 functions or the `MRI_SUITE_N_JOBS` environment variable (`1` = serial).
 Volumes under 2,000 voxels always run serially.  During `mri-suite run --jobs N`
 each subject's fits share the remaining cores.
+<!-- --8<-- [end:pipelines] -->
 
 ---
 
 ## Installation
+<!-- --8<-- [start:install] -->
 
 **Minimum requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/)
 
 ```bash
 uv sync                         # core (relaxometry, diffusion, DCE, ASL, MT, MRS)
 uv sync --extra dl              # + ANTsPyNet segmentation
-uv sync --extra accel           # + numba/joblib (NODDI 3–5× faster)
+uv sync --extra accel           # + numba (NODDI 3–5× faster)
 uv sync --extra dl accel        # both
 uv sync --all-extras            # everything including dev tools and notebook
+uv sync --extra docs            # + documentation site: uv run mkdocs serve
 ```
 
 **Optional system tools** (wrapped by mri-suite when available in PATH):
@@ -220,10 +228,12 @@ uv sync --all-extras            # everything including dev tools and notebook
 
 All tools above have pure-Python fallbacks built in; FSL and MRtrix3 are
 recommended but not required.
+<!-- --8<-- [end:install] -->
 
 ---
 
 ## Modules in detail
+<!-- --8<-- [start:methods] -->
 
 ### T1 / T2 / T1ρ / T2ρ relaxometry
 
@@ -841,6 +851,7 @@ glm_out = glm_first_level(
 | Minimum contiguous run | 4 volumes | `min_contiguous` in `scrub_volumes()` |
 | Bandpass | 0.01–0.10 Hz | `low_hz`, `high_hz` |
 | Global signal regression | Off | `include_global_signal=True` |
+<!-- --8<-- [end:methods] -->
 
 ---
 
@@ -901,6 +912,7 @@ Runnable end-to-end examples in `examples/`:
 ---
 
 ## Versioning, provenance and releases
+<!-- --8<-- [start:versioning] -->
 
 **Version numbers** are never edited by hand. They come from git tags via
 `hatch-vcs`:
@@ -929,18 +941,21 @@ save_nifti(t1_map, "out/sub-01_T1map.nii.gz", reference="sub-01_IR.nii.gz",
 1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `[X.Y.Z]` heading.
 2. Commit, then tag: `git tag -a vX.Y.Z -m "mri-suite X.Y.Z"` and push the tag.
 3. CI builds the wheel and checks its version matches the tag.
-4. Locally, run `uv sync` after tagging so the installed metadata picks up the new version.
+4. Locally, run `uv sync --reinstall-package mri-suite` after tagging so the installed
+   metadata picks up the new version (plain `uv sync` keeps the old one).
 
 **Development hooks:** `uv run pre-commit install` (ruff, notebook output
 stripping, and a guard against committing NIfTI/DICOM files).
+<!-- --8<-- [end:versioning] -->
 
 ---
 
 ## Testing
+<!-- --8<-- [start:testing] -->
 
 ```bash
 uv sync --extra dev
-uv run pytest tests/ -q                # full suite (~900 tests)
+uv run pytest tests/ -q                # full suite (~990 tests)
 uv run pytest tests/ -v --tb=short    # verbose
 
 # Test files
@@ -969,7 +984,36 @@ uv run pytest tests/ -v --tb=short    # verbose
 #                                        723  total (1 skipped: pywt optional)
 ```
 
-Test categories:
+### Reference phantoms and regression data
+
+`tests/regression/` checks each main mapping function two ways on small
+synthetic phantoms with known parameter maps (T1 IR/VFA, T2, T2\*, ADC, IVIM,
+DKI, DTI, MOLLI, cardiac T2\*, liver R2\*, seven PDFF paths including a
+multi-peak fat phantom and complex data with receive phase and a smooth field
+map, pCASL CBF, MTR):
+
+- **Accuracy:** the fit recovers the true maps within a stated tolerance
+  (for example median T1 error under 2%).  The phantoms are simulated from
+  textbook signal equations written separately from the fitting code.
+- **Stability:** outputs match stored reference outputs
+  (`tests/regression/reference/*.npz`, about 100 KB in all) to a relative 1e-5, on
+  Linux and macOS and on every supported numpy/scipy.  Any change that moves a
+  number fails here.
+
+Inputs are regenerated from a fixed seed; only expected outputs are stored, with
+a `manifest.json` recording the suite version, git commit, library versions
+and SHA-256 of each file.  When a change is *meant* to alter results:
+
+```bash
+uv run python tests/regression/generate_reference.py pdff   # or no names: all cases
+```
+
+then commit the new reference files and describe the change (which maps, by how
+much) in `CHANGELOG.md`.  A fit with a known accuracy problem is marked as an
+expected failure with the reason, and the test reports when it starts passing.
+
+### Test categories
+
 - **Physics formula verification** — SE signal, IR null, FLAIR TI, Buxton CBF,
   Patlak linearisation, MTR formula, Dixon water/fat, Rician VST
 - **Model parameter recovery** — Tofts Ktrans/ve within 1–2% on noiseless data,
@@ -1018,10 +1062,12 @@ Test categories:
   rescale slope/intercept, TE-sorted grouping, nibabel NIfTI round-trip
 - **CLI** — all 11 subcommand parsers accept correct args, `--outdir` defaults to `"output"`,
   missing required args raise SystemExit, help lists all subcommands
+<!-- --8<-- [end:testing] -->
 
 ---
 
 ## Dependencies
+<!-- --8<-- [start:dependencies] -->
 
 ### Core
 
@@ -1053,10 +1099,12 @@ Test categories:
 | FSL `topup` / `eddy_openmp` | B0 distortion + eddy correction for DWI |
 | MRtrix3 `mrdegibbs` | Gibbs ringing correction |
 | HCP `gradient_unwarp.py` | Gradient nonlinearity correction |
+<!-- --8<-- [end:dependencies] -->
 
 ---
 
 ## Known limitations
+<!-- --8<-- [start:limitations] -->
 
 - **NHP segmentation:** ANTsPyNet models are trained on human data.
   For macaque, use template registration (NMT v2.0 + D99) rather than DL segmentation.
@@ -1088,10 +1136,29 @@ Test categories:
   pip install antspynet   # needs Xcode CLT on macOS 12 x86_64 for the antspyx source build
   ```
   On macOS 13+, modern Linux, or Windows with a compiler, this installs without issue.
+- **Magnitude PDFF and the fat spectrum:** the closed-form methods
+  (`fit_pdff_3point`, `fit_pdff_multiecho`, `liver_mapping.compute_pdff_dixon`)
+  assume a single fat peak and echoes alternating in-phase / opposed-phase from
+  the first echo.  In real fat they read about 0.06 low at 3 T.  For
+  quantitative magnitude work use `fit_pdff_magnitude_multipeak` (median error
+  0.001 on a simulated liver).  Magnitude data cannot separate fat from water,
+  so PDFF above 0.5 needs complex data.  (Before 2.2, `fit_pdff_multiecho` and
+  `compute_pdff_dixon` ignored the fat signal entirely; see CHANGELOG.)
+- **Complex PDFF and field-map smoothness:** `fit_pdff_complex_multipeak` and
+  `fit_pdff_ideal` resolve fat-water ambiguity by assuming the field map is
+  smooth over `smooth_window` (default 5×5×3 voxels).  An isolated region with a
+  sharp field jump larger than the window (for example near metal or air-tissue
+  interfaces) can still swap: check `field_map_hz`, or enlarge the window.
+- **`fit_molli_t1` needs signed input:** it fits `A − B·exp(−TI/T1*)` without a
+  magnitude, so the images must be phase-sensitive or polarity-restored.  On plain
+  magnitude images it returns T1 = 0.  For magnitude Look-Locker data use
+  `calculate_t1(..., model="ll")`.
+<!-- --8<-- [end:limitations] -->
 
 ---
 
 ## References
+<!-- --8<-- [start:references] -->
 
 | Model / method | Reference |
 |----------------|-----------|
@@ -1112,3 +1179,4 @@ Test categories:
 | SyMRI | Warntjes M et al. (2008). *Magn Reson Med* 60:320–329 |
 | NMT template | Seidlitz J et al. (2018). *Neuron* 100:1400–1414 |
 | Waxholm rat | Papp EA et al. (2014). *NeuroImage* 97:374–386 |
+<!-- --8<-- [end:references] -->

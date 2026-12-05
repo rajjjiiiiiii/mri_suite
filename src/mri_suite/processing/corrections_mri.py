@@ -1883,8 +1883,8 @@ def preprocess_dwi(
         T1w image for N4 mask derivation.
     blip_up, blip_down : str or None
         b=0 volumes for topup B0 correction.
-    run_* : bool
-        Toggle each correction step.
+    run_gibbs, run_n4, ... : bool
+        Toggle each correction step (one ``run_<step>`` flag per step).
     phase_encoding_dir : str
     total_readout_time : float
 

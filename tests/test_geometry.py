@@ -113,7 +113,8 @@ def test_cardiac_molli(tmp_path, inversion_recovery):
     "mapping.body.liver_mapping.fit_r2star",
     "mapping.body.liver_mapping.compute_pdff_dixon",
     "mapping.body.pdff_mapping.fit_pdff_multiecho",
-    "mapping.body.pdff_mapping.fit_pdff_ideal",  # real input -> falls back to multiecho
+    "mapping.body.pdff_mapping.fit_pdff_magnitude_multipeak",
+    "mapping.body.pdff_mapping.fit_pdff_ideal",  # real input -> magnitude multipeak
 ])
 def test_multi_echo_modules(tmp_path, multi_echo, func):
     import importlib
