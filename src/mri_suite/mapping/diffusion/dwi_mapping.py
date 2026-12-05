@@ -60,6 +60,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from mri_suite.core.io import load_ants, save_nifti, to_ants
+from mri_suite.core.parallel import map_voxels
 
 logger = logging.getLogger(__name__)
 
@@ -178,6 +179,7 @@ def calculate_adc(
     outdir: str = "./",
     adc_max: float = 4e-3,
     mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Mono-exponential ADC mapping:  S(b) = S0·exp(-b·ADC).
@@ -195,6 +197,10 @@ def calculate_adc(
         Upper clipping limit for ADC (mm²/s).  Default 4e-3 (4×10⁻³ mm²/s).
     mask : np.ndarray or None
         Boolean (x, y, z).  Defaults to S(b=0) > 0.
+
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
@@ -230,13 +236,10 @@ def calculate_adc(
     voxels = np.argwhere(mask)
     logger.info(f"[ADC] Fitting {len(voxels):,} voxels …")
 
-    for idx, (x, y, z) in enumerate(voxels):
-        if idx % 50_000 == 0 and idx > 0:
-            logger.info(f"  {idx:,} / {len(voxels):,}")
-        s0, adc, std = _fit_adc_pixel(b_vals, im_arr[x, y, z, :], adc_max)
-        s0_map[x, y, z]  = s0
-        adc_map[x, y, z] = adc
-        adc_std[x, y, z] = std
+    fits = np.asarray(map_voxels(_fit_adc_pixel, im_arr[mask], before=(b_vals,),
+                                 after=(adc_max,), n_jobs=n_jobs, label="ADC"), dtype=np.float64)
+    if len(voxels):
+        s0_map[mask], adc_map[mask], adc_std[mask] = fits.T
 
     adc_map[~mask] = 0.0
     adc_msk = (
@@ -345,6 +348,7 @@ def calculate_ivim(
     d_max: float = 4e-3,
     d_star_max: float = 0.1,
     mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Bi-exponential IVIM mapping (two-stage fit).
@@ -367,6 +371,10 @@ def calculate_ivim(
         Upper clipping limit for D* (mm²/s).  Default 0.1 (100×10⁻³).
     mask : np.ndarray or None
         Boolean (x, y, z).
+
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
@@ -403,16 +411,11 @@ def calculate_ivim(
     voxels = np.argwhere(mask)
     logger.info(f"[IVIM] Fitting {len(voxels):,} voxels (split b={ivim_split_b} s/mm²) …")
 
-    for idx, (x, y, z) in enumerate(voxels):
-        if idx % 50_000 == 0 and idx > 0:
-            logger.info(f"  {idx:,} / {len(voxels):,}")
-        D, Ds, f, s0, _ = _fit_ivim_pixel(
-            b_vals, im_arr[x, y, z, :], ivim_split_b, d_max, d_star_max
-        )
-        D_map[x, y, z]  = D
-        Ds_map[x, y, z] = Ds
-        f_map[x, y, z]  = f
-        s0_map[x, y, z] = s0
+    fits = np.asarray(map_voxels(_fit_ivim_pixel, im_arr[mask], before=(b_vals,),
+                                 after=(ivim_split_b, d_max, d_star_max),
+                                 n_jobs=n_jobs, label="IVIM"), dtype=np.float64)
+    if len(voxels):
+        D_map[mask], Ds_map[mask], f_map[mask], s0_map[mask] = fits[:, :4].T
 
     D_map[~mask]  = 0.0
     Ds_map[~mask] = 0.0
