@@ -4,14 +4,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from hyperpolarized_mri import (
+from mri_suite.methods.hyperpolarized_mri import (
     HPResult,
     compute_apparent_exchange_rate,
     correct_t1_relaxation,
     fit_kPL,
     simulate_hp_exchange,
 )
-
 
 # ============================================================================
 # TestSimulateHPExchange

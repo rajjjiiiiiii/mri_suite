@@ -74,17 +74,16 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 import warnings
 from pathlib import Path
 
 import ants
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Shared I/O helpers  (consistent with rest of mri-suite)

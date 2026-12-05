@@ -31,6 +31,8 @@ import json
 import sys
 from pathlib import Path
 
+from mri_suite._version import __version__
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -498,16 +500,16 @@ def build_parser() -> argparse.ArgumentParser:
     parent = _make_parent_parser()
 
     parser = argparse.ArgumentParser(
-        prog="mri_suite",
+        prog="mri-suite",
         description=(
             "mri_suite — batch-runner for quantitative MRI processing.\n\n"
             "Run a subcommand with -h / --help for full usage, e.g.:\n"
-            "  python -m mri_suite t1 --help"
+            "  mri-suite t1 --help      (or: python -m mri_suite t1 --help)"
         ),
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--version", action="version", version="mri_suite 2.0.0",
+        "--version", action="version", version=f"mri_suite {__version__}",
     )
 
     sub = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
@@ -540,7 +542,7 @@ def _run_t1(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("t1_t2_mapping")
+    mod = importlib.import_module("mri_suite.mapping.t1_t2_mapping")
     result = mod.calculate_t1(
         input_image=args.input,
         model=args.model,
@@ -559,7 +561,7 @@ def _run_t2(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("t1_t2_mapping")
+    mod = importlib.import_module("mri_suite.mapping.t1_t2_mapping")
     result = mod.calculate_t2(
         input_image=args.input,
         model=args.model,
@@ -602,7 +604,7 @@ def _run_dti(args: argparse.Namespace) -> None:
         sys.exit(1)
 
     import importlib
-    mod = importlib.import_module("dwi_mapping")
+    mod = importlib.import_module("mri_suite.mapping.dwi_mapping")
     result = mod.calculate_dti(
         input_image=args.input,
         b_vals=b_vals,
@@ -654,7 +656,7 @@ def _run_asl(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
-    mod = importlib.import_module("asl_mapping")
+    mod = importlib.import_module("mri_suite.mapping.asl_mapping")
     result = mod.calculate_cbf(
         asl_image=args.input,
         model=args.model,
@@ -675,7 +677,7 @@ def _run_cest(args: argparse.Namespace) -> None:
     offsets_ppm = np.asarray(offsets, dtype=np.float64)
 
     import importlib
-    mod = importlib.import_module("cest_mapping")
+    mod = importlib.import_module("mri_suite.mapping.cest_mapping")
     result = mod.compute_zspectrum(
         cest_series=args.input,
         s0_image=args.s0,
@@ -695,7 +697,7 @@ def _run_liver(args: argparse.Namespace) -> None:
     te_ms = _load_json_arg(args.te_ms_json)
 
     import importlib
-    mod = importlib.import_module("liver_mapping")
+    mod = importlib.import_module("mri_suite.mapping.liver_mapping")
 
     r2star_result = mod.fit_r2star(
         multi_echo_image=args.input,
@@ -723,7 +725,7 @@ def _run_cardiac(args: argparse.Namespace) -> None:
     ti_ms = _load_json_arg(args.ti_ms_json)
 
     import importlib
-    mod = importlib.import_module("cardiac_mapping")
+    mod = importlib.import_module("mri_suite.mapping.cardiac_mapping")
     result = mod.fit_molli_t1(
         ir_image=args.input,
         ti_ms=np.asarray(ti_ms, dtype=np.float64),
@@ -750,7 +752,7 @@ def _run_qc(args: argparse.Namespace) -> None:
     if arr.ndim == 3:
         arr = arr[:, :, 0]
 
-    mod = importlib.import_module("phantom_qc")
+    mod = importlib.import_module("mri_suite.processing.phantom_qc")
     report = mod.acr_phantom_report(
         image=arr,
         voxel_size_mm=args.voxel_size_mm,
@@ -784,7 +786,7 @@ def _run_thermometry(args: argparse.Namespace) -> None:
     ref_img = ants.image_read(args.reference)
     ref_arr = ref_img.numpy()
 
-    mod = importlib.import_module("mri_thermometry")
+    mod = importlib.import_module("mri_suite.methods.mri_thermometry")
     result = mod.compute_prf_temperature(
         phase_series=phase_arr,
         phase_reference=ref_arr,
@@ -821,7 +823,7 @@ def _run_tractography(args: argparse.Namespace) -> None:
     # Convert to mm
     seeds_mm = seed_vox * np.array(voxel_size)
 
-    mod = importlib.import_module("tractography")
+    mod = importlib.import_module("mri_suite.methods.tractography")
     streamlines = mod.generate_streamlines(
         pev_field=pev_arr,
         fa_map=fa_arr,
@@ -866,6 +868,28 @@ _HANDLERS = {
 # main()
 # ---------------------------------------------------------------------------
 
+def _write_run_provenance(args: argparse.Namespace) -> None:
+    """
+    Record how this run was produced: ``<outdir>/provenance_<subcommand>.json``.
+
+    Captures the suite version and git commit, every CLI argument, and a
+    SHA-256 of each argument that points at an existing file.
+    """
+    from mri_suite.core.provenance import build_provenance, write_provenance_json
+
+    params = {k: v for k, v in vars(args).items() if k != "verbose"}
+    inputs = [
+        v for v in params.values()
+        if isinstance(v, str) and v and Path(v).is_file()
+    ]
+    record = build_provenance(
+        step=f"cli.{args.subcommand}", inputs=inputs, parameters=params,
+    )
+    outdir = Path(getattr(args, "outdir", None) or ".")
+    path = write_provenance_json(outdir / f"provenance_{args.subcommand}.json", record)
+    print(f"  provenance: {path}")
+
+
 def main(argv: list[str] | None = None) -> None:
     """
     Entry point for ``python -m mri_suite``.
@@ -886,6 +910,7 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         handler(args)
+        _write_run_provenance(args)
     except KeyboardInterrupt:
         print("\n[mri_suite] Interrupted.", file=sys.stderr)
         sys.exit(130)

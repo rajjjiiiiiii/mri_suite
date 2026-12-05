@@ -6,9 +6,9 @@ All tests use synthetic data so no external tools or large files are needed.
 from __future__ import annotations
 
 import json
+
 import numpy as np
 import pytest
-
 
 # ============================================================================
 # Helpers
@@ -39,24 +39,24 @@ def _make_bold(shape=(8, 8, 4, 30), tr_s=2.0, rng_seed=0, tmp_path=None):
 class TestCanonicalHRF:
 
     def test_hrf_length(self):
-        from fmri_analysis import canonical_hrf
+        from mri_suite.analysis.fmri_analysis import canonical_hrf
         hrf = canonical_hrf(tr_s=2.0, duration_s=32.0)
         assert len(hrf) == 16  # ceil(32 / 2)
 
     def test_hrf_peak_normalised(self):
-        from fmri_analysis import canonical_hrf
+        from mri_suite.analysis.fmri_analysis import canonical_hrf
         hrf = canonical_hrf(tr_s=2.0)
         assert abs(hrf.max() - 1.0) < 1e-6
 
     def test_hrf_starts_near_zero(self):
         """HRF at t=0 should be close to zero (onset latency)."""
-        from fmri_analysis import canonical_hrf
+        from mri_suite.analysis.fmri_analysis import canonical_hrf
         hrf = canonical_hrf(tr_s=1.0)
         assert abs(hrf[0]) < 0.1
 
     def test_hrf_returns_undershoot(self):
         """Double-gamma HRF must have a negative undershoot after the peak."""
-        from fmri_analysis import canonical_hrf
+        from mri_suite.analysis.fmri_analysis import canonical_hrf
         hrf = canonical_hrf(tr_s=1.0, duration_s=32.0)
         assert hrf.min() < 0.0
 
@@ -68,13 +68,13 @@ class TestCanonicalHRF:
 class TestComputeTSNR:
 
     def test_tsnr_shape(self, tmp_path):
-        from fmri_analysis import compute_tsnr
+        from mri_suite.analysis.fmri_analysis import compute_tsnr
         arr, path = _make_bold(tmp_path=tmp_path)
         out = compute_tsnr(path, outdir=str(tmp_path / "out"))
         assert out["tsnr"].shape == arr.shape[:3]
 
     def test_tsnr_positive(self, tmp_path):
-        from fmri_analysis import compute_tsnr
+        from mri_suite.analysis.fmri_analysis import compute_tsnr
         arr, path = _make_bold(tmp_path=tmp_path)
         out = compute_tsnr(path, outdir=str(tmp_path / "out"))
         assert out["tsnr"][out["tsnr"] > 0].min() > 0.0
@@ -82,7 +82,8 @@ class TestComputeTSNR:
     def test_tsnr_constant_series_is_zero(self, tmp_path):
         """A constant time-series (std=0) should give tSNR=0."""
         import ants
-        from fmri_analysis import compute_tsnr
+
+        from mri_suite.analysis.fmri_analysis import compute_tsnr
         arr = np.ones((4, 4, 2, 20), dtype=np.float32) * 500.0
         path = str(tmp_path / "const.nii.gz")
         ants.from_numpy(arr, spacing=[2., 2., 3., 2.]).to_file(path)
@@ -91,7 +92,7 @@ class TestComputeTSNR:
         assert out["tsnr"].max() == 0.0
 
     def test_tsnr_keys(self, tmp_path):
-        from fmri_analysis import compute_tsnr
+        from mri_suite.analysis.fmri_analysis import compute_tsnr
         _, path = _make_bold(tmp_path=tmp_path)
         out = compute_tsnr(path, outdir=str(tmp_path / "out"))
         for k in ("tsnr", "mean_bold", "std_bold"):
@@ -105,7 +106,7 @@ class TestComputeTSNR:
 class TestScrubVolumes:
 
     def test_scrub_removes_high_fd(self):
-        from fmri_analysis import scrub_volumes
+        from mri_suite.analysis.fmri_analysis import scrub_volumes
         arr = _make_bold()
         fd  = np.full(30, 0.1)
         fd[10] = 2.0   # one bad volume
@@ -113,7 +114,7 @@ class TestScrubVolumes:
         assert not out["keep_mask"][10]
 
     def test_scrub_keeps_good_volumes(self):
-        from fmri_analysis import scrub_volumes
+        from mri_suite.analysis.fmri_analysis import scrub_volumes
         arr = _make_bold()
         fd  = np.full(30, 0.1)
         out = scrub_volumes(arr, fd, fd_thresh=0.5, min_contiguous=1)
@@ -121,7 +122,7 @@ class TestScrubVolumes:
         assert out["clean_bold"].shape[3] == 30
 
     def test_scrub_output_shape(self):
-        from fmri_analysis import scrub_volumes
+        from mri_suite.analysis.fmri_analysis import scrub_volumes
         arr = _make_bold()
         fd  = np.zeros(30)
         fd[5] = 1.0; fd[15] = 1.0
@@ -129,7 +130,7 @@ class TestScrubVolumes:
         assert out["clean_bold"].shape[3] == out["keep_mask"].sum()
 
     def test_scrub_dvars_threshold(self):
-        from fmri_analysis import scrub_volumes
+        from mri_suite.analysis.fmri_analysis import scrub_volumes
         arr   = _make_bold()
         fd    = np.full(30, 0.1)
         dvars = np.full(30, 0.5)
@@ -141,7 +142,7 @@ class TestScrubVolumes:
     def test_scrub_min_contiguous(self):
         """A 2-volume run between two bad volumes should be removed
         when min_contiguous=4."""
-        from fmri_analysis import scrub_volumes
+        from mri_suite.analysis.fmri_analysis import scrub_volumes
         arr = _make_bold(shape=(4, 4, 2, 20))
         fd  = np.full(20, 0.1)
         # Create a 2-vol good segment between bad ones
@@ -159,7 +160,7 @@ class TestScrubVolumes:
 class TestRegressNuisance:
 
     def test_residual_shape(self):
-        from fmri_analysis import regress_nuisance
+        from mri_suite.analysis.fmri_analysis import regress_nuisance
         arr = _make_bold()
         n_vols = arr.shape[3]
         confounds = np.random.default_rng(0).normal(0, 1, (n_vols, 3))
@@ -169,7 +170,7 @@ class TestRegressNuisance:
     def test_removes_known_confound(self):
         """A confound that is identical to the BOLD signal should be
         largely removed from the residual."""
-        from fmri_analysis import regress_nuisance
+        from mri_suite.analysis.fmri_analysis import regress_nuisance
         n_vols  = 40
         confound = np.sin(np.linspace(0, 4 * np.pi, n_vols))
         bold     = np.zeros((4, 4, 2, n_vols), dtype=np.float32)
@@ -182,7 +183,7 @@ class TestRegressNuisance:
     def test_intercept_removed(self):
         """After regression with add_intercept=True, the mean of
         each voxel time-series should be near zero."""
-        from fmri_analysis import regress_nuisance
+        from mri_suite.analysis.fmri_analysis import regress_nuisance
         arr = _make_bold()  # mean ~1000
         out = regress_nuisance(arr, np.zeros((arr.shape[3], 1)))
         assert abs(out.mean()) < 1.0
@@ -195,7 +196,7 @@ class TestRegressNuisance:
 class TestBandpassFilter:
 
     def test_output_shape(self):
-        from fmri_analysis import bandpass_filter
+        from mri_suite.analysis.fmri_analysis import bandpass_filter
         arr = _make_bold(shape=(4, 4, 2, 60))
         out = bandpass_filter(arr, tr_s=2.0, low_hz=0.01, high_hz=0.10)
         assert out.shape == arr.shape
@@ -203,7 +204,7 @@ class TestBandpassFilter:
     def test_stops_low_frequency(self):
         """A 0.005 Hz signal (below the 0.01 Hz highpass cutoff) should be
         attenuated by the bandpass filter."""
-        from fmri_analysis import bandpass_filter
+        from mri_suite.analysis.fmri_analysis import bandpass_filter
         n_vols = 200; tr_s = 2.0
         t   = np.arange(n_vols) * tr_s
         sig = np.sin(2 * np.pi * 0.005 * t).astype(np.float32)
@@ -214,7 +215,7 @@ class TestBandpassFilter:
 
     def test_passes_in_band_signal(self):
         """A 0.05 Hz signal (inside the band) should be largely preserved."""
-        from fmri_analysis import bandpass_filter
+        from mri_suite.analysis.fmri_analysis import bandpass_filter
         n_vols = 200; tr_s = 2.0
         t   = np.arange(n_vols) * tr_s
         sig = np.sin(2 * np.pi * 0.05 * t).astype(np.float32) * 100.0
@@ -224,7 +225,7 @@ class TestBandpassFilter:
         assert np.abs(out).max() > np.abs(arr).max() * 0.8
 
     def test_raises_on_invalid_band(self):
-        from fmri_analysis import bandpass_filter
+        from mri_suite.analysis.fmri_analysis import bandpass_filter
         arr = _make_bold(shape=(2, 2, 1, 40))
         with pytest.raises(ValueError, match="Nyquist"):
             bandpass_filter(arr, tr_s=2.0, low_hz=0.3, high_hz=0.5)
@@ -237,7 +238,7 @@ class TestBandpassFilter:
 class TestComputeALFF:
 
     def test_output_shapes(self):
-        from fmri_analysis import compute_alff
+        from mri_suite.analysis.fmri_analysis import compute_alff
         arr = _make_bold(shape=(6, 6, 3, 60))
         out = compute_alff(arr, tr_s=2.0)
         assert out["alff"].shape  == (6, 6, 3)
@@ -245,7 +246,7 @@ class TestComputeALFF:
 
     def test_falff_in_zero_one(self):
         """fALFF is a fraction of total power, so must be in [0, 1]."""
-        from fmri_analysis import compute_alff
+        from mri_suite.analysis.fmri_analysis import compute_alff
         arr  = _make_bold(shape=(4, 4, 2, 60))
         mask = np.ones((4, 4, 2), bool)
         out  = compute_alff(arr, tr_s=2.0, mask=mask)
@@ -254,7 +255,7 @@ class TestComputeALFF:
         assert vals.max() <= 1.0 + 1e-6
 
     def test_alff_nonnegative(self):
-        from fmri_analysis import compute_alff
+        from mri_suite.analysis.fmri_analysis import compute_alff
         arr = _make_bold(shape=(4, 4, 2, 60))
         out = compute_alff(arr, tr_s=2.0)
         assert out["alff"].min() >= 0.0
@@ -262,7 +263,7 @@ class TestComputeALFF:
     def test_alff_higher_for_band_signal(self):
         """A voxel with strong 0.05 Hz signal should have higher ALFF
         than a flat-spectrum noise voxel."""
-        from fmri_analysis import compute_alff
+        from mri_suite.analysis.fmri_analysis import compute_alff
         n  = 100; tr = 2.0
         t  = np.arange(n) * tr
         # Voxel 0: pure 0.05 Hz; Voxel 1: white noise
@@ -281,14 +282,14 @@ class TestComputeALFF:
 class TestComputeReHo:
 
     def test_output_shape(self):
-        from fmri_analysis import compute_reho
+        from mri_suite.analysis.fmri_analysis import compute_reho
         arr = _make_bold(shape=(6, 6, 3, 30))
         out = compute_reho(arr, nn=7)
         assert out["reho"].shape == (6, 6, 3)
 
     def test_reho_in_zero_one(self):
         """Kendall's W must be in [0, 1]."""
-        from fmri_analysis import compute_reho
+        from mri_suite.analysis.fmri_analysis import compute_reho
         arr = _make_bold(shape=(4, 4, 2, 30))
         out = compute_reho(arr, nn=7)
         vals = out["reho"][out["reho"] > 0]
@@ -297,7 +298,7 @@ class TestComputeReHo:
 
     def test_reho_identical_timeseries_is_one(self):
         """All voxels with the same time-series → W = 1."""
-        from fmri_analysis import compute_reho
+        from mri_suite.analysis.fmri_analysis import compute_reho
         ts  = np.sin(np.linspace(0, 4 * np.pi, 30))
         arr = np.tile(ts, (6, 6, 3, 1)).astype(np.float32)
         out = compute_reho(arr, nn=7)
@@ -312,7 +313,7 @@ class TestComputeReHo:
 class TestSeedCorrelation:
 
     def test_output_keys(self):
-        from fmri_analysis import seed_correlation
+        from mri_suite.analysis.fmri_analysis import seed_correlation
         arr  = _make_bold()
         seed = np.zeros((8, 8, 4), bool); seed[3:5, 3:5, 1:3] = True
         out  = seed_correlation(arr, seed)
@@ -322,7 +323,7 @@ class TestSeedCorrelation:
 
     def test_r_map_range(self):
         """Pearson r values must be in [-1, 1]."""
-        from fmri_analysis import seed_correlation
+        from mri_suite.analysis.fmri_analysis import seed_correlation
         arr  = _make_bold()
         seed = np.zeros((8, 8, 4), bool); seed[3, 3, 1] = True
         out  = seed_correlation(arr, seed, fisher_z=False)
@@ -332,7 +333,7 @@ class TestSeedCorrelation:
 
     def test_seed_voxel_r_is_one(self):
         """A seed voxel correlated with itself should give r ≈ 1."""
-        from fmri_analysis import seed_correlation
+        from mri_suite.analysis.fmri_analysis import seed_correlation
         arr  = _make_bold()
         seed = np.zeros((8, 8, 4), bool)
         seed[4, 4, 2] = True
@@ -341,14 +342,14 @@ class TestSeedCorrelation:
         assert out["r_map"][4, 4, 2] > 0.99
 
     def test_r_shape(self):
-        from fmri_analysis import seed_correlation
+        from mri_suite.analysis.fmri_analysis import seed_correlation
         arr  = _make_bold(shape=(6, 6, 3, 40))
         seed = np.zeros((6, 6, 3), bool); seed[3, 3, 1] = True
         out  = seed_correlation(arr, seed)
         assert out["r_map"].shape == (6, 6, 3)
 
     def test_zero_variance_seed_raises(self):
-        from fmri_analysis import seed_correlation
+        from mri_suite.analysis.fmri_analysis import seed_correlation
         arr  = np.ones((4, 4, 2, 20), np.float32) * 500.0
         seed = np.ones((4, 4, 2), bool)
         with pytest.raises(ValueError, match="zero variance"):
@@ -371,7 +372,7 @@ class TestGLMFirstLevel:
         ]
 
     def test_output_keys(self, tmp_path):
-        from fmri_analysis import glm_first_level
+        from mri_suite.analysis.fmri_analysis import glm_first_level
         tr_s   = 2.0
         n_vols = 60
         arr, path = _make_bold(shape=(4, 4, 2, n_vols), tr_s=tr_s,
@@ -383,7 +384,7 @@ class TestGLMFirstLevel:
             assert k in out
 
     def test_conditions_extracted(self, tmp_path):
-        from fmri_analysis import glm_first_level
+        from mri_suite.analysis.fmri_analysis import glm_first_level
         arr, path = _make_bold(shape=(4, 4, 2, 60), tmp_path=tmp_path)
         events = self._events()
         out = glm_first_level(path, events, tr_s=2.0,
@@ -391,7 +392,7 @@ class TestGLMFirstLevel:
         assert set(out["conditions"]) == {"A", "B"}
 
     def test_beta_map_shape(self, tmp_path):
-        from fmri_analysis import glm_first_level
+        from mri_suite.analysis.fmri_analysis import glm_first_level
         arr, path = _make_bold(shape=(4, 4, 2, 60), tmp_path=tmp_path)
         events = self._events()
         out = glm_first_level(path, events, tr_s=2.0,
@@ -402,7 +403,7 @@ class TestGLMFirstLevel:
     def test_design_matrix_shape(self, tmp_path):
         """Design matrix should have one HRF + one deriv column per condition
         plus the intercept."""
-        from fmri_analysis import glm_first_level
+        from mri_suite.analysis.fmri_analysis import glm_first_level
         arr, path = _make_bold(shape=(4, 4, 2, 60), tmp_path=tmp_path)
         events = self._events()   # 2 conditions
         out = glm_first_level(path, events, tr_s=2.0,
@@ -413,7 +414,11 @@ class TestGLMFirstLevel:
     def test_activation_detected(self, tmp_path):
         """GLM should return a higher Z for the activated condition."""
         import ants
-        from fmri_analysis import glm_first_level, canonical_hrf, _build_regressor
+
+        from mri_suite.analysis.fmri_analysis import (
+            _build_regressor,
+            glm_first_level,
+        )
         tr_s   = 2.0
         n_vols = 100
         # Synthesise a BOLD signal: voxel (2,2,1) responds to condition A

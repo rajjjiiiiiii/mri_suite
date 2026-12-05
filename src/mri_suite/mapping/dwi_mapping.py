@@ -51,11 +51,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 from pathlib import Path
 
@@ -63,6 +60,8 @@ import ants
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # I/O helpers  (mirrors t1_t2_mapping.py conventions)

@@ -4,9 +4,9 @@ test_new_modules.py — Tests for b0_mapping, b1_mapping, qsm_mapping, dsc_mappi
 All tests use synthetic data so no external tools or large files are needed.
 """
 from __future__ import annotations
+
 import numpy as np
 import pytest
-
 
 # ============================================================================
 # b0_mapping
@@ -16,25 +16,25 @@ class TestB0Mapping:
 
     def test_hz_to_ppm_at_3T(self):
         """1 Hz at 3T = 1/(¹H Larmor) * 1e6 ppm."""
-        from b0_mapping import hz_to_ppm
+        from mri_suite.fieldmaps.b0_mapping import hz_to_ppm
         larmor = 127.74e6
         result = hz_to_ppm(1.0, larmor)
         assert result == pytest.approx(1.0 / larmor * 1e6, rel=1e-6)
 
     def test_hz_to_rad_s(self):
         """1 Hz = 2π rad/s."""
-        from b0_mapping import hz_to_rad_s
+        from mri_suite.fieldmaps.b0_mapping import hz_to_rad_s
         assert hz_to_rad_s(1.0) == pytest.approx(2 * np.pi, rel=1e-6)
 
     def test_hz_to_rad_s_array(self):
         """Vectorised: array input."""
-        from b0_mapping import hz_to_rad_s
+        from mri_suite.fieldmaps.b0_mapping import hz_to_rad_s
         arr = np.array([1.0, 2.0, 0.5])
         np.testing.assert_allclose(hz_to_rad_s(arr), arr * 2 * np.pi)
 
     def test_laplacian_unwrap_shape(self):
         """unwrap_phase returns same shape as input."""
-        from b0_mapping import _laplacian_unwrap
+        from mri_suite.fieldmaps.b0_mapping import _laplacian_unwrap
         ph   = np.random.default_rng(0).uniform(-np.pi, np.pi, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         unw  = _laplacian_unwrap(ph, mask)
@@ -42,7 +42,7 @@ class TestB0Mapping:
 
     def test_laplacian_unwrap_zero_outside_mask(self):
         """Voxels outside the mask must be zero after unwrapping."""
-        from b0_mapping import _laplacian_unwrap
+        from mri_suite.fieldmaps.b0_mapping import _laplacian_unwrap
         ph   = np.ones((8, 8, 4), np.float32)
         mask = np.zeros((8, 8, 4), bool)
         mask[2:6, 2:6, :] = True
@@ -51,7 +51,7 @@ class TestB0Mapping:
 
     def test_b0_stats_keys(self):
         """b0_stats returns all expected keys."""
-        from b0_mapping import b0_stats
+        from mri_suite.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(1).normal(0, 25, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         s    = b0_stats(b0, mask)
@@ -60,7 +60,7 @@ class TestB0Mapping:
 
     def test_b0_stats_std_positive(self):
         """Std must be positive for a non-constant B0 field."""
-        from b0_mapping import b0_stats
+        from mri_suite.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(2).normal(0, 30, (12, 12, 6)).astype(np.float32)
         mask = np.ones((12, 12, 6), bool)
         s    = b0_stats(b0, mask)
@@ -68,7 +68,7 @@ class TestB0Mapping:
 
     def test_b0_stats_roi(self):
         """Per-ROI stats are computed when rois dict is provided."""
-        from b0_mapping import b0_stats
+        from mri_suite.fieldmaps.b0_mapping import b0_stats
         b0   = np.ones((8, 8, 4), np.float32) * 10.0
         mask = np.ones((8, 8, 4), bool)
         roi  = {'frontal': mask.copy(), 'parietal': mask.copy()}
@@ -79,7 +79,7 @@ class TestB0Mapping:
 
     def test_b0_stats_n_voxels(self):
         """n_voxels matches mask count."""
-        from b0_mapping import b0_stats
+        from mri_suite.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(3).normal(0, 20, (6, 6, 3)).astype(np.float32)
         mask = np.zeros((6, 6, 3), bool); mask[:3, :, :] = True
         s    = b0_stats(b0, mask)
@@ -88,7 +88,8 @@ class TestB0Mapping:
     def test_dual_echo_gre_delta_te_validation(self, tmp_path):
         """dual_echo_gre raises ValueError when TE2 ≤ TE1."""
         import ants
-        from b0_mapping import dual_echo_gre
+
+        from mri_suite.fieldmaps.b0_mapping import dual_echo_gre
         arr  = np.random.default_rng(4).uniform(-np.pi, np.pi, (4,4,2)).astype(np.float32)
         p1 = str(tmp_path / "ph1.nii.gz"); p2 = str(tmp_path / "ph2.nii.gz")
         ants.from_numpy(arr).to_file(p1); ants.from_numpy(arr).to_file(p2)
@@ -104,21 +105,21 @@ class TestB1Mapping:
 
     def test_apply_b1_to_fa_uniform(self):
         """apply_b1_to_fa: uniform B1=0.9 × FA=10 → 9.0."""
-        from b1_mapping import apply_b1_to_fa
+        from mri_suite.fieldmaps.b1_mapping import apply_b1_to_fa
         b1  = np.full((4, 4, 2), 0.9, np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out, 9.0, rtol=1e-5)
 
     def test_apply_b1_to_fa_spatial_variation(self):
         """apply_b1_to_fa preserves spatial variation."""
-        from b1_mapping import apply_b1_to_fa
+        from mri_suite.fieldmaps.b1_mapping import apply_b1_to_fa
         b1 = np.array([[[0.8, 1.0, 1.2]]]).astype(np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out.ravel(), [8.0, 10.0, 12.0], rtol=1e-5)
 
     def test_b1_stats_mean_at_unity(self):
         """Perfect B1 map (all ones) → mean=1.0, std≈0."""
-        from b1_mapping import b1_stats
+        from mri_suite.fieldmaps.b1_mapping import b1_stats
         b1   = np.ones((8, 8, 4), np.float32)
         mask = np.ones((8, 8, 4), bool)
         s    = b1_stats(b1, mask)
@@ -127,7 +128,7 @@ class TestB1Mapping:
 
     def test_b1_stats_cov(self):
         """CoV = std/mean * 100."""
-        from b1_mapping import b1_stats
+        from mri_suite.fieldmaps.b1_mapping import b1_stats
         rng  = np.random.default_rng(5)
         b1   = rng.normal(1.0, 0.08, (12, 12, 6)).astype(np.float32)
         mask = np.ones((12, 12, 6), bool)
@@ -183,7 +184,7 @@ class TestQSMMapping:
 
     def test_unwrap_phase_shape(self):
         """unwrap_phase returns same shape as input."""
-        from qsm_mapping import unwrap_phase
+        from mri_suite.mapping.qsm_mapping import unwrap_phase
         ph   = np.random.default_rng(0).uniform(-np.pi, np.pi, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         unw  = unwrap_phase(ph, mask)
@@ -191,7 +192,7 @@ class TestQSMMapping:
 
     def test_unwrap_phase_zero_outside_mask(self):
         """Voxels outside mask must be zero."""
-        from qsm_mapping import unwrap_phase
+        from mri_suite.mapping.qsm_mapping import unwrap_phase
         ph   = np.ones((8, 8, 4), np.float32) * 1.0
         mask = np.zeros((8, 8, 4), bool); mask[2:6, 2:6, 1:3] = True
         unw  = unwrap_phase(ph, mask)
@@ -199,7 +200,7 @@ class TestQSMMapping:
 
     def test_remove_background_reduces_amplitude(self):
         """Background removal must reduce the field range (removes slow variation)."""
-        from qsm_mapping import remove_background
+        from mri_suite.mapping.qsm_mapping import remove_background
         rng  = np.random.default_rng(1)
         # Smooth background + local noise
         X, Y = np.mgrid[0:16, 0:16]
@@ -214,7 +215,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_shape(self):
         """dipole_inversion output has same shape as input."""
-        from qsm_mapping import dipole_inversion
+        from mri_suite.mapping.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(2).normal(0, 0.1, (8, 8, 8)).astype(np.float32)
         mask = np.ones((8, 8, 8), bool)
         chi  = dipole_inversion(ph, mask, voxel_size=(2, 2, 2))
@@ -222,7 +223,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_finite(self):
         """dipole_inversion must produce all-finite output."""
-        from qsm_mapping import dipole_inversion
+        from mri_suite.mapping.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(3).normal(0, 0.3, (8, 8, 8)).astype(np.float32)
         mask = np.ones((8, 8, 8), bool)
         chi  = dipole_inversion(ph, mask)
@@ -230,7 +231,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_zero_outside_mask(self):
         """Voxels outside mask should be zero after inversion."""
-        from qsm_mapping import dipole_inversion
+        from mri_suite.mapping.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(4).normal(0, 0.2, (8, 8, 8)).astype(np.float32)
         mask = np.zeros((8, 8, 8), bool); mask[2:6, 2:6, 2:6] = True
         chi  = dipole_inversion(ph, mask)
@@ -238,7 +239,7 @@ class TestQSMMapping:
 
     def test_qsm_stats_mean(self):
         """qsm_stats computes correct mean per ROI."""
-        from qsm_mapping import qsm_stats
+        from mri_suite.mapping.qsm_mapping import qsm_stats
         chi  = np.full((8, 8, 4), 0.05, np.float32)
         roi  = {'putamen': np.ones((8, 8, 4), bool)}
         res  = qsm_stats(chi, roi)
@@ -246,7 +247,7 @@ class TestQSMMapping:
 
     def test_qsm_stats_empty_roi(self):
         """Empty ROI returns nan mean and zero voxels."""
-        from qsm_mapping import qsm_stats
+        from mri_suite.mapping.qsm_mapping import qsm_stats
         chi = np.zeros((4, 4, 2), np.float32)
         roi = {'empty': np.zeros((4, 4, 2), bool)}
         res = qsm_stats(chi, roi)
@@ -276,14 +277,14 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_shape(self):
         """signal_to_dr2star returns same shape as input."""
-        from dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         assert dr2.shape == sig.shape
 
     def test_signal_to_dr2star_pre_contrast_zero(self):
         """Pre-contrast ΔR2* must be near zero."""
-        from dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         pre = dr2[..., :ci]
@@ -291,7 +292,7 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_formula(self):
         """ΔR2* = -ln(S/S0) / TE; verify for known signal."""
-        from dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
         te_ms  = 30.0; te_s = te_ms * 1e-3
         true_dr2 = 5.0
         S0  = 1000.0
@@ -306,7 +307,7 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_nonnegative_post_contrast(self):
         """Post-contrast ΔR2* (signal drop) must be non-negative."""
-        from dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc(dr2_peak=6.0)
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         post = dr2[..., ci:]
@@ -314,7 +315,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_count(self):
         """detect_aif_voxels selects exactly n_voxels voxels."""
-        from dsc_mapping import signal_to_dr2star, detect_aif_voxels
+        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc(shape=(8, 8, 4))
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, aif_mask = detect_aif_voxels(dr2, ci, n_voxels=10)
@@ -322,7 +323,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_curve_shape(self):
         """AIF curve must have the same time dimension as the input."""
-        from dsc_mapping import signal_to_dr2star, detect_aif_voxels
+        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, _ = detect_aif_voxels(dr2, ci, n_voxels=5)
@@ -330,7 +331,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_positive_peak(self):
         """AIF must have a positive peak post-contrast."""
-        from dsc_mapping import signal_to_dr2star, detect_aif_voxels
+        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc(dr2_peak=8.0)
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, _ = detect_aif_voxels(dr2, ci, n_voxels=5)
@@ -338,7 +339,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_shapes(self):
         """deconvolve_svd output shapes are correct."""
-        from dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.dsc_mapping import deconvolve_svd
         nt = 20
         aif = np.exp(-0.2 * np.arange(nt, dtype=float))
         ct  = np.tile(aif * 0.5, (10, 1)).astype(np.float64)
@@ -348,7 +349,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_cbf_positive(self):
         """CBF must be positive for a valid input concentration curve."""
-        from dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.dsc_mapping import deconvolve_svd
         nt  = 20; dt = 2.0
         aif = np.exp(-0.3 * np.arange(nt, dtype=float))
         ct  = (aif * 0.4).reshape(1, nt).astype(np.float64)
@@ -357,7 +358,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_csvd_gives_similar_result(self):
         """cSVD and SVD should give comparable CBF for a non-delayed curve."""
-        from dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.dsc_mapping import deconvolve_svd
         nt  = 20; dt = 1.0
         aif = np.zeros(nt); aif[2:8] = np.hanning(6) * 5
         ct  = np.convolve(aif, np.exp(-0.2 * np.arange(nt)), mode='full')[:nt]
@@ -370,7 +371,7 @@ class TestDSCMapping:
 
     def test_dsc_stats_keys(self):
         """dsc_stats returns all expected top-level keys."""
-        from dsc_mapping import dsc_stats
+        from mri_suite.mapping.dsc_mapping import dsc_stats
         cbf = np.random.rand(8, 8, 4).astype(np.float32) * 50
         cbv = np.random.rand(8, 8, 4).astype(np.float32) * 4
         mtt = np.random.rand(8, 8, 4).astype(np.float32) * 5
@@ -381,7 +382,7 @@ class TestDSCMapping:
 
     def test_dsc_stats_roi(self):
         """Per-ROI stats are computed when rois provided."""
-        from dsc_mapping import dsc_stats
+        from mri_suite.mapping.dsc_mapping import dsc_stats
         cbf  = np.full((8, 8, 4), 55.0, np.float32)
         cbv  = np.full((8, 8, 4), 3.5, np.float32)
         mtt  = np.full((8, 8, 4), 5.0, np.float32)

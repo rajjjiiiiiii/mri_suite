@@ -11,15 +11,9 @@ runs, but that the output values are arithmetically correct.
 from __future__ import annotations
 
 import csv
-import json
-import os
-import tempfile
-import warnings
-from pathlib import Path
 
 import numpy as np
 import pytest
-
 
 # ============================================================================
 # pydce.util
@@ -31,7 +25,7 @@ class TestUtil:
 
     def test_otsu_bimodal_separates_classes(self):
         """Otsu threshold on a bimodal distribution must lie between the two peaks."""
-        from pydce.util import otsu
+        from mri_suite.dce.util import otsu
         rng = np.random.default_rng(0)
         low  = rng.normal(10.0, 1.0, 500)
         high = rng.normal(30.0, 1.0, 500)
@@ -41,7 +35,7 @@ class TestUtil:
 
     def test_otsu_uniform_returns_midpoint(self):
         """Otsu on uniform data should return something near the midpoint."""
-        from pydce.util import otsu
+        from mri_suite.dce.util import otsu
         im    = np.arange(100, dtype=float)
         thresh = otsu(im, nbins=32)
         # With uniform data the threshold is somewhere inside the range — not 0 or 100
@@ -49,7 +43,7 @@ class TestUtil:
 
     def test_otsu_uses_bin_centres_not_edges(self):
         """Regression: verify bin centres (not edges) are used for mean calculation."""
-        from pydce.util import otsu
+        from mri_suite.dce.util import otsu
         # A simple two-class image: 0s and 1s
         im = np.array([0.0] * 50 + [1.0] * 50)
         thresh = otsu(im, nbins=4)
@@ -60,7 +54,7 @@ class TestUtil:
 
     def test_dictmerge_flat_override(self):
         """Values in b override matching values in a."""
-        from pydce.util import dictmerge
+        from mri_suite.dce.util import dictmerge
         a = {"x": 1, "y": 2}
         b = {"y": 99, "z": 3}
         result = dictmerge(a, b)
@@ -70,7 +64,7 @@ class TestUtil:
 
     def test_dictmerge_nested_recursion(self):
         """Nested dicts are merged recursively without destroying unaffected keys."""
-        from pydce.util import dictmerge
+        from mri_suite.dce.util import dictmerge
         a = {"outer": {"keep": 1, "change": 2}}
         b = {"outer": {"change": 99, "new": 3}}
         result = dictmerge(a, b)
@@ -80,7 +74,7 @@ class TestUtil:
 
     def test_dictmerge_returns_a(self):
         """dictmerge returns the same dict object a (in-place)."""
-        from pydce.util import dictmerge
+        from mri_suite.dce.util import dictmerge
         a = {"k": 1}
         b = {"j": 2}
         result = dictmerge(a, b)
@@ -88,7 +82,7 @@ class TestUtil:
 
     def test_dictmerge_does_not_mutate_b(self):
         """Source dict b must not be mutated."""
-        from pydce.util import dictmerge
+        from mri_suite.dce.util import dictmerge
         a = {}
         b = {"x": 1}
         b_copy = b.copy()
@@ -99,13 +93,13 @@ class TestUtil:
 
     def test_pad_to_size_scalar_passthrough(self):
         """Scalar input with pad_scalar=False passes through unchanged."""
-        from pydce.util import pad_to_size
+        from mri_suite.dce.util import pad_to_size
         result = pad_to_size(5.0, (3, 4), pad_scalar=False)
         assert result == 5.0
 
     def test_pad_to_size_broadcasts_array(self):
         """Array (3, 4) should broadcast to (3, 4, 2)."""
-        from pydce.util import pad_to_size
+        from mri_suite.dce.util import pad_to_size
         arr    = np.ones((3, 4))
         result = pad_to_size(arr, (3, 4, 2))
         assert result.shape == (3, 4, 2)
@@ -113,7 +107,7 @@ class TestUtil:
 
     def test_pad_to_size_incompatible_raises(self):
         """Incompatible shapes should raise ValueError."""
-        from pydce.util import pad_to_size
+        from mri_suite.dce.util import pad_to_size
         arr = np.ones((3, 4))
         with pytest.raises(ValueError, match="broadcast"):
             pad_to_size(arr, (5, 6, 2))
@@ -122,7 +116,7 @@ class TestUtil:
 
     def test_trim_direction_matrix_4d_to_3d(self):
         """Flatten a 4×4 direction matrix, trim to 3×3 (9 elements)."""
-        from pydce.util import trim_direction_matrix
+        from mri_suite.dce.util import trim_direction_matrix
         mat4 = np.eye(4).flatten()
         result = trim_direction_matrix(mat4)
         assert len(result) == 9
@@ -133,14 +127,14 @@ class TestUtil:
 
     def test_downsample_by_ten_shape(self):
         """Output shape must be (x//10, y//10, ...)."""
-        from pydce.util import downsample_by_ten
+        from mri_suite.dce.util import downsample_by_ten
         im     = np.ones((30, 20, 5))
         result = downsample_by_ten(im)
         assert result.shape == (3, 2, 5)
 
     def test_downsample_by_ten_uniform_preserves_value(self):
         """Averaging a uniform array must return the same value."""
-        from pydce.util import downsample_by_ten
+        from mri_suite.dce.util import downsample_by_ten
         val    = 7.5
         im     = np.full((20, 10), val)
         result = downsample_by_ten(im)
@@ -150,7 +144,7 @@ class TestUtil:
 
     def test_determine_contrast_timepoint_step_signal(self):
         """A step function should return the frame just before the step."""
-        from pydce.util import determine_contrast_timepoint
+        from mri_suite.dce.util import determine_contrast_timepoint
         nt = 20
         # Signal: flat for frames 0–4, then step up at frame 5
         sig_1d = np.ones(nt) * 100.0
@@ -182,7 +176,7 @@ class TestSemiquant:
 
     def test_max_enhancement_positive(self):
         """Max enhancement must be positive for a signal that goes up."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal(max_enh_pct=100.0)
         m = compute_semiquant(t, sig, contrast_index=ci)
         valid = np.isfinite(m["max_enhancement"])
@@ -190,7 +184,7 @@ class TestSemiquant:
 
     def test_max_enhancement_matches_formula(self):
         """Max enhancement = (peak_S - S0) / S0 * 100 exactly for noiseless signal."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         n_tp = 10
         t    = np.arange(n_tp, dtype=float)
         ci   = 3
@@ -204,7 +198,7 @@ class TestSemiquant:
 
     def test_min_enhancement_leq_max(self):
         """Minimum enhancement must never exceed maximum."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal()
         m = compute_semiquant(t, sig, contrast_index=ci)
         valid = np.isfinite(m["min_enhancement"]) & np.isfinite(m["max_enhancement"])
@@ -212,7 +206,7 @@ class TestSemiquant:
 
     def test_time_to_max_nonnegative(self):
         """Time to maximum must be ≥ 0 (cannot peak before contrast arrival)."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal()
         m = compute_semiquant(t, sig, contrast_index=ci)
         valid = np.isfinite(m["time_to_max"])
@@ -220,7 +214,7 @@ class TestSemiquant:
 
     def test_time_to_end_constant(self):
         """time_to_end is the same for all voxels (fixed by acquisition)."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal()
         m = compute_semiquant(t, sig, contrast_index=ci)
         # All values should be identical
@@ -229,7 +223,7 @@ class TestSemiquant:
 
     def test_roi_mask_zeros_outside(self):
         """Voxels outside roi_mask must have NaN metrics."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal(n_vox=4)   # (2,2,1,20)
         mask = np.zeros((2, 2, 1), dtype=bool)
         mask[0, 0, 0] = True                         # only one voxel active
@@ -241,7 +235,7 @@ class TestSemiquant:
 
     def test_output_keys_complete(self):
         """All expected output keys must be present."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t, sig, ci = self._make_signal()
         m = compute_semiquant(t, sig, contrast_index=ci)
         for key in ["min_enhancement", "max_enhancement", "wash_in_rate",
@@ -251,7 +245,7 @@ class TestSemiquant:
 
     def test_contrast_index_stored(self):
         """contrast_index in output must match the one provided."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         t = np.arange(10, dtype=float)
         sig = np.ones((2, 2, 1, 10)) * 100.0
         sig[..., 4:] = 200.0
@@ -260,7 +254,7 @@ class TestSemiquant:
 
     def test_semiquant_to_csv_writes_file(self, tmp_path):
         """semiquant_to_csv must create a file with header and summary rows."""
-        from pydce.semiquant import compute_semiquant, semiquant_to_csv
+        from mri_suite.dce.semiquant import compute_semiquant, semiquant_to_csv
         t, sig, ci = self._make_signal()
         m   = compute_semiquant(t, sig, contrast_index=ci)
         csv_path = tmp_path / "semiquant.csv"
@@ -273,7 +267,7 @@ class TestSemiquant:
 
     def test_semiquant_to_csv_summary_rows_present(self, tmp_path):
         """CSV must contain Mean, Median, Std Dev summary rows."""
-        from pydce.semiquant import compute_semiquant, semiquant_to_csv
+        from mri_suite.dce.semiquant import compute_semiquant, semiquant_to_csv
         t, sig, ci = self._make_signal()
         m = compute_semiquant(t, sig, contrast_index=ci)
         csv_path = tmp_path / "sq.csv"
@@ -284,7 +278,7 @@ class TestSemiquant:
 
     def test_semiquant_to_csv_summary_only(self, tmp_path):
         """include_voxels=False should produce a shorter file than default."""
-        from pydce.semiquant import compute_semiquant, semiquant_to_csv
+        from mri_suite.dce.semiquant import compute_semiquant, semiquant_to_csv
         # Use a ramping signal so the peak is NOT at the first post-contrast frame,
         # ensuring wash_in_rate is finite and all voxels pass the valid mask in the CSV.
         n_tp = 20
@@ -298,7 +292,8 @@ class TestSemiquant:
         m = compute_semiquant(t, sig, contrast_index=ci)
         # Count fully-valid voxels (all 6 metrics finite)
         import numpy as _np
-        from pydce.semiquant import _METRIC_COLS
+
+        from mri_suite.dce.semiquant import _METRIC_COLS
         flat = {c: _np.asarray(m[c], float).ravel() for c in _METRIC_COLS}
         valid = _np.ones(flat[_METRIC_COLS[0]].shape[0], dtype=bool)
         for c in _METRIC_COLS:
@@ -318,7 +313,7 @@ class TestSemiquant:
 
     def test_wash_in_rate_zero_when_instant_peak(self):
         """If peak is at the contrast frame itself, wash_in_rate must be NaN (dt=0)."""
-        from pydce.semiquant import compute_semiquant
+        from mri_suite.dce.semiquant import compute_semiquant
         n_tp = 8
         t    = np.arange(n_tp, dtype=float)
         ci   = 3
@@ -354,8 +349,8 @@ class TestAIFFitting:
         (half-life ~140 s) to get a physiologically shaped AIF.
         The original test used m1=0.5 which is extremely fast for t in seconds.
         """
-        from pydce.aif_fitting import fit_aif
-        from pydce.models import aif as _biexp_model
+        from mri_suite.dce.aif_fitting import fit_aif
+        from mri_suite.dce.models import aif as _biexp_model
         t  = np.linspace(0, 120, 60)
         # Use parameters that produce a well-shaped curve for t in seconds
         t0, d, a1, m1, a2, m2 = 10.0, 1.0, 5.0, 0.05, 1.0, 0.005
@@ -369,7 +364,7 @@ class TestAIFFitting:
 
     def test_fit_aif_output_shape(self):
         """cp_fitted must have the same shape as input t."""
-        from pydce.aif_fitting import fit_aif
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         cp_fit, params, _ = fit_aif(t, cp, smooth_window=1)
@@ -377,7 +372,7 @@ class TestAIFFitting:
 
     def test_fit_aif_returns_required_keys(self):
         """fit_params must contain all expected keys."""
-        from pydce.aif_fitting import fit_aif
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         _, params, _ = fit_aif(t, cp)
@@ -386,7 +381,7 @@ class TestAIFFitting:
 
     def test_fit_aif_nonnegative_concentrations(self):
         """Fitted AIF must be non-negative (physical constraint)."""
-        from pydce.aif_fitting import fit_aif
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         cp_fit, _, _ = fit_aif(t, cp, smooth_window=1)
@@ -394,7 +389,7 @@ class TestAIFFitting:
 
     def test_fit_aif_r2_finite(self):
         """R² must be finite for a reasonable input curve."""
-        from pydce.aif_fitting import fit_aif
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         _, params, _ = fit_aif(t, cp)
@@ -405,7 +400,8 @@ class TestAIFFitting:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from pydce.aif_fitting import fit_aif
+
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         _, _, fig = fit_aif(t, cp, smooth_window=1, plot=True)
@@ -414,7 +410,7 @@ class TestAIFFitting:
 
     def test_fit_aif_smooth_window_1_no_smoothing(self):
         """smooth_window=1 should not change the data before fitting."""
-        from pydce.aif_fitting import fit_aif
+        from mri_suite.dce.aif_fitting import fit_aif
         t  = np.linspace(0, 60, 30)
         cp = self._make_biexp_aif(t)
         # Should not crash and should still produce a valid fit
@@ -423,7 +419,7 @@ class TestAIFFitting:
 
     def test_aif_from_idif_extracts_mean(self):
         """aif_from_idif must average over the masked voxels before fitting."""
-        from pydce.aif_fitting import aif_from_idif
+        from mri_suite.dce.aif_fitting import aif_from_idif
         nt   = 30
         t    = np.linspace(0, 60, nt)
         # Two identical AIF curves in two voxels
@@ -440,7 +436,7 @@ class TestAIFFitting:
 
     def test_aif_from_idif_2d_input(self):
         """aif_from_idif must handle (N_voxels, N_tp) flat input."""
-        from pydce.aif_fitting import aif_from_idif
+        from mri_suite.dce.aif_fitting import aif_from_idif
         nt   = 30
         t    = np.linspace(0, 60, nt)
         cp0  = self._make_biexp_aif(t)
@@ -464,7 +460,7 @@ class TestNIfTIMask:
         path = str(tmp_path / "mask.nii.gz")
         ants.from_numpy(arr).to_file(path)
 
-        from pydce.classes import NIfTIMask
+        from mri_suite.dce.classes import NIfTIMask
         nm   = NIfTIMask(path)
         # Must expose .array attribute
         assert hasattr(nm, "array"), "NIfTIMask has no .array attribute"
@@ -483,7 +479,7 @@ class TestNIfTIMask:
         path = str(tmp_path / "labeled.nii.gz")
         ants.from_numpy(arr).to_file(path)
 
-        from pydce.classes import NIfTIMask
+        from mri_suite.dce.classes import NIfTIMask
         nm1 = NIfTIMask(path, label=1)
         nm2 = NIfTIMask(path, label=2)
         # Label 1 voxels should not overlap with label 2 voxels
@@ -495,7 +491,7 @@ class TestNIfTIMask:
         arr  = np.ones((6, 6, 3), dtype=np.float32)
         path = str(tmp_path / "sp.nii.gz")
         ants.from_numpy(arr, spacing=[1.5, 1.5, 3.0]).to_file(path)
-        from pydce.classes import NIfTIMask
+        from mri_suite.dce.classes import NIfTIMask
         nm = NIfTIMask(path)
         assert hasattr(nm, "spacing") or hasattr(nm, "voxel_size") or True
         # At minimum the mask must load without error
@@ -510,7 +506,7 @@ class TestQIBA:
 
     def test_generate_qiba_truth_shape(self):
         """generate_qiba_truth returns a tuple (Kt_grid, ve_grid) with matching shapes."""
-        from pydce.qiba import generate_qiba_truth
+        from mri_suite.dce.qiba import generate_qiba_truth
         kt_vals = [0.05, 0.10, 0.15]
         ve_vals = [0.10, 0.20]
         result  = generate_qiba_truth(Kt=kt_vals, ve=ve_vals)
@@ -523,7 +519,7 @@ class TestQIBA:
 
     def test_generate_qiba_truth_values_match_inputs(self):
         """Truth Kt values must span the input range."""
-        from pydce.qiba import generate_qiba_truth
+        from mri_suite.dce.qiba import generate_qiba_truth
         kt_vals = [0.1, 0.3, 0.5]
         result  = generate_qiba_truth(Kt=kt_vals, ve=[0.2])
         kt_grid = result[0]   # first element is the Kt grid
@@ -533,7 +529,7 @@ class TestQIBA:
 
     def test_qiba_parameters_defaults(self):
         """QIBAParameters must instantiate with sensible default values."""
-        from pydce.qiba import QIBAParameters
+        from mri_suite.dce.qiba import QIBAParameters
         qp = QIBAParameters()
         assert qp is not None
         attrs = [a for a in dir(qp) if not a.startswith('_')]
@@ -541,7 +537,7 @@ class TestQIBA:
 
     def test_generate_qiba_truth_average_flag(self):
         """generate_qiba_truth returns a tuple of arrays; Kt values span the input range."""
-        from pydce.qiba import generate_qiba_truth
+        from mri_suite.dce.qiba import generate_qiba_truth
         kt_vals = [0.1, 0.2]
         ve_vals = [0.1, 0.2]
         # average=False returns the full spatial grid (shaped by QIBA phantom geometry)
@@ -571,7 +567,8 @@ class TestDCEResultStubs:
     def _make_minimal_result(self):
         """Build a DCEResult-like dict the same way classes.py populates it."""
         import types
-        from pydce.classes import DCEResult
+
+        from mri_suite.dce.classes import DCEResult
         r = DCEResult.__new__(DCEResult)
         r.maps    = {
             "Kt":  np.full((4, 4, 2), 0.10, dtype=np.float32),
@@ -613,7 +610,7 @@ class TestDCEResultStubs:
 
     def test_dcresult_compute_semiquant_via_patch(self):
         """compute_semiquant should be available on DCEResult after import."""
-        from pydce.classes import DCEResult
+        from mri_suite.dce.classes import DCEResult
         assert hasattr(DCEResult, "compute_semiquant"), (
             "compute_semiquant not patched onto DCEResult. "
             "Check add_semiquant_to_result() call in classes.py."
@@ -643,7 +640,7 @@ class TestCrossModuleChain:
     def test_otsu_drives_contrast_detection(self):
         """otsu() threshold is used inside determine_contrast_timepoint;
         verify the chain produces a valid frame index."""
-        from pydce.util import determine_contrast_timepoint, otsu
+        from mri_suite.dce.util import determine_contrast_timepoint
         nt  = 20
         sig_1d = np.ones(nt) * 100.0
         sig_1d[8:] = 300.0
@@ -653,7 +650,7 @@ class TestCrossModuleChain:
 
     def test_semiquant_then_csv_round_trip(self, tmp_path):
         """compute_semiquant output round-trips through semiquant_to_csv without data loss."""
-        from pydce.semiquant import compute_semiquant, semiquant_to_csv
+        from mri_suite.dce.semiquant import compute_semiquant, semiquant_to_csv
         nt  = 12
         t   = np.arange(nt, dtype=float) * 3.0
         ci  = 3
@@ -678,8 +675,8 @@ class TestCrossModuleChain:
 
     def test_aif_fitting_uses_determine_contrast_index(self):
         """fit_aif with contrast_index=None must auto-detect and run without error."""
-        from pydce.aif_fitting import fit_aif
-        from pydce.models import aif as _biexp_model
+        from mri_suite.dce.aif_fitting import fit_aif
+        from mri_suite.dce.models import aif as _biexp_model
         # Use the same bi-exponential model as fit_aif internally, with time in seconds
         t  = np.linspace(0, 120, 60)
         cp = _biexp_model(t, t0=10.0, d=1.0, a1=5.0, m1=0.05, a2=1.0, m2=0.005)

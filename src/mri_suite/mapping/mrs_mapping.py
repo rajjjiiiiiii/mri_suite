@@ -57,16 +57,15 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import warnings
 from pathlib import Path
 
 import numpy as np
 from scipy.optimize import nnls
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Default basis spectra (Lorentzian peaks at literature chemical shifts)

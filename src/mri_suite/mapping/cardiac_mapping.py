@@ -64,9 +64,6 @@ References
 from __future__ import annotations
 
 import logging
-
-logger = logging.getLogger(__name__)
-
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -74,6 +71,8 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Public API

@@ -87,11 +87,8 @@ Quick start
 
 from __future__ import annotations
 
-import logging
-
-logger = logging.getLogger(__name__)
-
 import json
+import logging
 import os
 import shutil
 import subprocess
@@ -101,6 +98,8 @@ from pathlib import Path
 import ants
 import numpy as np
 from scipy import signal
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Shared I/O helpers  (consistent with dwi_mapping.py conventions)
