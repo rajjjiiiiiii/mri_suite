@@ -129,7 +129,6 @@ __all__ = [
 ]
 
 import csv
-import json
 import logging
 import os
 import warnings
@@ -140,6 +139,8 @@ import ants
 import numpy as np
 from scipy import ndimage
 from scipy import stats as scipy_stats
+
+from mri_suite.core.io import load_ants, save_nifti
 
 logger = logging.getLogger(__name__)
 
@@ -197,22 +198,12 @@ PSEUDOPROG_THRESHOLDS: dict[str, Any] = {
 # ============================================================================
 
 def _load(path: str) -> tuple[ants.ANTsImage, np.ndarray, tuple, tuple]:
-    img  = ants.image_read(path)
-    arr  = img.numpy()
-    sp   = tuple(img.spacing[:3])
-    or_  = tuple(img.origin[:3])
-    return img, arr, sp, or_
+    return load_ants(path, dtype=None)
 
 
 def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str,
           meta: dict | None = None) -> None:
-    a   = arr.astype(np.float32)
-    sp_ = list(sp) + [1.0] * (a.ndim - len(sp))
-    or_ = list(or_) + [0.0] * (a.ndim - len(or_))
-    ants.from_numpy(a, spacing=sp_, origin=or_).to_file(path)
-    if meta is not None:
-        jp = Path(path).with_suffix("").with_suffix(".json")
-        jp.write_text(json.dumps(meta, indent=2, default=str))
+    save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
 
 
 def _voxel_volume_mm3(spacing: tuple) -> float:

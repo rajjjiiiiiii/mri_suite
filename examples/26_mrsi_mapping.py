@@ -91,7 +91,7 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.mrsi_mapping import (
+from mri_suite.mapping.spectroscopy.mrsi_mapping import (
     apodise_fid,
     fid_to_spectrum,
     hz_to_ppm,

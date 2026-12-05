@@ -35,9 +35,10 @@ import logging
 import os
 from pathlib import Path
 
-import ants
 import numpy as np
 from scipy import ndimage
+
+from mri_suite.core.io import load_ants, save_nifti
 
 logger = logging.getLogger(__name__)
 
@@ -55,22 +56,16 @@ __all__ = [
 # ============================================================================
 
 def _load(path: str):
-    """Load NIfTI; return (array_float32, spacing, origin, json_meta)."""
-    im   = ants.image_read(path)
-    arr  = im.numpy().astype(np.float32)
-    sp   = tuple(im.spacing[:3])
-    or_  = tuple(im.origin[:3])
+    """Load NIfTI; return (image, array_float32, spacing, origin, json_meta)."""
+    im, arr, sp, or_ = load_ants(path)
     jp   = Path(path).with_suffix("").with_suffix(".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return im, arr, sp, or_, meta
 
 
 def _save(arr, sp, or_, path, meta=None):
-    """Write float32 NIfTI and JSON sidecar."""
-    ants.from_numpy(arr.astype(np.float32),
-                    spacing=(list(sp) + [1.0]*(arr.ndim-len(sp)))[:arr.ndim], origin=(list(or_) + [0.0]*(arr.ndim-len(or_)))[:arr.ndim]).to_file(path)
-    jp = Path(path).with_suffix("").with_suffix(".json")
-    jp.write_text(json.dumps(meta or {}, indent=2, default=str))
+    """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
+    save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
     return str(path)
 
 

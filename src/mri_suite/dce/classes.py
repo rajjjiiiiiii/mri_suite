@@ -15,7 +15,6 @@ from datetime import date, datetime, time
 from os.path import exists, join
 
 import ants
-import matplotlib.pyplot as plt
 import numpy as np
 import pydicom.uid as _dcm_uid
 from tqdm import tqdm
@@ -925,6 +924,7 @@ class DCEResult:
         outfiles : list
             list containing the paths to each output plot written
         '''
+        import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
         outfiles = []
         fig, ax = plt.subplots(figsize=(9,6))
         fig.patch.set_alpha(0)

@@ -82,9 +82,9 @@ from mri_suite.processing.species_params import (
 )
 
 # ── Pipeline modules ──────────────────────────────────────────────────────────
-from mri_suite.mapping.asl_mapping import calculate_cbf
-from mri_suite.mapping.noddi_mapping import NODDIModel, calculate_noddi
-from mri_suite.mapping.t1_t2_mapping import calculate_t1, calculate_t2
+from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
+from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
+from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1, calculate_t2
 from mri_suite.processing.corrections_mri import correct_bias_field
 from mri_suite.processing.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
 from mri_suite.io.registration import (

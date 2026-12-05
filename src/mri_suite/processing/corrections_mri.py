@@ -99,6 +99,8 @@ import ants
 import numpy as np
 from scipy import signal
 
+from mri_suite.core.io import load_ants, save_nifti, to_ants
+
 logger = logging.getLogger(__name__)
 
 # ============================================================================
@@ -121,28 +123,15 @@ __all__ = [
 ]
 
 def _load(path: str) -> tuple[np.ndarray, tuple, tuple, dict]:
-    im = ants.image_read(path)
-    arr = im.numpy().astype(np.float32)
-    sp  = tuple(im.spacing[:3])
-    or_ = tuple(im.origin[:3])
+    _, arr, sp, or_ = load_ants(path)
     jp  = Path(path).parent / (Path(path).name.split(".")[0] + ".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return arr, sp, or_, meta
 
 
-def _save(
-    arr:     np.ndarray,
-    sp:      tuple,
-    or_:     tuple,
-    path:    str,
-    meta:    dict | None = None,
-) -> None:
-    a  = arr.astype(np.float32)
-    sp_ = list(sp)  + [1.0] * (a.ndim - len(sp))
-    or__ = list(or_) + [0.0] * (a.ndim - len(or_))
-    ants.from_numpy(a, spacing=sp_, origin=or__).to_file(path)
-    jp = Path(path).with_suffix("").with_suffix(".json")
-    jp.write_text(json.dumps(meta or {}, indent=2, default=str))
+def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str,
+          meta: dict | None = None) -> None:
+    save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
 
 
 def _out(outdir: str, src: str, tag: str) -> str:
@@ -267,10 +256,7 @@ def correct_bias_field(
         from scipy.ndimage import binary_fill_holes
         thresh = float(np.percentile(arr[arr > 0], 10))
         mask_arr = binary_fill_holes(arr > thresh).astype(np.uint8)
-        mask_im  = ants.from_numpy(
-            mask_arr.astype(np.float32), spacing=list(im.spacing[:3]),
-            origin=list(im.origin[:3]),
-        )
+        mask_im  = to_ants(mask_arr.astype(np.float32), like=im)
 
     # Run N4 via ANTs Python wrapper
     corrected = ants.n4_bias_field_correction(
@@ -848,8 +834,7 @@ def correct_b0_distortion(
             arr = arr[..., np.newaxis]
         corrected = np.zeros_like(arr)
         for v in range(arr.shape[3]):
-            vol = ants.from_numpy(arr[..., v].astype(np.float32),
-                                   spacing=list(sp), origin=list(or_))
+            vol = to_ants(arr[..., v].astype(np.float32), sp, or_)
             corrected[..., v] = ants.apply_transforms(
                 fixed=vol, moving=vol,
                 transformlist=[disp_path],
@@ -970,11 +955,7 @@ def correct_eddy_motion(
         thresh   = float(np.percentile(b0_arr[b0_arr > 0], 30))
         mask_arr = (b0_arr > thresh).astype(np.uint8)
         b0_mask  = os.path.join(outdir, "eddy_b0_mask.nii.gz")
-        ants.from_numpy(
-            mask_arr.astype(np.float32),
-            spacing=list(im.spacing[:3]),
-            origin=list(im.origin[:3]),
-        ).to_file(b0_mask)
+        to_ants(mask_arr.astype(np.float32), like=im).to_file(b0_mask)
 
     # Index file: all volumes acquired with phase-forward encoding
     b_vals = np.loadtxt(bval_file)
@@ -1064,13 +1045,13 @@ def _eddy_motion_ants(
     # Reference: mean b=0 volume
     b0_idx  = np.where(b_vals < 50)[0]
     b0_ref  = arr[..., b0_idx].mean(axis=-1)
-    fixed   = ants.from_numpy(b0_ref.astype(np.float32), spacing=list(sp), origin=list(or_))
+    fixed   = to_ants(b0_ref.astype(np.float32), sp, or_)
 
     corrected  = arr.copy()
     rot_bvecs  = b_vecs.copy()
 
     for i in range(arr.shape[3]):
-        moving = ants.from_numpy(arr[..., i].astype(np.float32), spacing=list(sp), origin=list(or_))
+        moving = to_ants(arr[..., i].astype(np.float32), sp, or_)
         reg    = ants.registration(fixed=fixed, moving=moving,
                                     type_of_transform="Rigid", verbose=False)
         corrected[..., i] = reg["warpedmovout"].numpy()
@@ -1500,14 +1481,12 @@ def correct_b0_drift(
         # Translation along the frequency-encode axis (axis 0) is a proxy for B0
         # drift.  Converting voxels → Hz requires PixelBandwidth from the sidecar.
         bw_hz_per_vox = float(meta.get("PixelBandwidth", 0.0))
-        fixed = ants.from_numpy(arr[..., 0].astype(np.float32),
-                                 spacing=list(sp), origin=list(or_))
+        fixed = to_ants(arr[..., 0].astype(np.float32), sp, or_)
         # Single registration pass: store warped images and extract drift estimate
         corrected = np.zeros_like(arr)
         corrected[..., 0] = arr[..., 0]
         for v in range(1, nt):
-            moving = ants.from_numpy(arr[..., v].astype(np.float32),
-                                      spacing=list(sp), origin=list(or_))
+            moving = to_ants(arr[..., v].astype(np.float32), sp, or_)
             reg    = ants.registration(fixed=fixed, moving=moving,
                                         type_of_transform="Translation",
                                         verbose=False)

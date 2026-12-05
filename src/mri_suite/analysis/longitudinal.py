@@ -62,8 +62,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from pathlib import Path
 
 import numpy as np
+
+from mri_suite.core.io import save_nifti
 
 logger = logging.getLogger(__name__)
 
@@ -90,19 +93,11 @@ def _load_image(path: str) -> np.ndarray:
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
-def _save_nifti(array: np.ndarray, fname: str, outdir: str) -> None:
-    """Save *array* as a NIfTI file inside *outdir*.
-
-    No-op when *outdir* is the empty string ``""``.
-    """
+def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> None:
+    """Save *array* as *fname* in *outdir* with *geometry* (no-op when outdir is empty)."""
     if not outdir:
         return
-    import os
-
-    import ants
-    os.makedirs(outdir, exist_ok=True)
-    img = ants.from_numpy(array.astype(np.float32))
-    ants.image_write(img, os.path.join(outdir, fname))
+    save_nifti(array, Path(outdir) / fname, geometry=geometry)
     logger.debug("Saved %s to %s", fname, outdir)
 
 

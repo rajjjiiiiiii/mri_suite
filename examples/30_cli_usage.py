@@ -348,7 +348,7 @@ print("=" * 60)
 #   --verbose
 
 # ── Python API equivalent ─────────────────────────────────────────────────────
-from mri_suite.processing.phantom_qc import run_acr_qc
+from mri_suite.processing.phantom_qc import acr_phantom_report  # noqa: F401
 
 print(f"\n  CLI command:")
 cmd_qc = (
@@ -358,17 +358,13 @@ cmd_qc = (
 print(f"  {cmd_qc}")
 
 print(f"\n  Python API equivalent:")
-print(f"    from mri_suite.processing.phantom_qc import run_acr_qc")
-print(f"    qc_report = run_acr_qc(")
-print(f"        image_path        = '{PHANTOM_IMG}',")
-print(f"        phantom_type      = 'acr',")
-print(f"        expected_diam_mm  = 190.0,")
-print(f"        outdir            = '{QC_OUTDIR}',")
-print(f"    )")
-print(f"    # qc_report.snr_db           → signal-to-noise ratio (dB)")
-print(f"    # qc_report.geometric_error  → max diameter deviation (mm)")
-print(f"    # qc_report.uniformity_pct   → % integral uniformity")
-print(f"    # qc_report.pass_fail        → dict of per-metric PASS/FAIL")
+print(f"    import ants")
+print(f"    from mri_suite.processing.phantom_qc import acr_phantom_report")
+print(f"    arr = ants.image_read('{PHANTOM_IMG}').numpy()[:, :, 0]   # 2-D slice")
+print(f"    qc_report = acr_phantom_report(arr, voxel_size_mm=1.0, outdir='{QC_OUTDIR}')")
+print(f"    # qc_report['snr']                → SNR metrics")
+print(f"    # qc_report['geometric_accuracy'] → measured diameter, pass/fail")
+print(f"    # qc_report['image_uniformity']   → PIU %, pass/fail")
 print(f"\n  ACR pass/fail criteria (1.5 T and 3 T):")
 print(f"    Geometric accuracy:  measured diameter within ±2 mm of nominal")
 print(f"    % Integral uniformity (PIU): PIU > 87.5 %")

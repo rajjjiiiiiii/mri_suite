@@ -71,7 +71,7 @@ import matplotlib.pyplot as plt
 # PART A — ASL: Arterial Spin Labeling (CBF mapping)
 # =============================================================================
 
-from mri_suite.mapping.asl_mapping import calculate_cbf
+from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
 
 print("=" * 60)
 print("PART A — ASL Cerebral Blood Flow Mapping")
@@ -172,7 +172,7 @@ plt.close(fig)
 # PART B — Magnetisation Transfer (mt_mapping.py)
 # =============================================================================
 
-from mri_suite.mapping.mt_mapping import calculate_mtr, calculate_ihmtr, calculate_qmt
+from mri_suite.mapping.exchange.mt_mapping import calculate_mtr, calculate_ihmtr, calculate_qmt
 
 print("\n" + "=" * 60)
 print("PART B — Magnetisation Transfer")
@@ -240,7 +240,7 @@ print(f"  Bound pool T2f:        {out_qmt['T2f'][out_qmt['T2f']>0].mean()*1e6:.0
 # PART C — MR Spectroscopy (mrs_mapping.py)
 # =============================================================================
 
-from mri_suite.mapping.mrs_mapping import load_mrs_fid, fit_mrs_spectrum, build_basis_matrix
+from mri_suite.mapping.spectroscopy.mrs_mapping import load_mrs_fid, fit_mrs_spectrum, build_basis_matrix
 
 print("\n" + "=" * 60)
 print("PART C — MR Spectroscopy")

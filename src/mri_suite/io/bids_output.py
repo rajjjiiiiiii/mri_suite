@@ -51,9 +51,9 @@ import json
 from datetime import datetime
 from pathlib import Path
 
-import ants
 import numpy as np
 
+from mri_suite.core.io import to_ants
 from mri_suite.core.provenance import bids_generated_by, build_provenance
 
 # Mapping from common internal names to BIDS suffix
@@ -225,11 +225,8 @@ class BIDSWriter:
         json_path = nii_path.with_suffix("").with_suffix(".json")
 
         # Write NIfTI
-        ants.from_numpy(
-            arr.astype(np.float32),
-            spacing=list(spacing[:3]),
-            origin=list(origin[:3]),
-        ).to_file(str(nii_path))
+        # (a PlacedOrigin from mri_suite.core.io.load_ants also carries orientation)
+        to_ants(arr, spacing[:3], origin[:3]).to_file(str(nii_path))
 
         # Write JSON sidecar (BIDS-compliant keys)
         sidecar: dict = {

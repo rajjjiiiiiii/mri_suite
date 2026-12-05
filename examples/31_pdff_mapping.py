@@ -133,7 +133,7 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 
-from mri_suite.mapping.pdff_mapping import (
+from mri_suite.mapping.body.pdff_mapping import (
     # Fit methods
     fit_pdff_3point,
     fit_pdff_multiecho,
