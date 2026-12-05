@@ -2,7 +2,7 @@
 Example 31 — PDFF Mapping (pdff_mapping.py)
 ============================================
 Full pipeline for Proton Density Fat Fraction (PDFF) quantification from
-multi-echo GRE data, covering four fit methods, two bias corrections,
+multi-echo GRE data, covering five fit methods, two bias corrections,
 Cramér-Rao lower bound uncertainty maps, bootstrap confidence intervals,
 clinical steatosis grading, and cohort-level reproducibility analysis.
 
@@ -10,9 +10,10 @@ Pipeline stages
 ---------------
   1.  Load multi-echo GRE series and declare acquisition parameters
   2.  Method A — 3-point Dixon (fast magnitude screening)
-  3.  Method B — R2*-corrected multi-echo Dixon (standard clinical use)
-  4.  Method C — Complex multi-peak NLLS (Hamilton 2011, highest accuracy)
-  5.  Method D — Iterative IDEAL (robust off-resonance correction)
+  3.  Method B — R2*-corrected multi-echo Dixon (fast magnitude estimate)
+      Method B2 — Magnitude multi-peak NLLS (accurate, magnitude only)
+  4.  Method C — Complex multi-peak NLLS (highest accuracy; needs phase)
+  5.  Method D — IDEAL-T2* (complex; iterative field / R2* refinement)
   6.  T1-bias correction (Ernst-equation flip-angle model)
   7.  Rician noise-bias correction (sqrt(S² − σ²))
   8.  Cramér-Rao lower bound (CRLB) uncertainty maps for R2* and PDFF
@@ -49,26 +50,39 @@ Signal model
       PDFF ≈ (IP − OP) / (2 · IP)
   Fast but biased by T2* decay between echoes and by Rician noise.
 
-R2*-corrected multi-echo Dixon
-  1. Fit log-linear R2* on all N echoes by OLS:
-         ln S = ln S₀ − R2* · TE
-  2. Extrapolate R2*-corrected amplitudes at the first three TE values.
-  3. Apply 3-point Dixon rule to the corrected signals.
-  Removes T2* bias without requiring phase data.  Preferred when complex
-  data are unavailable and N ≥ 4.
+R2*-corrected multi-echo Dixon (magnitude)
+  Needs echoes that alternate in-phase / opposed-phase, starting in phase.
+  1. Fit log-linear R2* on the in-phase echoes only (0, 2, 4, ...), where
+     fat and water add and the signal decays as a pure exponential:
+         ln S_IP = ln S₀ − R2* · TE
+  2. Correct the measured opposed-phase echo for R2* decay.
+  3. Apply the 2-point Dixon rule to IP and decay-corrected OP.
+  Closed form and fast, but it assumes a single fat peak: on real
+  (multi-peak) fat at 3 T it reads about 0.06 low.
+
+Magnitude multi-peak NLLS
+  Fits |W + F·Ψ(TE)| · exp(−R2*·TE) to the magnitude of every echo, with
+  the multi-peak fat phasor Ψ.  Removes the single-peak bias (error ~0.001
+  on simulated liver).  The accurate choice when only magnitude images are
+  available; magnitude data cannot tell PDFF above 50 % from below, so it
+  reports the water-dominant solution.
 
 Complex multi-peak NLLS
-  Minimises the squared complex residual of the full signal model over
-  (W, F, R2*, f_B0) simultaneously.  Warm-started from the magnitude
-  3-point estimate.  Requires complex-valued (magnitude + phase) input.
-  This is the method used in clinical PDFF validation studies
-  (Reeder 2011, Hernando 2012).
+  1. Field map: for each voxel, a grid search over B0 offset and R2*, with
+     water and fat solved exactly at every grid point (variable projection).
+  2. Spatial smoothness: per voxel, keep the cost minimum nearest the
+     median field of its neighbourhood (``smooth_window``).  This prevents
+     fat-water swaps, which a voxel-by-voxel fit cannot rule out.
+  3. Final NLLS over (W, F, common phase, R2*, f_B0), starting there.
+  Requires complex (magnitude + phase) input; magnitude input falls back to
+  the magnitude multi-peak fit.  The method used in clinical PDFF
+  validation studies (Reeder 2011, Hernando 2012).
 
-Iterative IDEAL
-  Alternates between (a) field-map-correcting the signal and (b) solving
-  the linear (W, F) system with the multi-peak fat matrix.  Typically
-  converges in 5–10 iterations.  More robust than single-step NLLS when
-  B0 inhomogeneity is large (e.g. near tissue interfaces, high-field).
+IDEAL-T2*
+  Starts from the same smooth field map, then refines a complex field
+  ψ = f_B0 + i·R2*/(2π) by Gauss–Newton, solving the linear (W, F) system
+  with the multi-peak fat matrix at each step (Yu 2008).  Typically
+  converges in 5–10 iterations.  Faster than the NLLS fit.
 
 T1-bias correction
   In spoiled GRE, fat has shorter T1 (~371 ms at 3T) than liver water
@@ -113,6 +127,10 @@ Analysis notes
   - When both iron overload and steatosis are suspected, use the complex
     multi-peak model to disentangle R2* from PDFF; the simplified log-linear
     fit overestimates R2* in steatotic livers because of fat-water beating.
+  - Magnitude only: prefer fit_pdff_magnitude_multipeak (Method B2) for
+    quantitative work; Methods A and B read ~0.06 low on real fat at 3 T.
+  - The complex fits assume a smooth field within ``smooth_window``; a sharp
+    field jump larger than the window can still cause a local swap.
   - T1-bias correction is mandatory at flip angles ≥ 5° or when comparing
     acquisitions across sites with different protocols.
   - Use CRLB maps as quality flags: exclude voxels with σ_PDFF > 2 pp from
@@ -137,6 +155,7 @@ from mri_suite.mapping.body.pdff_mapping import (
     # Fit methods
     fit_pdff_3point,
     fit_pdff_multiecho,
+    fit_pdff_magnitude_multipeak,
     fit_pdff_complex_multipeak,
     fit_pdff_ideal,
     # Bias corrections
@@ -168,15 +187,19 @@ from mri_suite.clinical.study_summary import QuantSummary
 MECHO_MAG  = "data/sub01_mGRE_magnitude.nii.gz"
 
 # Same acquisition with phase stored — shape (x, y, z, n_echoes), complex dtype
-# Reconstruct from real + imaginary NIfTIs:
-#   import ants
-#   re = ants.image_read("sub01_mGRE_real.nii.gz").numpy()
-#   im = ants.image_read("sub01_mGRE_imag.nii.gz").numpy()
-#   echo_complex = (re + 1j * im).astype(np.complex64)
+# (optional: Methods C and D are skipped without it).  To build it from
+# real + imaginary NIfTIs:
+#   import nibabel as nib
+#   re = nib.load("sub01_mGRE_real.nii.gz").get_fdata()
+#   im = nib.load("sub01_mGRE_imag.nii.gz").get_fdata()
+#   nib.save(nib.Nifti1Image((re + 1j * im).astype(np.complex64), affine), MECHO_CPXN)
 MECHO_CPXN = "data/sub01_mGRE_complex.nii.gz"
 
-# Echo times in milliseconds (must match n_echoes above)
-TE_MS = [1.20, 2.40, 3.60, 4.80, 6.00, 7.20]
+# Echo times in milliseconds (must match n_echoes above).  Methods A and B
+# need echoes alternating in-phase / opposed-phase, starting in phase; at 3 T
+# fat and water are in phase every ~2.3 ms, so ΔTE = 1.15 ms from TE₁ = 2.30.
+# (Methods B2, C and D accept any echo times; at 1.5 T double these values.)
+TE_MS = [2.30, 3.45, 4.60, 5.75, 6.90, 8.05]
 
 # Liver ROI mask — binary, same grid as the GRE
 LIVER_MASK = "data/sub01_liver_mask.nii.gz"
@@ -242,16 +265,17 @@ print(f"\n  Background σ (TE₁):  {sigma_bg:.1f}")
 print(f"  Liver SNR (TE₁):     {snr_liver:.1f}"
       f"  ({'adequate' if snr_liver > 20 else 'low — consider averaging or checking for motion'})")
 
-# Load complex data if available (for methods C and D)
-try:
-    cpx_img    = ants.image_read(MECHO_CPXN)
-    echo_complex = cpx_img.numpy().astype(np.complex64)
+# Load complex data if available (for methods C and D).  ANTs cannot read
+# complex NIfTI, so use nibabel here.
+if os.path.exists(MECHO_CPXN):
+    import nibabel as nib
+    echo_complex = np.asarray(nib.load(MECHO_CPXN).dataobj).astype(np.complex64)
     has_complex  = True
     print(f"\n  Complex echo data loaded: {echo_complex.shape}  dtype={echo_complex.dtype}")
-except FileNotFoundError:
+else:
     echo_complex = None
     has_complex  = False
-    print(f"\n  Complex data not found — methods C and D will use magnitude fallback.")
+    print(f"\n  Complex data not found — methods C and D are skipped.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -262,19 +286,18 @@ print("\n" + "=" * 60)
 print("2. Method A — 3-point Dixon PDFF (fast screening)")
 print("=" * 60)
 
-# 3-point Dixon uses only the first three echoes.
-# Assumes echo 0 is nominally in-phase and echo 1 is opposed-phase.
+# 3-point Dixon uses only the first three echoes and assumes echo 0 is
+# in-phase (IP), echo 1 opposed-phase (OP) and echo 2 in-phase again.
 #
-# At 3 T with TE₁=1.2 ms and ΔTE=1.2 ms:
-#   Fat-water period = 1/|Δf| = 1/440 ≈ 2.27 ms
-#   TE₁=1.2 ms is close to opposed-phase (TE_OP ≈ 1.14 ms)
-#   TE₂=2.4 ms is close to in-phase (TE_IP ≈ 2.27 ms)
+# At 3 T the fat-water period is 1/|Δf| = 1/440 Hz ≈ 2.27 ms, so with
+# TE = 2.30, 3.45, 4.60 ms the echoes are IP, OP, IP.  If your first echo is
+# opposed-phase (e.g. TE₁ ≈ 1.15 ms), drop it before calling this method:
+# with the wrong order the result is meaningless (PDFF ≈ 0), so the function
+# warns when the data look opposed-phase first.  compute_pdff_dixon, which
+# knows b0_T, checks the echo times themselves and raises.
 #
-# Correct TE assignment for your specific protocol — swap ip_echo/op_echo
-# arguments to fit_pdff_3point if your TE spacing differs.
-#
-# Limitation: no R2* correction → overestimates PDFF when T2* is short
-# (e.g. iron-loaded liver, T2* < 5 ms).  Use only for screening.
+# Limitation: no R2* correction → biased when T2* is short (e.g.
+# iron-loaded liver, T2* < 5 ms), and a single fat peak.  Screening only.
 
 result_3pt = fit_pdff_3point(
     multi_echo_image = gre_arr,
@@ -305,13 +328,14 @@ print("\n" + "=" * 60)
 print("3. Method B — R2*-corrected multi-echo Dixon")
 print("=" * 60)
 
-# Algorithm:
-#   1. OLS log-linear fit on all N echoes → R2* per voxel
-#   2. Back-project corrected signals at TE₁, TE₂, TE₃ removing T2* decay
-#   3. Apply 3-point Dixon rule on corrected signals
+# Algorithm (echoes must alternate in-phase / opposed-phase, from in-phase):
+#   1. OLS log-linear fit on the in-phase echoes (0, 2, 4, ...) → R2*
+#      (fitting all echoes would fold the fat-water beating into R2*)
+#   2. Correct the measured opposed-phase echo for R2* decay
+#   3. Apply the 2-point Dixon rule to IP and corrected OP
 #
-# This removes T2* bias with no need for complex data.  The OLS fit is fast
-# (vectorised pseudoinverse) and numerically stable when SNR > ~5.
+# Removes T2* bias with no need for complex data, but assumes one fat peak:
+# expect ~0.06 low on real fat at 3 T.  Method B2 removes that bias.
 #
 # Requirement: at least 3 echoes, all positive signal (no noise floor clipping).
 
@@ -344,6 +368,40 @@ print(f"\n  Normal reference: liver PDFF < 5 % (grade 0); R2* 30–40 s⁻¹ at 
 
 
 # ─────────────────────────────────────────────────────────────────────────────
+# 3b. Method B2 — Magnitude multi-peak NLLS (accurate, magnitude only)
+# ─────────────────────────────────────────────────────────────────────────────
+
+print("\n" + "=" * 60)
+print("3b. Method B2 — Magnitude multi-peak NLLS")
+print("=" * 60)
+
+# Fits |W + F·Ψ(TE)|·exp(−R2*·TE) to every echo, Ψ = multi-peak fat phasor,
+# starting from Method B's closed form.  Voxel fits run in parallel with
+# n_jobs (-1 = every core; or set MRI_SUITE_N_JOBS); results do not change.
+# Magnitude data cannot separate PDFF above 50 % from below: the fit reports
+# the water-dominant solution, which covers the clinical range.
+
+result_mmp = fit_pdff_magnitude_multipeak(
+    multi_echo_image = gre_arr,
+    te_ms            = TE_MS,
+    b0_T             = FIELD_T,
+    fat_peaks        = FAT_PEAKS_7,
+    mask             = liver_mask,
+    outdir           = OUTDIR,
+    n_jobs           = -1,
+)
+
+pdff_mmp_liver = result_mmp.pdff_map[liver_mask]
+print(f"\n  Magnitude multi-peak PDFF (liver ROI):")
+print(f"    PDFF mean:    {pdff_mmp_liver.mean()*100:.2f} %")
+print(f"    PDFF median:  {np.median(pdff_mmp_liver)*100:.2f} %")
+print(f"    R2* mean:     {result_mmp.r2star_map[liver_mask].mean():.1f} s⁻¹")
+delta_mmp_me = (pdff_mmp_liver.mean() - pdff_me_liver.mean()) * 100.0
+print(f"\n  PDFF difference (B2 − B): {delta_mmp_me:+.2f} pp "
+      f"(the single-peak bias of Method B)")
+
+
+# ─────────────────────────────────────────────────────────────────────────────
 # 4.  Method C — Complex multi-peak NLLS (Hamilton 2011 fat model)
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -360,8 +418,11 @@ print("=" * 60)
 # Using the multi-peak model instead of a single-peak approximation reduces
 # PDFF bias by up to 5 pp at high fat fractions (Hamilton 2011).
 #
-# NLLS optimisation: L-BFGS-B with warm-start from magnitude 3-pt estimate.
-# Requires complex-valued input (magnitude + phase).
+# Fit: field map by grid search (W and F solved exactly at each point), a
+# spatial-smoothness step that picks the field nearest the neighbourhood
+# median (prevents fat-water swaps), then NLLS over (W, F, phase, R2*, f_B0).
+# smooth_window sets the neighbourhood (voxels); n_jobs parallelises the NLLS.
+# Requires complex-valued input (magnitude input falls back to Method B2).
 #
 # FAT_PEAKS_7 frequencies are defined at 3 T; they scale as B0/3T for other
 # field strengths via the b0_T argument.
@@ -374,7 +435,9 @@ if has_complex:
         fat_peaks        = FAT_PEAKS_7,    # Hamilton 2011 (default)
         mask             = liver_mask,
         max_iter         = 300,
+        smooth_window    = (5, 5, 3),
         outdir           = OUTDIR,
+        n_jobs           = -1,
     )
 
     pdff_mp_liver = result_mp.pdff_map[liver_mask]
@@ -395,8 +458,9 @@ if has_complex:
     print(f"\n  PDFF difference (MP − ME): {delta_mp_me:+.2f} pp  "
           f"({'multi-peak model reduced estimate' if delta_mp_me < 0 else 'multi-peak model increased estimate'} vs magnitude ME)")
 else:
-    result_mp = result_me   # fall back to multi-echo result
-    print(f"\n  Skipped (no complex data).  Using multi-echo result as proxy.")
+    result_mp = result_mmp   # what the complex fit itself does for magnitude data
+    pdff_mp_liver = pdff_mmp_liver
+    print(f"\n  Skipped (no complex data).  Using the magnitude multi-peak result.")
     print(f"  To enable Method C, provide complex GRE data at MECHO_CPXN.")
 
 
@@ -408,23 +472,19 @@ print("\n" + "=" * 60)
 print("5. Method D — Iterative IDEAL")
 print("=" * 60)
 
-# IDEAL (Iterative Decomposition of water and fat with Echo Asymmetry and
-# Least-squares estimation, Yu 2008) iteratively refines the B0 field map
-# by alternating between field-map correction and linear (W, F) decomposition.
+# IDEAL-T2* (Iterative Decomposition of water and fat with Echo Asymmetry
+# and Least-squares estimation, Yu 2008) refines a complex field
+# ψ = f_B0 + i·R2*/(2π), so R2* is estimated together with the field.
 #
-# Each iteration:
-#   1. Phase-correct S̃_k = S_k · exp(−i·2π·f_B0·TE_k)
+# Start: the same smooth field map as Method C (grid search + smoothness).
+# Each iteration (Gauss–Newton, all voxels at once):
+#   1. Demodulate S̃_k = S_k · exp(−i·2π·ψ·TE_k)
 #   2. Solve  A · [W; F] = S̃  by least-squares
 #      where A[:,0]=1, A[:,1]=Ψ(TE) (multi-peak fat phasor)
-#   3. Estimate residual phase → update f_B0
+#   3. Update ψ from the linearised residual
 #
-# Typical convergence: 5–10 iterations.  More robust than single-step NLLS
-# when B0 inhomogeneity exceeds ~1/(4·ΔTE) Hz (field-map ambiguity region).
-#
-# Trade-off: IDEAL requires a good starting estimate (f_B0 = 0 here) and
-# can fail near sharp B0 gradients.  For large B0 offsets (> 100 Hz), a
-# graph-cut region-growing initialisation is recommended (not implemented
-# in this module — use fit_pdff_complex_multipeak as a fallback).
+# Typical convergence: 5–10 iterations; faster than Method C.  Like Method C
+# it assumes the field is smooth within smooth_window.
 
 if has_complex:
     result_ideal = fit_pdff_ideal(
@@ -435,6 +495,7 @@ if has_complex:
         n_iterations     = 10,
         mask             = liver_mask,
         outdir           = OUTDIR,
+        smooth_window    = (5, 5, 3),
     )
 
     pdff_id_liver = result_ideal.pdff_map[liver_mask]
@@ -450,11 +511,12 @@ if has_complex:
     print(f"\n  PDFF difference (IDEAL − NLLS): {delta_id_mp:+.2f} pp  "
           f"(should be < 1 pp in regions with low B0 inhomogeneity)")
 else:
-    result_ideal = result_me
+    result_ideal = result_mmp
     print(f"\n  Skipped (no complex data).  IDEAL requires complex GRE input.")
 
-# Use multi-echo result as the working result for subsequent steps
-result_work = result_me
+# The most accurate available result is the working result for what follows:
+# complex NLLS if phase data were given, else the magnitude multi-peak fit.
+result_work = result_mp
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -750,18 +812,14 @@ for k, v in maps_dict.items():
     print(f"    {k:<18}  shape={v.shape}  dtype={v.dtype}  "
           f"range=[{v[liver_mask].min():.4f}, {v[liver_mask].max():.4f}]")
 
-# Save all maps as NIfTI (using the GRE header as spatial reference)
-ref_img = ants.image_read(MECHO_MAG)
+# Save all maps as NIfTI with the GRE's geometry (spacing, origin, direction)
+# and a JSON sidecar recording how each map was made.
+from mri_suite.core.io import save_nifti
 
 def _save_map(arr, name):
     """Save a 3-D float32 array as NIfTI inside OUTDIR."""
     path = os.path.join(OUTDIR, f"{SUBJECT_ID}_{SESSION_ID}_{name}.nii.gz")
-    ants.from_numpy(arr.astype(np.float32),
-                    origin  = ref_img.origin[:3],
-                    spacing = ref_img.spacing[:3],
-                    direction = np.array(ref_img.direction).reshape(3,3)[:3,:3].tolist()
-                    ).to_file(path)
-    return path
+    return save_nifti(arr, path, reference=MECHO_MAG)
 
 paths = {}
 for key in ["pdff_map", "r2star_map", "field_map_hz", "pdff_ci_lower",

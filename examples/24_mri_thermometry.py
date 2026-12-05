@@ -8,11 +8,11 @@ Pipeline stages
 ---------------
   1.  Load phase series (4-D) and baseline phase reference
   2.  PRF-shift temperature mapping (α = -0.01 ppm/°C, 3 T, TE = 10 ms)
-  3.  Referenceless drift correction using muscle background mask
+  3.  Referenceless drift correction using muscle background mask (per frame)
   4.  T1-based thermometry as an independent cross-check
   5.  CEM43 thermal dose accumulation (Sapareto-Dewey 1984);
         lethal mask defined at ≥ 240 CEM43 minutes
-  6.  ThermometryResult dataclass assembly
+  6.  ThermometryResult dataclass assembly (PRF and T1 results)
   7.  Temporal ΔT profile in heated region vs surrounding tissue
   8.  Clinical report: peak temperature, hot volume, CEM43 summary
 
@@ -37,7 +37,8 @@ Physics background
   Thermal dose — CEM43 (cumulative equivalent minutes at 43 °C):
     CEM43 = Σ R^(43 − T(t)) · Δt / 60
 
-  where R = 0.5 for T < 43 °C and R = 0.25 for T ≥ 43 °C.
+  where R = 0.25 for T < 43 °C and R = 0.5 for T ≥ 43 °C (Sapareto-Dewey),
+  so 1 min at 44 °C ≡ 2 min at 43 °C, and 4 min at 42 °C ≡ 1 min.
   The lethal threshold for most soft tissues is ≥ 240 CEM43 min
   (equivalent to maintaining 43 °C for 240 minutes).
 
@@ -47,9 +48,11 @@ Physics background
   It provides a drift-independent cross-check but is confounded by
   tissue structure changes during heating.
 
-  Referenceless drift correction fits a low-order polynomial to
-  unheated background tissue (muscle) at each time point, providing
-  a spatially smooth phase baseline that removes static field drift.
+  Referenceless drift correction (as implemented in mri_suite) subtracts,
+  at each time point, the mean ΔT of unheated background tissue (muscle),
+  which removes spatially uniform B0 drift.  Full referenceless methods fit
+  a low-order polynomial to the background phase to also remove spatially
+  varying drift; that is not provided by the library.
 
 Analysis notes
 --------------
@@ -71,6 +74,8 @@ from __future__ import annotations
 
 import os
 import numpy as np
+import matplotlib
+matplotlib.use("Agg")   # headless — no display required
 import matplotlib.pyplot as plt
 
 from mri_suite.methods.mri_thermometry import (
@@ -168,18 +173,21 @@ print("=" * 60)
 # TE = 0.010 s
 # Denominator = (−0.01e-6) × (42.577e6) × 3.0 × 0.010 × 2π
 #             ≈ −0.08023 rad/°C
-# Therefore: ΔT ≈ Δφ / (−0.0802)  — negative α means positive Δφ → heating
+# Therefore: ΔT ≈ Δφ / (−0.0802)  — negative α means a negative Δφ → heating
+#
+# Δφ is wrapped to (−π, π] before conversion, so at TE = 10 ms a single map
+# can represent at most ±π / 0.0802 ≈ ±39 °C without temporal unwrapping.
 
 prf_result = compute_prf_temperature(
-    phase_series    = phase_4d,
-    phase_reference = phase_ref,
+    phase_4d,
+    phase_ref,
     te_s            = TE_S,
-    b0_t            = B0_T,
-    alpha_ppm_per_c = -0.01,          # standard water PRF coefficient
+    b0_T            = B0_T,
+    alpha_ppm_per_C = -0.01,          # standard water PRF coefficient
 )
 
-# prf_result["delta_T"]: (x, y, z, T) temperature change maps in °C
-delta_T_prf = prf_result["delta_T"]
+# prf_result["delta_temperature"]: (x, y, z, T) temperature change maps in °C
+delta_T_prf = prf_result["delta_temperature"]
 
 # Summary over heated region at the final timepoint
 final_dT   = delta_T_prf[..., -1]
@@ -208,23 +216,25 @@ print("\n" + "=" * 60)
 print("3. Referenceless drift correction (muscle background mask)")
 print("=" * 60)
 
-# apply_referenceless_correction fits a polynomial (default order 2) to
-# the phase in the background mask at each time frame and subtracts the
-# interpolated background trend from the full phase volume.  This removes
-# B0 drift without requiring an external reference.
+# apply_referenceless_correction works on ONE 3-D ΔT map: it takes the mean
+# ΔT inside the background mask (assumed to stay at 0 °C) and subtracts that
+# scalar from the whole map.  Applied frame by frame it removes spatially
+# uniform B0 drift without requiring an external reference.  (Spatially
+# varying drift would need a polynomial background fit, which the library
+# does not provide.)
 #
 # The background mask must cover unheated tissue with no fat signal.
 # Muscle is ideal; periventricular grey matter or water phantom are also used.
 
-prf_corrected = apply_referenceless_correction(
-    delta_T    = delta_T_prf,
-    bg_mask    = bg_mask,
-    poly_order = 2,         # 2nd-order 3-D polynomial surface fit
-)
+corrected_frames = []
+drift_per_frame  = np.zeros(n_timepoints)          # (T,) °C removed per frame
+for t in range(n_timepoints):
+    corr_t = apply_referenceless_correction(delta_T_prf[..., t], bg_mask)
+    corrected_frames.append(corr_t["corrected_temperature"])
+    drift_per_frame[t] = corr_t["drift_correction_C"]
 
 # Corrected temperature maps
-delta_T_corr = prf_corrected["delta_T_corrected"]
-drift_map    = prf_corrected["drift_removed"]    # (x,y,z,T) drift component
+delta_T_corr = np.stack(corrected_frames, axis=-1)  # (x, y, z, T)
 
 heat_corr    = delta_T_corr[..., -1][heat_mask]
 bg_corr      = delta_T_corr[..., -1][bg_mask]
@@ -237,8 +247,9 @@ print(f"  Background (should be ≈ 0 after correction):")
 print(f"    Mean ΔT:  {bg_corr.mean():.3f} °C  "
       f"[residual drift < 0.5°C is acceptable]")
 print(f"    Std ΔT:   {bg_corr.std():.3f} °C")
-print(f"\n  Drift removed (mean over background at final frame): "
-      f"{drift_map[..., -1][bg_mask].mean():.2f} °C")
+print(f"\n  Drift removed at final frame: {drift_per_frame[-1]:.2f} °C  "
+      f"(range over frames {drift_per_frame.min():.2f} – "
+      f"{drift_per_frame.max():.2f} °C)")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -260,12 +271,12 @@ print("=" * 60)
 # protein denaturation) invalidate the linear T1–temperature relationship.
 
 t1_result = compute_t1_temperature(
-    t1_series    = t1_4d,
-    t1_reference = t1_ref,
-    dt1_dt_ms_c  = 1.4,     # ms per °C (muscle/liver at 3 T)
+    t1_4d,
+    t1_ref,
+    dt1_dt_ms_per_C = 1.4,  # ms per °C (muscle/liver at 3 T)
 )
 
-delta_T_t1 = t1_result["delta_T"]   # (x, y, z, T)
+delta_T_t1 = t1_result["delta_temperature"]   # (x, y, z, T)
 
 heat_t1_final = delta_T_t1[..., -1][heat_mask]
 print(f"\n  T1-based ΔT at final frame (heated region):")
@@ -295,23 +306,25 @@ print("5. CEM43 thermal dose — lethal mask at ≥ 240 CEM43 min")
 print("=" * 60)
 
 # CEM43 = Σ R^(43 − T(t)) · Δt_min
-# where T(t) = 37 + ΔT(t) is the absolute temperature,
+# where T(t) = 37 + ΔT(t) is the absolute temperature (compute_thermal_dose
+#       takes ABSOLUTE temperature, so the baseline is added below),
 #       Δt_min = DT_S / 60 is the frame duration in minutes,
-#       R = 0.5 for T < 43 °C (biological repair is active)
-#       R = 0.25 for T ≥ 43 °C (above protein denaturation threshold)
+#       R = 0.25 for T < 43 °C
+#       R = 0.5  for T ≥ 43 °C (above the 43 °C breakpoint)
 #
-# Tissue baselines at 37 °C:  R^(43−37) = 0.5^6 ≈ 0.016 per minute
-# At 45 °C (ΔT = 8 °C):        R^(43−45) = 0.25^(−2) = 16 CEM43/min
-# This steep dependence makes CEM43 far more sensitive to small ΔT above 43°C.
+# Tissue baselines at 37 °C:  R^(43−37) = 0.25^6 ≈ 0.00024 per minute
+# At 45 °C (ΔT = 8 °C):        R^(43−45) = 0.5^(−2) = 4 CEM43/min
+#
+# The dose doubles for every 1 °C above 43 °C (and quarters for every 1 °C
+# below), so CEM43 is far more sensitive to small ΔT above the breakpoint.
 #
 # Sapareto SA, Dewey WC (1984). "Thermal dose determination in cancer therapy."
 # Int J Radiat Oncol Biol Phys 10(6):787-800.
 
-dose_result = compute_thermal_dose(
-    delta_T     = delta_T_corr,     # use drift-corrected PRF maps
-    dt_s        = DT_S,
-    baseline_c  = 37.0,             # physiological baseline temperature °C
-)
+BASELINE_C = 37.0                    # physiological baseline temperature °C
+abs_T_corr = BASELINE_C + delta_T_corr   # drift-corrected absolute T (°C)
+
+dose_result = compute_thermal_dose(abs_T_corr, dt_s=DT_S)
 
 cem43      = dose_result["cem43"]          # (x, y, z) cumulative dose (min)
 lethal_mask = dose_result["lethal_mask"]  # bool array: cem43 ≥ 240 min
@@ -342,26 +355,31 @@ print("\n" + "=" * 60)
 print("6. ThermometryResult dataclass assembly")
 print("=" * 60)
 
+# ThermometryResult is a small container: one ΔT map series, the method
+# ("prf" or "t1"), B0 (PRF only) and an optional CEM43 map.  Build one per
+# method; acquisition settings and masks stay in the script.
+
 result = ThermometryResult(
-    delta_T_prf       = delta_T_corr,       # drift-corrected PRF ΔT (°C)
-    delta_T_t1        = delta_T_t1,         # T1-based ΔT (°C)
+    delta_temperature = delta_T_corr,       # drift-corrected PRF ΔT (°C)
+    method            = "prf",
+    b0_T              = B0_T,
     cem43             = cem43,              # cumulative thermal dose (min)
-    lethal_mask       = lethal_mask,        # boolean ablation zone
-    drift_removed     = drift_map,          # referenceless drift (°C)
-    prf_raw           = delta_T_prf,        # pre-correction PRF for comparison
-    te_s              = TE_S,
-    b0_t              = B0_T,
-    dt_s              = DT_S,
-    n_timepoints      = n_timepoints,
+)
+result_t1 = ThermometryResult(
+    delta_temperature = delta_T_t1,         # T1-based ΔT (°C)
+    method            = "t1",
 )
 
 print(f"\n  ThermometryResult fields:")
-print(f"    delta_T_prf   : {result.delta_T_prf.shape}  dtype={result.delta_T_prf.dtype}")
-print(f"    delta_T_t1    : {result.delta_T_t1.shape}")
-print(f"    cem43         : {result.cem43.shape}  max={result.cem43.max():.1f} min")
-print(f"    lethal_mask   : {result.lethal_mask.sum()} True voxels")
-print(f"    TE = {result.te_s*1000:.0f} ms   B0 = {result.b0_t} T   "
-      f"Frame Δt = {result.dt_s:.0f} s   N_frames = {result.n_timepoints}")
+print(f"    PRF delta_temperature : {result.delta_temperature.shape}  "
+      f"dtype={result.delta_temperature.dtype}")
+print(f"    PRF cem43             : {result.cem43.shape}  "
+      f"max={result.cem43.max():.1f} min")
+print(f"    PRF b0_T              : {result.b0_T} T")
+print(f"    T1  delta_temperature : {result_t1.delta_temperature.shape}  "
+      f"(method={result_t1.method!r}, cem43={result_t1.cem43})")
+print(f"    TE = {TE_S*1000:.0f} ms   Frame Δt = {DT_S:.0f} s   "
+      f"N_frames = {n_timepoints}   lethal voxels = {lethal_mask.sum()}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -401,22 +419,21 @@ axes[0].set_ylabel("ΔT (°C)")
 axes[0].legend(fontsize=8)
 axes[0].set_title("PRF Temperature Change Over Time (drift-corrected)")
 
-# Cumulative CEM43 accumulation in heated region
-cem43_series = dose_result.get("cem43_series")  # (x,y,z,T) optional
-if cem43_series is not None:
-    mean_cem43_t = cem43_series[heat_mask, :].mean(axis=0)
-    axes[1].plot(times_s, mean_cem43_t, lw=1.5, color="purple",
-                 label="Mean CEM43 — heated region")
-    axes[1].axhline(240, color="red", lw=0.7, ls="--",
-                    label="Lethal threshold (240 CEM43 min)")
-    axes[1].set_ylabel("CEM43 (min)")
-    axes[1].legend(fontsize=8)
-else:
-    axes[1].text(0.5, 0.5, "CEM43 time series not available\n"
-                 "(set return_series=True in compute_thermal_dose)",
-                 ha="center", va="center", transform=axes[1].transAxes,
-                 fontsize=9, color="grey")
-    axes[1].set_ylabel("CEM43 (min)")
+# Cumulative CEM43 accumulation in heated region.  compute_thermal_dose
+# returns only the final dose, so evaluate it on growing time windows; the
+# heated voxels are passed as an (N, 1, 1, T) array to keep this cheap.
+heat_abs_T   = abs_T_corr[heat_mask][:, None, None, :]
+mean_cem43_t = np.array([
+    compute_thermal_dose(heat_abs_T[..., :t + 1], dt_s=DT_S)["cem43"].mean()
+    for t in range(n_timepoints)
+])
+axes[1].plot(times_s, mean_cem43_t, lw=1.5, color="purple",
+             label="Mean CEM43 — heated region")
+axes[1].axhline(240, color="red", lw=0.7, ls="--",
+                label="Lethal threshold (240 CEM43 min)")
+axes[1].set_ylabel("CEM43 (min)")
+axes[1].set_yscale("symlog", linthresh=1.0)
+axes[1].legend(fontsize=8)
 
 axes[1].set_xlabel("Time (s)")
 fig.tight_layout()
@@ -437,7 +454,7 @@ print("=" * 60)
 peak_abs_T   = 37.0 + heat_corr.max()
 
 # Volume of voxels with ΔT > 15°C (aggressive heating zone)
-vol_gt15     = (final_dT[heat_mask] > 15).sum()
+vol_gt15     = int((delta_T_corr[..., -1][heat_mask] > 15).sum())
 
 # Percentage target coverage at lethal dose
 coverage_pct = 100.0 * lethal_heat.sum() / heat_mask.sum()
@@ -479,8 +496,12 @@ else:
 
 # Write QuantSummary row
 qs = QuantSummary()
+# add_thermometry takes the ThermometryResult directly: the 4-D ΔT series is
+# summarised at frame=-1 (final frame, the default) alongside the CEM43 map,
+# and method / b0_T are added as extra columns automatically.
 qs.add_thermometry(
     result     = result,
+    frame      = -1,
     roi_mask   = heat_mask,
     subject_id = "sub01",
     session_id = "treatment",

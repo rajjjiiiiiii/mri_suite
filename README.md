@@ -121,7 +121,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `radiomics.py` | First-order, GLCM (Haralick), shape (IBSI), wavelet texture features | Feature dicts, `RoiRadiomics` class, CSV export |
 | `group_analysis.py` | Voxelwise t-test, permutation FWER, FDR (BH/Bonferroni), TFCE, paired change | p-maps, corrected maps, Cohen's d, effect-size labels |
 | `cest_mapping.py` | CEST/APT Z-spectrum, WASSR B0 correction, MTR_asym, Lorentzian fitting | Z-spectrum, APT* map, B0 shift, pool amplitudes |
-| `liver_mapping.py` | Hepatic PDFF (Dixon), R2\* fitting, LIC (Wood/Rydahl), clinical grading | PDFF map, R2\* map, LIC map, steatosis/iron grade |
+| `liver_mapping.py` | Hepatic PDFF (Dixon), R2\* fitting, LIC (Wood 2005; Rydahl unverified), clinical grading | PDFF map, R2\* map, LIC map, steatosis/iron grade |
 | `cardiac_mapping.py` | MOLLI/ShMOLLI T1, T2\* log-linear, ECV, AHA 16-segment bullseye | T1 map (ms), T2\* map, ECV map, polar bullseye figure |
 | `physiological_noise.py` | RETROICOR cardiac/respiratory phase, HRV, RVT, nuisance regression | Cleaned BOLD, regressor matrix, R² map |
 | `tractography.py` | FACT and RK4 deterministic DTI tractography, tract profile, bundle stats | Streamline list, FA/metric profiles, bundle summary dict |
@@ -874,7 +874,11 @@ glm_out = glm_first_level(
 
 ---
 
-Runnable end-to-end examples in `examples/`:
+Example scripts in `examples/`.  Most read your own scans from `data/…`
+(set the paths at the top of each script); 30–32 build synthetic data and run
+as they are.  `notebooks/mri_suite_examples.ipynb` is a tutorial on synthetic
+data.  CI checks every call the examples and the notebook make against the
+current API (`tests/test_examples.py`), so they cannot silently fall behind.
 
 | Script | Covers |
 |--------|--------|
@@ -894,9 +898,9 @@ Runnable end-to-end examples in `examples/`:
 | `14_intracranial_tumor.py` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics |
 | `15_fmri_pipeline.py` | Resting-state preprocessing, ALFF, ReHo, seed FC, task GLM |
 | `16_radiomics.py` | IBSI first-order, GLCM texture, shape, wavelet features, RoiRadiomics class |
-| `17_group_analysis.py` | Voxelwise t-test, BH FDR, permutation FWER, TFCE, paired change, mixed effects |
+| `17_group_analysis.py` | Voxelwise t-test, BH FDR, max-T permutation FWER, TFCE, paired change, ROI group comparison |
 | `18_cest_mapping.py` | Z-spectrum, WASSR B0 correction, MTR_asym / APT*, 3-pool Lorentzian fit |
-| `19_liver_mapping.py` | R2* log-linear fit, LIC (Wood / Rydahl), Dixon PDFF, steatosis / iron grading |
+| `19_liver_mapping.py` | R2* log-linear fit, LIC (Wood 2005), Dixon PDFF, steatosis / iron grading |
 | `20_cardiac_mapping.py` | MOLLI / ShMOLLI T1, T2* fitting, ECV, AHA 16-segment bullseye |
 | `21_physiological_noise.py` | RETROICOR cardiac & respiratory phases, HRV, RVT, BOLD cleaning |
 | `22_tractography.py` | FACT & RK4 DTI tractography, tract FA profile, bundle statistics |
@@ -907,7 +911,9 @@ Runnable end-to-end examples in `examples/`:
 | `27_uncertainty.py` | Bootstrap & Monte Carlo CIs for T1/ECV maps, Gaussian error propagation |
 | `28_longitudinal.py` | % change, Z-score, annualised atrophy rate, Jacobian, ROI summary |
 | `29_dicom_bridge.py` | DICOM series reading, tag extraction, echo-time grouping, NIfTI conversion |
-| `30_cli_usage.py` | `mri-suite` / `python -m mri_suite` CLI dispatcher tutorial with all 11 subcommands |
+| `30_cli_usage.py` | The `mri-suite` command line: subcommands, T1 and liver runs, logging, parallel fits, provenance (runs on synthetic data) |
+| `31_pdff_mapping.py` | PDFF: 3-point and multi-echo Dixon, magnitude multi-peak, complex multi-peak, IDEAL-T2*, bias corrections, CRLB, bootstrap CIs |
+| `32_cohort_pipeline.py` | YAML cohort pipeline over a BIDS dataset (dry run, run, resume, outputs) and parallel voxel fitting (runs on synthetic data) |
 
 ---
 
@@ -1033,13 +1039,14 @@ expected failure with the reason, and the test reports when it starts passing.
   `AtlasManager` metadata, `TumorMasks` sub-region geometry, `classify_pseudoprogression`
   majority-vote logic, `QuantSummary` row accumulation, ICC, filter, CSV write
 - **Radiomics** — IBSI first-order features, GLCM Haralick contrast/homogeneity/energy,
-  shape sphericity/elongation/flatness (inertia tensor), wavelet subband statistics
-- **Group analysis** — voxelwise Welch/paired t-test vs scipy ground truth, max-T FWER,
-  BH rank formula, TFCE cluster scoring, mixed-effects ROI group comparison
+  shape sphericity/elongation/flatness (IBSI, covariance eigenvalues), multi-level wavelet subband statistics
+- **Group analysis** — voxelwise pooled-variance/paired t-test vs scipy ground truth,
+  max-|T| permutation FWER (null false-positive rate, brute-force check), BH rank
+  formula, TFCE cluster scoring, ROI group comparison (Welch t on subject means)
 - **CEST/APT** — Z-spectrum normalisation, WASSR B0 shift recovery within 0.5 ppm,
   MTR_asym symmetry invariant, 3-pool Lorentzian amplitude/width recovery
 - **Liver qMRI** — log-linear R2\* recovery within 5%, PDFF 3-point Dixon formula,
-  Wood2005/Rydahl2018 LIC models, steatosis/iron grading 0–3/0–4
+  Wood 2005 LIC (1.5 T; Rydahl2018 kept, source unverified), steatosis/iron grading 0–3/0–4
 - **Cardiac mapping** — MOLLI T1 recovery within 1%, T2\*/R2\* consistency, ECV analytic
   formula, AHA 16-segment mean values, headless bullseye rendering
 - **Physiological noise** — RETROICOR phase range [0, 2π], cos/sin orthogonality,

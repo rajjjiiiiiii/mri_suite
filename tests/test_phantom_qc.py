@@ -96,22 +96,14 @@ class TestMeasureGeometricAccuracy:
 
     def test_near_perfect_circle_ratio_close_to_one(self):
         """
-        A phantom whose diameter equals expected_diameter_mm / voxel_size_mm
-        pixels should yield a geometric accuracy ratio near 1.0.
-
-        The FWHM-median method underestimates the true circle diameter on a
-        discrete voxel grid (rows near the equator dominate the median), so we
-        allow a generous ±0.25 tolerance rather than ±0.15.
+        The 64-px test phantom is rasterised as x² + y² ≤ 21² on an integer
+        grid, so it spans 43 voxel centres along each axis; its diameter is
+        therefore 43 ± 1 voxels → ratio within ~1 voxel of 1.
         """
         from mri_suite.processing.phantom_qc import measure_geometric_accuracy
-        # Diameter in pixels = 2 * SIZE/3 ≈ 42.  Use that as expected_diameter_mm
-        # with voxel_size_mm = 1.0 → direct pixel comparison.
-        expected_mm = 2.0 * SIZE / 3.0   # same as circle radius * 2
         img    = _make_phantom(size=SIZE)
-        result = measure_geometric_accuracy(
-            img, expected_diameter_mm=expected_mm, voxel_size_mm=1.0
-        )
-        assert result["geometric_accuracy_ratio"] == pytest.approx(1.0, abs=0.25)
+        result = measure_geometric_accuracy(img, expected_diameter_mm=43.0, voxel_size_mm=1.0)
+        assert result["measured_diameter_mm"] == pytest.approx(43.0, abs=1.0)
 
     def test_returns_dict_with_expected_keys(self):
         """Output dict must contain all four required keys."""
@@ -346,3 +338,268 @@ class TestCompareNISTSpheres:
         measured = {k: v * 1.20 for k, v in NIST_T1_REFERENCE_3T_MS.items()}
         result   = compare_nist_spheres(measured, modality="T1")
         assert result["mean_abs_error"] == pytest.approx(20.0, rel=1e-4)
+
+
+# ============================================================================
+# Known-truth regression tests for the ACR / NEMA fixes
+# ============================================================================
+
+def _disc(n: int, diameter_mm: float, voxel_mm: float, centre_rc=None,
+          signal: float = 1.0, supersample: int = 8) -> np.ndarray:
+    """
+    Partial-volume rasterised disc of known physical diameter.
+
+    Each voxel's value is the fraction of its area inside the disc (estimated
+    by *supersample*² sub-samples) times *signal* — an image of a true disc,
+    independent of the code under test.
+    """
+    if centre_rc is None:
+        centre_rc = ((n - 1) / 2.0, (n - 1) / 2.0)
+    sub = (np.arange(supersample) + 0.5) / supersample - 0.5
+    idx = np.arange(n)
+    rr = (idx[:, None] + sub[None, :]).ravel()
+    r_mm = (rr - centre_rc[0]) * voxel_mm
+    c_mm = (rr - centre_rc[1]) * voxel_mm
+    inside = (r_mm[:, None] ** 2 + c_mm[None, :] ** 2) <= (diameter_mm / 2.0) ** 2
+    frac = inside.reshape(n, supersample, n, supersample).mean(axis=(1, 3))
+    return signal * frac
+
+
+class TestGeometricAccuracyKnownDiameter:
+
+    @pytest.mark.parametrize(
+        "n, diameter_mm, voxel_mm, centre",
+        [
+            (256, 190.0, 1.0, None),
+            (256, 190.0, 0.9765625, (130.3, 124.7)),   # 250 mm FOV, off-centre
+            (128, 190.0, 2.0, None),
+            (200, 150.0, 1.25, (97.2, 101.6)),
+        ],
+    )
+    def test_each_direction_within_one_voxel(self, n, diameter_mm, voxel_mm, centre):
+        from mri_suite.processing.phantom_qc import measure_geometric_accuracy
+        img = 1000.0 * _disc(n, diameter_mm, voxel_mm, centre)
+        res = measure_geometric_accuracy(img, expected_diameter_mm=diameter_mm,
+                                         voxel_size_mm=voxel_mm)
+        assert set(res["diameters_mm"]) == {"horizontal", "vertical",
+                                            "diagonal_45", "diagonal_135"}
+        for name, d in res["diameters_mm"].items():
+            assert d == pytest.approx(diameter_mm, abs=voxel_mm), name
+        assert res["measured_diameter_mm"] == pytest.approx(diameter_mm, abs=voxel_mm)
+        assert res["max_abs_error_mm"] <= voxel_mm
+
+    def test_perfect_acr_phantom_passes(self):
+        """A 190 mm disc at 1 mm voxels must pass (it measured 164 mm before)."""
+        from mri_suite.processing.phantom_qc import measure_geometric_accuracy
+        img = 1000.0 * _disc(256, 190.0, 1.0)
+        res = measure_geometric_accuracy(img, expected_diameter_mm=190.0, voxel_size_mm=1.0)
+        assert res["passed"] is True
+        assert res["geometric_accuracy_ratio"] == pytest.approx(1.0, abs=0.005)
+
+    def test_ellipse_reports_per_direction_and_fails(self):
+        """A 190 × 184 mm ellipse: vertical ≈ 184, horizontal ≈ 190 → fail."""
+        from mri_suite.processing.phantom_qc import measure_geometric_accuracy
+        n = 256
+        c = (n - 1) / 2.0
+        sub = (np.arange(8) + 0.5) / 8 - 0.5
+        rr = (np.arange(n)[:, None] + sub[None, :]).ravel() - c
+        inside = (rr[:, None] / 92.0) ** 2 + (rr[None, :] / 95.0) ** 2 <= 1.0
+        img = 1000.0 * inside.reshape(n, 8, n, 8).mean(axis=(1, 3))
+        res = measure_geometric_accuracy(img, expected_diameter_mm=190.0)
+        assert res["diameters_mm"]["horizontal"] == pytest.approx(190.0, abs=1.0)
+        assert res["diameters_mm"]["vertical"] == pytest.approx(184.0, abs=1.0)
+        assert res["passed"] is False
+
+    def test_anisotropic_voxels(self):
+        """(row, col) voxel sizes: a 160 mm disc sampled at 1.0 × 0.8 mm."""
+        from mri_suite.processing.phantom_qc import measure_geometric_accuracy
+        n_r, n_c, vr, vc, d = 220, 260, 1.0, 0.8, 160.0
+        sub = (np.arange(8) + 0.5) / 8 - 0.5
+        r_mm = ((np.arange(n_r)[:, None] + sub).ravel() - (n_r - 1) / 2) * vr
+        c_mm = ((np.arange(n_c)[:, None] + sub).ravel() - (n_c - 1) / 2) * vc
+        inside = r_mm[:, None] ** 2 + c_mm[None, :] ** 2 <= (d / 2) ** 2
+        img = 1000.0 * inside.reshape(n_r, 8, n_c, 8).mean(axis=(1, 3))
+        res = measure_geometric_accuracy(img, expected_diameter_mm=d, voxel_size_mm=(vr, vc))
+        for name, val in res["diameters_mm"].items():
+            assert val == pytest.approx(d, abs=1.0), name
+
+
+def _complex_noise_magnitude(clean: np.ndarray, sigma: float, rng) -> np.ndarray:
+    """Magnitude of clean + complex Gaussian noise (σ per channel)."""
+    noise = rng.normal(0.0, sigma, clean.shape) + 1j * rng.normal(0.0, sigma, clean.shape)
+    return np.abs(clean + noise)
+
+
+class TestSNRKnownTruth:
+    """NEMA MS 1-2008: both methods must recover the true SNR = S/σ."""
+
+    @pytest.mark.parametrize("true_snr", [50.0, 200.0])
+    def test_single_and_two_image_methods_recover_true_snr(self, true_snr):
+        from scipy.ndimage import binary_erosion
+
+        from mri_suite.processing.phantom_qc import measure_snr
+        rng = np.random.default_rng(1234)
+        sigma = 2.0
+        clean = true_snr * sigma * _disc(256, 190.0, 1.0)
+        img1 = _complex_noise_magnitude(clean, sigma, rng)
+        img2 = _complex_noise_magnitude(clean, sigma, rng)
+        mask = binary_erosion(clean > 0.5 * clean.max(), iterations=10)
+
+        single = measure_snr(img1, mask, noise_roi_coords=(0, 0, 30, 30), method="single")
+        nema = measure_snr(img1, mask, method="nema", image2=img2)
+
+        assert single["snr"] == pytest.approx(true_snr, rel=0.05)
+        assert nema["snr"] == pytest.approx(true_snr, rel=0.05)
+        # std_noise is the estimate of the per-channel Gaussian σ in both methods
+        assert single["std_noise"] == pytest.approx(sigma, rel=0.05)
+        assert nema["std_noise"] == pytest.approx(sigma, rel=0.05)
+        # Background magnitude SD is the Rayleigh SD √(2 − π/2)·σ ≈ 0.655 σ
+        assert single["std_background"] == pytest.approx(0.655 * sigma, rel=0.05)
+
+    def test_invalid_method_raises(self):
+        from mri_suite.processing.phantom_qc import measure_snr
+        img = _make_phantom()
+        with pytest.raises(ValueError):
+            measure_snr(img, _make_signal_mask(img), method="bogus")
+
+
+class TestGhostingKnownTruth:
+
+    @staticmethod
+    def _phantom(rng, ghost_fraction=0.0, axis=0, sigma=5.0):
+        """190 mm ACR-like disc in a 250 mm FOV (256²) with complex noise, plus
+        an optional N/2 ghost of known amplitude along *axis* (phase encode)."""
+        n = 256
+        clean = 1000.0 * _disc(n, 190.0, 250.0 / n)
+        if ghost_fraction:
+            clean = clean + ghost_fraction * np.roll(clean, n // 2, axis=axis)
+        img = _complex_noise_magnitude(clean, sigma, rng)
+        mask = img > 0.5 * img.max()
+        return img, mask
+
+    def test_ghost_free_phantom_default_rois(self):
+        """No ghost → ~0 % with the default (automatic) ROI placement."""
+        from mri_suite.processing.phantom_qc import measure_ghosting
+        img, mask = self._phantom(np.random.default_rng(0))
+        res = measure_ghosting(img, mask)
+        assert res["ghost_percent"] < 0.05
+        assert res["passed"] is True
+        # All four ROIs sit in the background (noise floor ≈ 1.25 σ), not 0
+        for key in ("top_mean", "bottom_mean", "left_mean", "right_mean"):
+            assert 3.0 < res[key] < 10.0
+
+    @pytest.mark.parametrize("axis", [0, 1])
+    @pytest.mark.parametrize("ghost_fraction", [0.01, 0.03])
+    def test_known_n2_ghost_recovered(self, ghost_fraction, axis):
+        """An N/2 ghost at a known fraction of the signal is recovered (±10 %).
+
+        The ghost also overlaps the phantom, raising the mean signal by up to
+        ``ghost_fraction``; the tolerance covers that.  Noise is kept low
+        (σ = 0.2 of 1000) because in a magnitude image the background noise
+        floor does not add linearly to a ghost (Rician bias), which the ACR
+        formula's background subtraction assumes.
+        """
+        from mri_suite.processing.phantom_qc import measure_ghosting
+        img, mask = self._phantom(np.random.default_rng(1), ghost_fraction, axis, sigma=0.2)
+        res = measure_ghosting(img, mask)
+        assert res["ghost_percent"] == pytest.approx(100 * ghost_fraction, rel=0.10)
+        if axis == 0:
+            assert res["top_mean"] > res["left_mean"]
+        else:
+            assert res["left_mean"] > res["top_mean"]
+
+    def test_offset_outside_image_raises(self):
+        """An explicit offset that puts the ROIs outside the image must raise,
+        not silently use 0 as the ghost mean (old behaviour)."""
+        from mri_suite.processing.phantom_qc import measure_ghosting
+        img, mask = self._phantom(np.random.default_rng(2))
+        with pytest.raises(ValueError, match="does not fit"):
+            measure_ghosting(img, mask, ghost_roi_offset_vox=50)
+
+    def test_phantom_filling_fov_raises(self):
+        from mri_suite.processing.phantom_qc import measure_ghosting
+        img = np.full((64, 64), 100.0)
+        with pytest.raises(ValueError):
+            measure_ghosting(img, img > 50)
+
+    def test_report_ghost_free_phantom(self, tmp_path):
+        """acr_phantom_report on a ghost-free phantom reports ~0 % ghosting
+        (it reported 0.63 % before), honest slice thickness, and writes a log."""
+        from mri_suite.processing.phantom_qc import acr_phantom_report
+        img, _ = self._phantom(np.random.default_rng(3))
+        rep = acr_phantom_report(img, voxel_size_mm=250.0 / 256, outdir=str(tmp_path))
+        assert rep["ghosting"]["ghost_percent"] < 0.05
+        assert rep["geometric_accuracy"]["passed"] is True
+        assert np.isnan(rep["slice_thickness"]["measured_thickness_mm"])
+        assert rep["slice_thickness"]["passed"] is None
+        assert rep["overall_passed"] is True
+        log = tmp_path / "acr_qc_report.txt"
+        assert rep["log_path"] == str(log)
+        assert "ghost_percent" in log.read_text()
+
+    def test_report_without_outdir_writes_nothing(self, tmp_path, monkeypatch):
+        from mri_suite.processing.phantom_qc import acr_phantom_report
+        monkeypatch.chdir(tmp_path)
+        img, _ = self._phantom(np.random.default_rng(4))
+        rep = acr_phantom_report(img, voxel_size_mm=250.0 / 256)
+        assert "log_path" not in rep
+        assert list(tmp_path.iterdir()) == []
+
+
+class TestSliceThicknessRamps:
+
+    @staticmethod
+    def _ramp_image(thickness_mm, tilt_tan, voxel_mm=0.5):
+        """Two bright bars whose lengths follow the ACR 10:1 ramp geometry:
+        a = T / (0.1 + tan θ), b = T / (0.1 − tan θ) for slice tilt θ."""
+        a = thickness_mm / (0.1 + tilt_tan)
+        b = thickness_mm / (0.1 - tilt_tan)
+        n_c = int(np.ceil(max(a, b) / voxel_mm)) + 40
+        img = np.zeros((40, n_c))
+        x = (np.arange(n_c) + 0.5) * voxel_mm   # voxel-centre positions (mm)
+        x0 = 10 * voxel_mm
+        for rows, length in ((slice(5, 10), a), (slice(25, 30), b)):
+            # partial-volume bar from x0 to x0 + length
+            lo = np.clip((x + voxel_mm / 2 - x0) / voxel_mm, 0, 1)
+            hi = np.clip((x0 + length - (x - voxel_mm / 2)) / voxel_mm, 0, 1)
+            img[rows, :] = 800.0 * np.minimum(lo, hi)
+        rois = ((5, 0, 10, n_c), (25, 0, 30, n_c))
+        return img, rois
+
+    @pytest.mark.parametrize("thickness, tilt", [(5.0, 0.0), (5.0, 0.02), (3.0, -0.015)])
+    def test_ramp_thickness_recovered(self, thickness, tilt):
+        from mri_suite.processing.phantom_qc import measure_slice_thickness
+        img, rois = self._ramp_image(thickness, tilt)
+        res = measure_slice_thickness(img, nominal_thickness_mm=thickness,
+                                      voxel_size_mm=0.5, ramp_rois=rois)
+        assert res["measured_thickness_mm"] == pytest.approx(thickness, abs=0.1)
+        assert res["passed"] is True
+
+    def test_without_ramps_not_measured(self):
+        """Without ramp ROIs the old code returned the phantom diameter (190 mm)."""
+        from mri_suite.processing.phantom_qc import measure_slice_thickness
+        res = measure_slice_thickness(1000.0 * _disc(256, 190.0, 1.0))
+        assert np.isnan(res["measured_thickness_mm"])
+        assert res["passed"] is None
+        assert "ramp_rois" in res["note"]
+
+
+class TestNISTSphereMasks:
+
+    def test_map_with_masks(self):
+        from mri_suite.processing.phantom_qc import NIST_T1_REFERENCE_3T_MS, compare_nist_spheres
+        t1_map = np.zeros((40, 40))
+        masks = {}
+        for i, sid in enumerate((1, 2, 3)):
+            m = np.zeros((40, 40), bool)
+            m[i * 10:(i * 10) + 5, 5:10] = True
+            t1_map[m] = NIST_T1_REFERENCE_3T_MS[sid] * 1.10
+            masks[sid] = m
+        res = compare_nist_spheres(t1_map, sphere_masks=masks, modality="T1")
+        for sid in (1, 2, 3):
+            assert res["pct_error_per_sphere"][sid] == pytest.approx(10.0, rel=1e-9)
+
+    def test_map_without_masks_raises(self):
+        from mri_suite.processing.phantom_qc import compare_nist_spheres
+        with pytest.raises(ValueError):
+            compare_nist_spheres(np.zeros((4, 4)))

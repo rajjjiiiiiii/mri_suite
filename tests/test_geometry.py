@@ -46,7 +46,7 @@ def assert_same_space(outdir, expected_min=1):
 
 @pytest.fixture
 def multi_echo(tmp_path):
-    te = np.array([1.2, 2.4, 3.6, 4.8, 6.0, 7.2])
+    te = np.array([2.30, 3.45, 4.60, 5.75, 6.90, 8.05])  # in/opposed phase at 3 T
     sig = 1000 * np.exp(-te / 30.0) * np.ones(SHAPE + (te.size,)) + rng.normal(0, 1, SHAPE + (te.size,))
     return write_input(tmp_path / "me.nii.gz", sig), te
 

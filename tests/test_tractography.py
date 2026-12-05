@@ -6,6 +6,7 @@ All tests use synthetic in-memory data; no NIfTI files or external tools needed.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 # ---------------------------------------------------------------------------
 # Shared synthetic data fixtures
@@ -371,3 +372,75 @@ class TestBundleStatistics:
         assert stats["mean_length_mm"] == 0.0
         assert stats["total_length_mm"] == 0.0
         assert np.isnan(stats["mean_fa"]), "Expected NaN mean_fa for empty bundle"
+
+
+# ============================================================================
+# TestTractogramTrkIO — .trk save / load round trip (nibabel)
+# ============================================================================
+
+class TestTractogramTrkIO:
+
+    @staticmethod
+    def _streamlines():
+        rng = np.random.default_rng(3)
+        return [
+            np.cumsum(rng.uniform(0.2, 1.5, size=(n, 3)), axis=0).astype(np.float32) + 2.0
+            for n in (5, 12, 30)
+        ]
+
+    def test_default_round_trip_identity(self, tmp_path):
+        """No affine: world mm == voxel-mm; nibabel load returns the points."""
+        import nibabel as nib
+
+        from mri_suite.methods.tractography import Tractogram
+        sls = self._streamlines()
+        out = tmp_path / "t.trk"
+        Tractogram(sls).to_trk(str(out))
+        loaded = nib.streamlines.load(str(out))
+        assert len(loaded.streamlines) == len(sls)
+        for a, b in zip(sls, loaded.streamlines):
+            np.testing.assert_allclose(b, a, atol=1e-4)
+
+    def test_round_trip_with_oblique_affine(self, tmp_path):
+        """With a NIfTI-style affine (rotation, flip, origin, anisotropic
+        voxels) nibabel must return RAS mm = A @ [p / voxel_size, 1] computed
+        independently here, and from_trk must give back the voxel-mm points."""
+        import nibabel as nib
+
+        from mri_suite.methods.tractography import Tractogram
+        vs = np.array([2.0, 2.0, 2.5])
+        th = np.deg2rad(12.0)
+        rot = np.array([[np.cos(th), -np.sin(th), 0.0],
+                        [np.sin(th),  np.cos(th), 0.0],
+                        [0.0,         0.0,       1.0]])
+        affine = np.eye(4)
+        affine[:3, :3] = rot @ np.diag(vs) @ np.diag([-1.0, 1.0, 1.0])   # LAS-ish
+        affine[:3, 3] = [90.0, -126.0, -72.0]
+
+        sls = self._streamlines()
+        out = tmp_path / "oblique.trk"
+        Tractogram(sls).to_trk(str(out), affine=affine, reference_shape=(40, 40, 30))
+
+        loaded = nib.streamlines.load(str(out))
+        np.testing.assert_allclose(loaded.header["voxel_to_rasmm"], affine, atol=1e-4)
+        np.testing.assert_array_equal(loaded.header["dimensions"], [40, 40, 30])
+        for p, ras in zip(sls, loaded.streamlines):
+            idx = p / vs
+            expected = idx @ affine[:3, :3].T + affine[:3, 3]
+            np.testing.assert_allclose(ras, expected, atol=1e-3)
+
+        back = Tractogram.from_trk(str(out))
+        assert back.n_streamlines == len(sls)
+        for a, b in zip(sls, back.streamlines):
+            np.testing.assert_allclose(b, a, atol=1e-3)
+
+    def test_voxel_size_without_affine(self, tmp_path):
+        """voxel_size alone → affine diag(vs): RAS mm equals voxel-mm."""
+        from mri_suite.methods.tractography import Tractogram
+        sls = self._streamlines()
+        out = tmp_path / "vs.trk"
+        Tractogram(sls).to_trk(str(out), voxel_size=(1.5, 1.5, 3.0))
+        back = Tractogram.from_trk(str(out))
+        assert back.metadata["voxel_size"] == pytest.approx((1.5, 1.5, 3.0))
+        for a, b in zip(sls, back.streamlines):
+            np.testing.assert_allclose(b, a, atol=1e-4)

@@ -27,6 +27,9 @@ CARDIAC  = np.sin(2 * np.pi * 1.0 * t)            # 1 Hz cardiac
 RESP     = np.sin(2 * np.pi * 0.25 * t)           # 0.25 Hz respiratory
 TR_S     = 2.0
 N_VOLS   = 30
+# NB: 1 Hz cardiac at TR 2 s is phase-locked (every volume falls at the same
+# cardiac phase, 2π·0.75), so tests that need phase variation use 1.1 Hz.
+CARDIAC_11 = np.sin(2 * np.pi * 1.1 * t)
 
 
 # ============================================================================
@@ -49,9 +52,9 @@ class TestCardiacPhase:
         assert float(phi.max()) <= 2 * np.pi + 1e-9, f"Phase above 2π: {phi.max()}"
 
     def test_not_constant_for_oscillating_input(self):
-        """Cardiac phase must vary across volumes for a periodic input."""
+        """Cardiac phase must vary across volumes for a non-phase-locked input."""
         from mri_suite.analysis.physiological_noise import cardiac_phase
-        phi = cardiac_phase(CARDIAC, TR_S, N_VOLS)
+        phi = cardiac_phase(CARDIAC_11, TR_S, N_VOLS)
         assert phi.std() > 0.1, "Phase is unexpectedly constant"
 
     def test_short_trace_returns_zeros(self):
@@ -142,19 +145,18 @@ class TestBuildRetroicorRegressors:
         assert np.isfinite(R).all(), "Regressor matrix contains non-finite values"
 
     def test_approximately_unit_amplitude(self):
-        """RETROICOR regressors are cos/sin-derived — amplitudes should be
-        close to 1.  A small overshoot (< 5 %) is acceptable due to
-        resampling from physio to BOLD temporal resolution."""
+        """RETROICOR regressors are cos/sin of sampled phases, so |R| ≤ 1
+        exactly (no resampling overshoot)."""
         from mri_suite.analysis.physiological_noise import build_retroicor_regressors
-        R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS)
-        assert np.abs(R).max() <= 1.05, \
-            f"Regressor values exceed 1.05: {np.abs(R).max()}"
+        R = build_retroicor_regressors(CARDIAC_11, RESP, TR_S, N_VOLS)
+        assert np.abs(R).max() <= 1.0 + 1e-12, \
+            f"Regressor values exceed 1: {np.abs(R).max()}"
 
     def test_cos_sin_pairs_are_orthogonal_ish(self):
         """cos and sin columns at the same harmonic should be approximately
         orthogonal (dot product near zero relative to their norms)."""
         from mri_suite.analysis.physiological_noise import build_retroicor_regressors
-        R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS,
+        R = build_retroicor_regressors(CARDIAC_11, RESP, TR_S, N_VOLS,
                                        cardiac_order=1, resp_order=0)
         # Columns 0 and 1 are cos(φ_c) and sin(φ_c)
         dot = float(R[:, 0] @ R[:, 1])
@@ -344,3 +346,138 @@ class TestPhysioRegressors:
                      include_hrv=False, include_rvt=False)
         assert R.shape == (N_VOLS, 8), \
             f"Expected 8 RETROICOR columns, got {R.shape[1]}"
+
+
+# ============================================================================
+# Phase accuracy against analytic truth (Glover, Li & Ress 2000, MRM 44:162)
+# ============================================================================
+
+def _true_cardiac_phase(peak_times: np.ndarray, t_vol: np.ndarray) -> np.ndarray:
+    """Glover 2000 Eq. 2 evaluated directly from the known peak times."""
+    k = np.searchsorted(peak_times, t_vol, side="right") - 1
+    t1, t2 = peak_times[k], peak_times[k + 1]
+    return 2 * np.pi * (t_vol - t1) / (t2 - t1)
+
+
+def _circ_err(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    return np.abs(np.angle(np.exp(1j * (a - b))))
+
+
+class TestPhaseAccuracy:
+    FS = 200.0
+    TR = 2.0
+    NV = 90
+
+    def _pulse_trace(self, peak_times):
+        tt = np.arange(int(self.TR * self.NV * self.FS)) / self.FS
+        trace = np.zeros_like(tt)
+        for pk in peak_times:
+            trace += np.exp(-0.5 * ((tt - pk) / 0.02) ** 2)
+        return trace
+
+    def test_cardiac_phase_matches_analytic_irregular_rr(self):
+        """Irregular RR (0.65–1.15 s): phase at volume times equals the
+        2π (t − t1)/(t2 − t1) fraction between the surrounding peaks."""
+        from mri_suite.analysis.physiological_noise import cardiac_phase
+        rng = np.random.default_rng(3)
+        rr = rng.uniform(0.65, 1.15, 400)
+        peaks = -0.3 + np.cumsum(rr)          # first peak in (0.35, 0.85) s
+        peaks = peaks[peaks < self.TR * self.NV + 2]
+        trace = self._pulse_trace(peaks)
+        t_vol = np.arange(self.NV) * self.TR
+        phi = cardiac_phase(trace, self.TR, self.NV)
+        inside = t_vol > peaks[0]             # no extrapolation needed here
+        truth = _true_cardiac_phase(peaks, t_vol[inside])
+        assert _circ_err(phi[inside], truth).max() < 0.02
+
+    def test_cardiac_phase_covers_circle(self):
+        """~1.12 Hz heart (incommensurate with TR 2 s): phases spread over
+        [0, 2π) roughly uniformly (FFT resampling collapsed them to ~π)."""
+        from mri_suite.analysis.physiological_noise import cardiac_phase
+        nv, f = 200, 1.1234567
+        tt = np.arange(int(self.TR * nv * 100)) / 100.0
+        phi = cardiac_phase(np.sin(2 * np.pi * f * tt), self.TR, nv)
+        assert phi.min() >= 0.0 and phi.max() < 2 * np.pi
+        counts, _ = np.histogram(phi, bins=8, range=(0, 2 * np.pi))
+        assert counts.min() >= 0.5 * nv / 8, counts
+        # analytic: sin peaks at (0.25 + k)/f
+        peaks = (0.25 + np.arange(-1, 600)) / f
+        truth = _true_cardiac_phase(peaks, np.arange(nv) * self.TR)
+        assert _circ_err(phi, truth).max() < 0.02
+
+    def test_cardiac_phase_locked_is_constant(self):
+        """1 Hz heart at TR 2 s: every volume is at phase 2π·0.75."""
+        from mri_suite.analysis.physiological_noise import cardiac_phase
+        tt = np.arange(int(TR_S * N_VOLS * 100)) / 100.0
+        phi = cardiac_phase(np.sin(2 * np.pi * tt), TR_S, N_VOLS)
+        assert _circ_err(phi, np.full(N_VOLS, 1.5 * np.pi)).max() < 0.02
+
+    def test_respiratory_phase_glover_sine(self):
+        """Glover Eq. 3 on R = sin(2πft): histogram-equalised amplitude with
+        derivative sign gives φ_r = 2πft + π/2 (0 at the trough)."""
+        from mri_suite.analysis.physiological_noise import respiratory_phase
+        f = 0.23
+        tt = np.arange(int(self.TR * self.NV * 100)) / 100.0
+        phi = respiratory_phase(np.sin(2 * np.pi * f * tt), self.TR, self.NV)
+        t_vol = np.arange(self.NV) * self.TR
+        truth = np.mod(2 * np.pi * f * t_vol + np.pi / 2, 2 * np.pi)
+        assert _circ_err(phi, truth).max() < 0.05
+
+    def test_respiratory_phase_hilbert_option_sampled(self):
+        """Hilbert option: analytic-signal phase of sin(θ) is θ − π/2;
+        sampled (not band-limited) so it tracks θ away from the run edges."""
+        from mri_suite.analysis.physiological_noise import respiratory_phase
+        f = 0.23
+        tt = np.arange(int(self.TR * self.NV * 100)) / 100.0
+        phi = respiratory_phase(np.sin(2 * np.pi * f * tt), self.TR, self.NV,
+                                method="hilbert")
+        t_vol = np.arange(self.NV) * self.TR
+        truth = 2 * np.pi * f * t_vol - np.pi / 2
+        sl = slice(5, -5)
+        assert _circ_err(phi[sl], truth[sl]).max() < 0.1
+
+    def test_respiratory_phase_bad_method(self):
+        from mri_suite.analysis.physiological_noise import respiratory_phase
+        with pytest.raises(ValueError):
+            respiratory_phase(RESP, TR_S, N_VOLS, method="nope")
+
+    def test_retroicor_removes_cardiac_locked_signal(self):
+        """A BOLD signal that is a 2nd-order Fourier series of the true
+        cardiac phase is explained by the RETROICOR regressors (R² close to
+        the noise ceiling of ~0.97)."""
+        from mri_suite.analysis.physiological_noise import apply_retroicor
+        rng = np.random.default_rng(7)
+        peaks = (0.25 + np.arange(-1, 600)) / 1.1
+        t_vol = np.arange(self.NV) * self.TR
+        phi_true = _true_cardiac_phase(peaks, t_vol)
+        tt = np.arange(int(self.TR * self.NV * 100)) / 100.0
+        card = np.sin(2 * np.pi * 1.1 * tt)
+        resp = np.sin(2 * np.pi * 0.23 * tt)
+        sig = 4 * np.cos(phi_true) + 2 * np.sin(2 * phi_true)
+        bold = 1000 + sig + rng.normal(0, 0.5, (3, 3, 2, self.NV))
+        with np.errstate(all="ignore"):
+            res = apply_retroicor(bold, card, resp, self.TR,
+                                  include_hrv=False, include_rvt=False)
+        ceiling = sig.var() / (sig.var() + 0.25)
+        assert res["r2_map"].min() > 0.9 * ceiling, res["r2_map"].ravel()
+        # residual is ~ the noise level
+        assert res["bold_cleaned"].std(axis=3).max() < 0.7
+
+
+class TestRVTSampling:
+
+    def test_rvt_tracks_amplitude_ramp_without_edge_ringing(self):
+        """RVT of A(t)·sin(2π·0.25 t) with A ramping 0.5→2 equals
+        2A(t)·15 breaths/min at the volume times (old FFT resampling gave
+        +149 % at the first volume and ±13 % ringing inside)."""
+        from mri_suite.analysis.physiological_noise import compute_rvt
+        tr, nv, fs = 2.0, 60, 100
+        T = tr * nv
+        tt = np.arange(int(T * fs)) / fs
+        amp = 0.5 + 1.5 * tt / T
+        rvt = compute_rvt(amp * np.sin(2 * np.pi * 0.25 * tt), tr, nv)
+        tv = np.arange(nv) * tr
+        truth = 2 * (0.5 + 1.5 * tv / T) * 15.0
+        rel = np.abs(rvt - truth) / truth
+        assert rel[2:-2].max() < 0.01
+        assert rel.max() < 0.1

@@ -97,11 +97,73 @@ class ModelSpec:
     y_label:       str  = "Signal (a.u.)"
     correction_fn: Callable | None = None # post-fit correction (e.g. LL)
     fit_fn:        Callable | None = None # custom solver replaces curve_fit
+    # optional second start (x, signal) -> list[float]; see _fit_pixel
+    restart_p0_fn: Callable | None = None
 
 
 # ============================================================================
 # ── T1 MODELS ────────────────────────────────────────────────────────────────
 # ============================================================================
+
+# ----------------------------------------------------------------------------
+# Polarity-restoration grid start for magnitude inversion-recovery models
+#
+# Barral JK, Gudmundson E, Stikov N, Etezadi-Amoli M, Stoica P, Nishimura DG.
+# A robust methodology for in vivo T1 mapping.  Magn Reson Med 2010;64:1057-67.
+#
+# A magnitude IR curve |A - B·exp(-TI/T1)| is the absolute value of a signed
+# curve that is negative before its null and positive after it.  For each
+# candidate null position (signs flipped on the first k samples) and each T1
+# on a log grid, A and B follow from linear least squares; the best
+# (k, T1, A, B) is a start that is already in the right basin, which the
+# data-driven default start is not always (e.g. when a TI falls near the
+# null, the curve has two plausible polarity patterns).
+# ----------------------------------------------------------------------------
+
+_IR_T1_GRID = np.geomspace(10.0, 10_000.0, 200)
+
+
+def _ir_polarity_grid(ti, sig, fixed_ratio: float | None = None):
+    """
+    Best signed fit ``A - B·exp(-TI/T1)`` to ``sig`` with restored polarity.
+
+    Returns ``(A, B, T1)``; with ``fixed_ratio`` the model is
+    ``A·(1 - fixed_ratio·exp(-TI/T1))`` and ``B = fixed_ratio·A``.
+    """
+    ti = np.asarray(ti, dtype=np.float64)
+    sig = np.abs(np.asarray(sig, dtype=np.float64))
+    order = np.argsort(ti)
+    ti, sig = ti[order], sig[order]
+    n = ti.size
+    e = np.exp(-ti[None, :] / _IR_T1_GRID[:, None])          # (n_t1, n)
+    # sign patterns: first k samples negative, k = 0..n
+    signs = np.where(np.arange(n)[None, :] < np.arange(n + 1)[:, None], -1.0, 1.0)
+    y = signs * sig                                          # (n_k, n)
+    if fixed_ratio is not None:
+        g = 1.0 - fixed_ratio * e                            # (n_t1, n)
+        gg = np.sum(g * g, axis=1)                           # (n_t1,)
+        yg = np.einsum("kn,jn->kj", y, g)                    # (n_k, n_t1)
+        a = np.maximum(yg / np.maximum(gg, 1e-300), 0.0)
+        sse = np.sum(y * y, axis=1)[:, None] - 2 * a * yg + a * a * gg[None, :]
+        k, j = np.unravel_index(np.argmin(sse), sse.shape)
+        return float(a[k, j]), float(fixed_ratio * a[k, j]), float(_IR_T1_GRID[j])
+    # unconstrained 2x2 normal equations for y ≈ A - B·e, every (k, T1)
+    s1, se, see = float(n), e.sum(axis=1), np.sum(e * e, axis=1)          # (n_t1,)
+    sy = y.sum(axis=1)[:, None]                                          # (n_k, 1)
+    sye = np.einsum("kn,jn->kj", y, e)                                    # (n_k, n_t1)
+    det = s1 * see - se * se
+    ok = det > 1e-12 * s1 * np.maximum(see, 1e-300)
+    det = np.where(ok, det, 1.0)
+    A = (see * sy - se * sye) / det
+    B = (se * sy - s1 * sye) / det
+    # a start only: clamp to A, B >= 0 and score the clamped pair exactly
+    A, B = np.maximum(A, 0.0), np.maximum(B, 0.0)
+    yy = np.sum(y * y, axis=1)[:, None]
+    sse = yy - 2 * A * sy + 2 * B * sye + A * A * s1 - 2 * A * B * se + B * B * see
+    sse = np.where(ok[None, :], sse, np.inf)
+    k, jj = np.unravel_index(np.argmin(sse), sse.shape)
+    return float(A[k, jj]), float(B[k, jj]), float(_IR_T1_GRID[jj])
+
 
 # ----------------------------------------------------------------------------
 # IR-4param:  |a(1 - b·exp(-TI/T1))| + c
@@ -113,12 +175,18 @@ def _ir4_func(ti, a, b, c, t1):
 def _ir4_p0(ti, sig):
     return [float(np.max(sig)), 2.0, float(np.min(sig)), 1000.0]
 
+def _ir4_restart_p0(ti, sig):
+    A, B, t1 = _ir_polarity_grid(ti, sig)
+    b = B / A if A > 0 else 2.0
+    return [A, b, 0.0, t1]
+
 IR4 = ModelSpec(
     name="IR 4-param (magnitude + offset)", tag="ir4", param_type="t1",
     n_params=4, primary_index=3,
     func=_ir4_func,
     bounds=([0.0, 1.0, 0.0, 1.0], [np.inf, 2.0, np.inf, np.inf]),
     p0_fn=_ir4_p0, x_label="Inversion Time TI (ms)",
+    restart_p0_fn=_ir4_restart_p0,
 )
 
 # ----------------------------------------------------------------------------
@@ -131,12 +199,17 @@ def _ir2_func(ti, m0, t1):
 def _ir2_p0(ti, sig):
     return [float(np.max(sig)), 1000.0]
 
+def _ir2_restart_p0(ti, sig):
+    A, _, t1 = _ir_polarity_grid(ti, sig, fixed_ratio=2.0)
+    return [A, t1]
+
 IR2 = ModelSpec(
     name="IR 2-param (magnitude, ideal inversion)", tag="ir2", param_type="t1",
     n_params=2, primary_index=1,
     func=_ir2_func,
     bounds=([0.0, 1.0], [np.inf, np.inf]),
     p0_fn=_ir2_p0, x_label="Inversion Time TI (ms)",
+    restart_p0_fn=_ir2_restart_p0,
 )
 
 # ----------------------------------------------------------------------------
@@ -189,6 +262,10 @@ def _ll_func(ti_star, A, B, t1_star):
 def _ll_p0(ti_star, sig):
     return [float(np.max(sig)), 2.0 * float(np.max(sig)), 1000.0]
 
+def _ll_restart_p0(ti_star, sig):
+    A, B, t1s = _ir_polarity_grid(ti_star, sig)
+    return [A, B, t1s]
+
 def _ll_correction(popt: np.ndarray) -> float:
     A, B, t1_star = popt
     if A <= 0 or (B / A) <= 1.0:
@@ -201,6 +278,7 @@ LL = ModelSpec(
     func=_ll_func,
     bounds=([0.0, 0.0, 1.0], [np.inf, np.inf, np.inf]),
     p0_fn=_ll_p0, x_label="Apparent Inversion Time TI* (ms)",
+    restart_p0_fn=_ll_restart_p0,
     correction_fn=_ll_correction,
 )
 
@@ -390,6 +468,47 @@ _ALL_TAGS = list(_T1_REGISTRY) + list(_T2_REGISTRY) + ["vfa", "t2me"]
 # Generic per-pixel fitter
 # ============================================================================
 
+def _feasible_start(p0, bounds) -> np.ndarray:
+    """
+    ``p0`` moved inside ``bounds``.
+
+    ``curve_fit`` raises ``ValueError`` for a start outside the bounds, and
+    :func:`_fit_pixel` used to turn that into an all-zero fit.  Data-driven
+    starts can leave the bounds on ordinary noisy data: the IR-4 and T2*
+    offset start ``c = min(signal)`` is negative whenever an inversion time
+    lands on a voxel's signal null (or the noise floor) and Gaussian noise
+    pushes a sample below zero, so those voxels came back as T1 = 0.  A start
+    that was already feasible is returned unchanged.
+    """
+    p0 = np.asarray(p0, dtype=np.float64)
+    if bounds is None:
+        return p0
+    lo = np.broadcast_to(np.asarray(bounds[0], dtype=np.float64), p0.shape)
+    hi = np.broadcast_to(np.asarray(bounds[1], dtype=np.float64), p0.shape)
+    return np.clip(p0, lo, hi)
+
+
+def _sse(spec: ModelSpec, x_data, signal, p) -> float:
+    with np.errstate(all="ignore"):
+        r = spec.func(x_data, *p) - signal
+    v = float(np.sum(r * r))
+    return v if np.isfinite(v) else np.inf
+
+
+def _curve_fit_from(spec: ModelSpec, x_data, signal, p0):
+    """``(popt, perr, sse)`` of ``curve_fit`` from ``p0``, or ``None`` on failure."""
+    try:
+        popt, pcov = curve_fit(
+            spec.func, x_data, signal,
+            p0=_feasible_start(p0, spec.bounds), bounds=spec.bounds, maxfev=5000,
+        )
+    except (RuntimeError, ValueError):
+        return None
+    perr = np.sqrt(np.diag(pcov))
+    perr = np.where(np.isfinite(perr), perr, 0.0)
+    return popt, perr, _sse(spec, x_data, signal, popt)
+
+
 def _fit_pixel(
     spec: ModelSpec,
     x_data: np.ndarray,
@@ -407,17 +526,24 @@ def _fit_pixel(
     if spec.fit_fn is not None:
         return spec.fit_fn(x_data, signal)
 
-    p0 = spec.p0_fn(x_data, signal)
-    try:
-        popt, pcov = curve_fit(
-            spec.func, x_data, signal,
-            p0=p0, bounds=spec.bounds, maxfev=5000,
-        )
-        perr = np.sqrt(np.diag(pcov))
-        perr = np.where(np.isfinite(perr), perr, 0.0)
-    except (RuntimeError, ValueError):
+    fit = _curve_fit_from(spec, x_data, signal, spec.p0_fn(x_data, signal))
+    if spec.restart_p0_fn is not None:
+        # Second start (magnitude IR: polarity-restoration grid).  It is only
+        # fitted when it already beats the first fit's residual, i.e. when
+        # the first fit failed or stopped in a worse basin, and only taken
+        # when it ends clearly lower, so voxels that fit well keep their
+        # result.
+        p1 = _feasible_start(spec.restart_p0_fn(x_data, signal), spec.bounds)
+        sse1 = _sse(spec, x_data, signal, p1)
+        if fit is None or sse1 < fit[2]:
+            fit2 = _curve_fit_from(spec, x_data, signal, p1)
+            if fit2 is not None and (fit is None or fit2[2] < fit[2] * (1.0 - 1e-6)):
+                fit = fit2
+    if fit is None:
         popt = np.zeros(spec.n_params)
         perr = np.zeros(spec.n_params)
+    else:
+        popt, perr, _ = fit
 
     if spec.correction_fn is not None:
         primary = spec.correction_fn(popt)

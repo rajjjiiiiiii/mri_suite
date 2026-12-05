@@ -14,9 +14,9 @@ Pipeline stages
   6.  Integrate metabolite peaks:
         NAA (2.01 ppm), Cr (3.02 ppm), Cho (3.22 ppm),
         mI (3.56 ppm), Glx (2.05–2.45 ppm envelope)
-  7.  Compute NAA/Cr and Cho/Cr ratio maps; apply brain mask
+  7.  Compute metabolite and X/Cr ratio maps; apply brain mask
   8.  MRSIResult dataclass assembly
-  9.  Z-spectrum plot of a representative voxel
+  9.  Spectrum plot of a representative voxel
   10. QuantSummary: tumour ROI metabolite ratios vs normal tissue
 
 Physics background
@@ -38,25 +38,28 @@ Physics background
     FID_apod(t) = FID(t) · exp(−π · LB · t)
   where LB = 5 Hz.  This improves SNR at the cost of spectral resolution
   (~0.04 ppm broadening at 3 T).  Gaussian and exponential-Gaussian
-  (Voigt) filters are alternatives.
+  (Voigt) filters are alternatives (mri_suite implements only the
+  Lorentzian window).
 
   Spectral processing chain:
-    1. Zero-filling 2× doubles the number of frequency points (reduces
+    1. Zero-filling 2× doubles the number of frequency points; mri_suite
+       pads to the next power of 2 at or above n · 2**n_zerofill (reduces
        spectral leakage and improves display interpolation; does not
        increase true resolution).
     2. FFT converts the time-domain FID to frequency-domain spectrum.
     3. fftshift centres DC (0 Hz / 4.7 ppm water) to the middle of
        the spectrum — standard for NMR display.
 
-  ppm conversion:
-    ppm = (Hz − carrier_Hz) / carrier_MHz
+  ppm conversion (frequency offsets relative to the carrier, which sits
+  on water):
+    ppm = offset_Hz / carrier_MHz + 4.7
   At 3 T, carrier = 127.7 MHz for ¹H; 1 ppm = 127.7 Hz.
 
   B0 frequency referencing:
     The residual water peak (not fully suppressed) is identified and
-    shifted to 4.70 ppm.  This corrects for voxel-level B0 inhomogeneity
-    (typically ±5–50 Hz at 3 T in brain) that would misalign metabolite
-    peaks across voxels.
+    shifted to 4.70 ppm.  mri_suite applies one global shift found from
+    the mean spectrum; voxel-level B0 inhomogeneity (typically ±5–50 Hz
+    at 3 T in brain) would need per-voxel referencing.
 
   Clinical interpretation of metabolite ratios:
     NAA/Cr < 1.6  — neuronal loss / dysfunction (glioma, infarct, epilepsy)
@@ -119,7 +122,7 @@ OUTDIR      = "./mrsi/"
 DWELL_S       = 1.0e-4    # dwell time = 0.1 ms (1/BW where BW = 10 kHz)
 CARRIER_MHZ   = 127.7     # ¹H Larmor frequency at 3 T (MHz)
 LB_HZ         = 5.0       # Lorentzian line-broadening (Hz)
-ZERO_FILL_FAC = 2         # zero-fill factor
+N_ZEROFILL    = 1         # number of zero-fill doublings (1 → 2× length)
 
 os.makedirs(OUTDIR, exist_ok=True)
 
@@ -133,8 +136,10 @@ print("1. Load MRSI FID data (x, y, z, n_timepoints)")
 print("=" * 60)
 
 import ants
+import nibabel as nib
 
-fid_4d      = ants.image_read(MRSI_FID).numpy()          # (x, y, z, T)
+# ANTs cannot read complex-valued NIfTI, so the FID is read with nibabel.
+fid_4d      = np.asarray(nib.load(MRSI_FID).dataobj)     # (x, y, z, T) complex
 brain_mask  = ants.image_read(BRAIN_MASK).numpy().astype(bool)
 tumour_mask = ants.image_read(TUMOUR_MASK).numpy().astype(bool)
 normal_mask = ants.image_read(NORMAL_MASK).numpy().astype(bool)
@@ -148,14 +153,14 @@ bw_ppm      = bw_hz / CARRIER_MHZ # bandwidth in ppm
 spectral_res_hz  = bw_hz / n_pts  # Hz per point before zero-fill
 spectral_res_ppm = spectral_res_hz / CARRIER_MHZ
 
-print(f"\n  FID shape:          {fid_4d.shape}   (x, y, z, T)")
+print(f"\n  FID shape:          {fid_4d.shape}   (x, y, z, T)  dtype={fid_4d.dtype}")
 print(f"  Dwell time:         {DWELL_S * 1e3:.2f} ms   → BW = {bw_hz:.0f} Hz "
       f"= {bw_ppm:.1f} ppm")
 print(f"  FID points:         {n_pts}  "
       f"→ spectral resolution = {spectral_res_hz:.2f} Hz/pt = "
       f"{spectral_res_ppm:.4f} ppm/pt")
-print(f"  After zero-fill ×{ZERO_FILL_FAC}: resolution = "
-      f"{spectral_res_hz / ZERO_FILL_FAC:.2f} Hz/pt (display only)")
+print(f"  After {N_ZEROFILL} zero-fill doubling(s): resolution ≈ "
+      f"{spectral_res_hz / 2**N_ZEROFILL:.2f} Hz/pt (display only)")
 print(f"\n  Voxel counts:")
 print(f"    Brain:  {brain_mask.sum()}")
 print(f"    Tumour: {tumour_mask.sum()}")
@@ -188,11 +193,11 @@ print("=" * 60)
 t_axis = np.arange(n_pts) * DWELL_S     # (n_pts,) time axis in seconds
 window = np.exp(-np.pi * LB_HZ * t_axis).astype(np.float32)
 
+# apodise_fid applies the same Lorentzian window along the last axis.
 fid_apod = apodise_fid(
-    fid_series      = fid_4d,
-    dwell_s         = DWELL_S,
-    lb_hz           = LB_HZ,
-    window_type     = "lorentzian",
+    fid          = fid_4d,
+    dwell_time_s = DWELL_S,
+    lb_hz        = LB_HZ,
 )
 
 # Verify: apodised FID should decay more rapidly
@@ -211,23 +216,24 @@ print("\n" + "=" * 60)
 print("3. FID → spectrum (zero-fill 2×, FFT, fftshift)")
 print("=" * 60)
 
-# fid_to_spectrum pads FID to n_pts × zero_fill_factor points,
-# applies FFT along the last axis, and fftshifts so DC (water at ~4.7 ppm)
-# appears near the centre of the spectrum.
+# fid_to_spectrum pads the FID to the next power of 2 ≥ n_pts · 2**n_zerofill,
+# applies FFT along the last axis, and fftshifts so DC (the carrier, on
+# water at ~4.7 ppm) appears at the centre of the spectrum.
+# (It can also apodise itself via apodise_hz=; here that was done in step 2.)
 #
-# Output: complex spectrum (x, y, z, n_spec) where n_spec = n_pts × factor
+# Output: complex spectrum (x, y, z, n_spec) and its Hz axis (n_spec,)
 
 spectra, freq_hz = fid_to_spectrum(
-    fid_series      = fid_apod,
-    dwell_s         = DWELL_S,
-    zero_fill_factor = ZERO_FILL_FAC,
+    fid          = fid_apod,
+    dwell_time_s = DWELL_S,
+    n_zerofill   = N_ZEROFILL,
 )
 
 n_spec = spectra.shape[3]
 print(f"\n  Spectrum shape:   {spectra.shape}")
 print(f"  Frequency axis:   {freq_hz[0]:.1f} to {freq_hz[-1]:.1f} Hz  "
       f"({len(freq_hz)} points, Δf = {freq_hz[1]-freq_hz[0]:.2f} Hz/pt)")
-print(f"  Zero-fill factor: {ZERO_FILL_FAC}×  "
+print(f"  Zero-fill:        {N_ZEROFILL} doubling(s)  "
       f"({n_pts} → {n_spec} points)")
 
 
@@ -239,12 +245,12 @@ print("\n" + "=" * 60)
 print("4. Hz → ppm conversion (carrier = 127.7 MHz at 3 T)")
 print("=" * 60)
 
-# ppm = freq_Hz / carrier_MHz
+# ppm = offset_Hz / carrier_MHz + water_ref_ppm   (water_ref_ppm = 4.7)
 # At 3 T: 127.7 Hz per ppm
 # Common reference: TMS (tetramethylsilane) = 0 ppm by convention;
 # for in vivo ¹H MRSI, the water peak is used as reference at 4.70 ppm.
 
-freq_ppm = hz_to_ppm(freq_hz, carrier_mhz=CARRIER_MHZ)
+freq_ppm = hz_to_ppm(freq_hz, carrier_freq_mhz=CARRIER_MHZ, water_ref_ppm=4.70)
 
 print(f"\n  ppm axis range:  [{freq_ppm[0]:.2f}, {freq_ppm[-1]:.2f}] ppm")
 print(f"  Resolution:      {abs(freq_ppm[1]-freq_ppm[0]):.4f} ppm/pt")
@@ -281,31 +287,53 @@ print("\n" + "=" * 60)
 print("5. B0 frequency referencing — water peak correction to 4.7 ppm")
 print("=" * 60)
 
-# correct_frequency_reference locates the dominant peak (water) in the
-# 4.2–5.2 ppm window for each voxel and shifts the spectrum so the
-# water peak aligns to 4.70 ppm.  This corrects voxel-level B0 offsets
-# arising from shimming imperfections and susceptibility gradients.
+# correct_frequency_reference finds the water peak in the mean magnitude
+# spectrum (over all voxels) inside a 4.5–5.0 ppm search window and
+# circularly shifts every voxel's spectrum by the same integer number of
+# points so that peak lands on the bin closest to reference_ppm (4.7 ppm)
+# of the FIXED ppm axis.  The returned ppm axis is the input axis, unchanged
+# and still monotonic, so every resonance is now read at its corrected
+# chemical shift.  An integer-bin shift is an exact frequency offset of the
+# FID (Fourier shift theorem): line shapes and peak areas are preserved and
+# the residual error is at most half a bin (zero-fill to reduce it).  It is
+# a single global correction (scanner drift), not a per-voxel B0 correction.
 #
 # Typical B0 variation in human brain MRSI at 3 T: ±10–50 Hz = ±0.08–0.39 ppm.
 # Uncorrected offsets of even 0.1 ppm (12.8 Hz) can shift metabolite peaks
 # into the integration window of their neighbours.
 
-spectra_ref, freq_shifts_hz = correct_frequency_reference(
-    spectra         = spectra,
-    freq_ppm        = freq_ppm,
-    water_ppm       = 4.70,
-    search_range_ppm = (4.2, 5.2),   # search window for water peak
-    mask            = brain_mask,
+spectra_ref, ppm_ref = correct_frequency_reference(
+    spectrum         = spectra,
+    ppm_axis         = freq_ppm,
+    water_window_ppm = (4.5, 5.0),   # search window for the water peak
+    reference_ppm    = 4.70,         # where the water peak is moved to
 )
 
+# Global check: the mean-spectrum water peak before and after referencing.
+def mean_water_peak_ppm(spec, ppm, window=(4.5, 5.0)):
+    win = (ppm >= window[0]) & (ppm <= window[1])
+    mean_mag = np.abs(spec[brain_mask]).mean(axis=0)
+    return float(ppm[win][mean_mag[win].argmax()])
+
+wp_before = mean_water_peak_ppm(spectra, freq_ppm)
+wp_after  = mean_water_peak_ppm(spectra_ref, ppm_ref)
+print(f"\n  Mean-spectrum water peak: {wp_before:.3f} ppm → {wp_after:.3f} ppm "
+      f"(bin width {abs(ppm_ref[1] - ppm_ref[0]):.4f} ppm)")
+
+# Per-voxel QC (plain NumPy, not a library feature): before referencing,
+# where does each brain voxel's water peak sit relative to 4.70 ppm?
+water_win     = (freq_ppm >= 4.2) & (freq_ppm <= 5.2)
+water_pk_ppm  = freq_ppm[water_win][np.abs(spectra[..., water_win]).argmax(axis=-1)]
+freq_shifts_hz = (water_pk_ppm - 4.70) * CARRIER_MHZ        # (x, y, z)
+
 brain_shifts = freq_shifts_hz[brain_mask]
-print(f"\n  Frequency shifts applied (brain voxels, N={brain_mask.sum()}):")
+print(f"\n  Water-peak offsets from 4.70 ppm (brain voxels, N={brain_mask.sum()}):")
 print(f"    Mean:   {brain_shifts.mean():.2f} Hz  "
       f"({brain_shifts.mean() / CARRIER_MHZ:.3f} ppm)")
 print(f"    Std:    {brain_shifts.std():.2f} Hz")
-print(f"    Max |shift|: {np.abs(brain_shifts).max():.2f} Hz  "
+print(f"    Max |offset|: {np.abs(brain_shifts).max():.2f} Hz  "
       f"({np.abs(brain_shifts).max() / CARRIER_MHZ:.3f} ppm)")
-print(f"  (Shifts > 50 Hz may indicate poor shimming or non-water dominant peak)")
+print(f"  (Offsets > 50 Hz may indicate poor shimming or non-water dominant peak)")
 
 if np.abs(brain_shifts).max() > 50:
     print(f"  WARNING: Large frequency offsets detected in "
@@ -320,8 +348,8 @@ print("\n" + "=" * 60)
 print("6. Integrate metabolite peaks: NAA, Cr, Cho, mI, Glx")
 print("=" * 60)
 
-# Peak integration: area under the real part of the spectrum within a
-# ±half-width window around each metabolite centre frequency.
+# Peak integration: trapezoidal area under the magnitude spectrum |S|
+# within a [ppm_min, ppm_max] window (centre ± half-width here).
 # Integration widths are set to capture the full peak including J-coupling
 # sidebands while avoiding overlap with neighbouring resonances.
 #
@@ -338,17 +366,22 @@ metabolites = {
     "mI":   {"center_ppm": 3.56, "half_width_ppm": 0.15},
     "Glx":  {"center_ppm": 2.25, "half_width_ppm": 0.20},
 }
+# (ppm_min, ppm_max) windows, the form compute_metabolite_maps() expects
+ppm_windows = {
+    m: (p["center_ppm"] - p["half_width_ppm"], p["center_ppm"] + p["half_width_ppm"])
+    for m, p in metabolites.items()
+}
 
 peak_maps = {}
 for metab, params in metabolites.items():
-    peak_result = integrate_peak(
-        spectra         = spectra_ref,
-        freq_ppm        = freq_ppm,
-        center_ppm      = params["center_ppm"],
-        half_width_ppm  = params["half_width_ppm"],
-        mask            = brain_mask,
-    )
-    peak_maps[metab] = peak_result["integral"]   # (x, y, z) real-valued
+    ppm_min, ppm_max = ppm_windows[metab]
+    integral = integrate_peak(
+        spectrum  = spectra_ref,
+        ppm_axis  = ppm_ref,
+        ppm_min   = ppm_min,
+        ppm_max   = ppm_max,
+    )                                            # (x, y, z) real-valued
+    peak_maps[metab] = np.where(brain_mask, integral, 0.0)   # no mask argument
     brain_vals = peak_maps[metab][brain_mask]
     print(f"\n  {metab:4s} ({params['center_ppm']:.2f} ppm ± "
           f"{params['half_width_ppm']:.2f} ppm):")
@@ -360,26 +393,39 @@ for metab, params in metabolites.items():
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 7.  Compute NAA/Cr and Cho/Cr ratio maps; apply brain mask
+# 7.  Compute metabolite / Cr ratio maps; apply brain mask
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 60)
-print("7. Metabolite ratio maps: NAA/Cr, Cho/Cr, Cho/NAA, mI/Cr")
+print("7. Metabolite ratio maps: NAA/Cr, Cho/Cr, mI/Cr, Glx/Cr (+ Cho/NAA)")
 print("=" * 60)
 
-# compute_metabolite_maps divides numerator by denominator peak maps,
-# applying the brain mask and clipping extreme ratios to reduce outlier
-# influence from voxels with very low Cr signal (e.g., necrosis, CSF).
+# compute_metabolite_maps integrates every window (same integrate_peak as
+# step 6) and divides each map by the reference metabolite (Cr).  Voxels
+# outside the mask, or with Cr ≤ 0, are set to 0.  Ratios are not clipped.
+# Complex spectra are passed as-is: the magnitude |S| is integrated, so no
+# phase correction is needed.
+# Returns "{name}_map" and "{name}_Cr_ratio" arrays plus "ppm_axis".
 
 ratio_result = compute_metabolite_maps(
-    peak_maps       = peak_maps,
-    brain_mask      = brain_mask,
-    ratios          = [("NAA", "Cr"), ("Cho", "Cr"), ("Cho", "NAA"),
-                       ("mI", "Cr"), ("Glx", "Cr")],
-    clip_range      = (0.0, 10.0),   # clip unrealistic ratios
+    spectrum_4d = spectra_ref,
+    ppm_axis    = ppm_ref,
+    mask        = brain_mask,
+    metabolites = ppm_windows,
+    reference   = "Cr",
 )
 
-ratio_maps = ratio_result["ratio_maps"]   # dict: "NAA/Cr" → (x,y,z)
+ratio_maps = {
+    f"{m}/Cr": ratio_result[f"{m}_Cr_ratio"]
+    for m in metabolites if m != "Cr"
+}
+# Only X/reference ratios are produced; Cho/NAA is computed here directly.
+naa_map = ratio_result["NAA_map"]
+ratio_maps["Cho/NAA"] = np.where(
+    brain_mask & (naa_map > 0),
+    ratio_result["Cho_map"] / np.where(naa_map > 0, naa_map, 1.0),
+    0.0,
+).astype(np.float32)
 
 print(f"\n  Ratio statistics (brain voxels):")
 for ratio_name, rmap in ratio_maps.items():
@@ -408,27 +454,25 @@ print("\n" + "=" * 60)
 print("8. MRSIResult dataclass assembly")
 print("=" * 60)
 
+# MRSIResult holds the two headline ratio maps, a dict of all metabolite /
+# ratio maps, and the ppm axis.  Spectra and acquisition parameters are not
+# stored on it.
 mrsi_result = MRSIResult(
-    spectra          = spectra_ref,     # (x,y,z,n_spec) referenced spectra
-    freq_ppm         = freq_ppm,        # (n_spec,) ppm axis
-    peak_maps        = peak_maps,       # dict: metabolite → (x,y,z) integral
-    ratio_maps       = ratio_maps,      # dict: "NAA/Cr" etc → (x,y,z)
-    freq_shifts_hz   = freq_shifts_hz,  # (x,y,z) B0 corrections applied
-    dwell_s          = DWELL_S,
-    carrier_mhz      = CARRIER_MHZ,
-    lb_hz            = LB_HZ,
+    naa_cr_ratio    = ratio_maps["NAA/Cr"],    # (x,y,z)
+    cho_cr_ratio    = ratio_maps["Cho/Cr"],    # (x,y,z)
+    metabolite_maps = {k: v for k, v in ratio_result.items() if k != "ppm_axis"},
+    ppm_axis        = ppm_ref,                 # (n_spec,) referenced ppm axis
 )
 
 print(f"\n  MRSIResult fields:")
-print(f"    spectra        : {mrsi_result.spectra.shape}  "
-      f"dtype={mrsi_result.spectra.dtype}")
-print(f"    freq_ppm       : {mrsi_result.freq_ppm.shape}  "
-      f"[{mrsi_result.freq_ppm[0]:.2f}, {mrsi_result.freq_ppm[-1]:.2f}] ppm")
-print(f"    peak_maps      : {list(mrsi_result.peak_maps.keys())}")
-print(f"    ratio_maps     : {list(mrsi_result.ratio_maps.keys())}")
-print(f"    carrier = {mrsi_result.carrier_mhz:.1f} MHz   "
-      f"LB = {mrsi_result.lb_hz:.1f} Hz   "
-      f"dwell = {mrsi_result.dwell_s*1e3:.2f} ms")
+print(f"    naa_cr_ratio    : {mrsi_result.naa_cr_ratio.shape}  "
+      f"dtype={mrsi_result.naa_cr_ratio.dtype}")
+print(f"    cho_cr_ratio    : {mrsi_result.cho_cr_ratio.shape}")
+print(f"    ppm_axis        : {mrsi_result.ppm_axis.shape}  "
+      f"[{mrsi_result.ppm_axis.min():.2f}, {mrsi_result.ppm_axis.max():.2f}] ppm")
+print(f"    metabolite_maps : {list(mrsi_result.metabolite_maps.keys())}")
+print(f"    (spectra {spectra_ref.shape};  carrier = {CARRIER_MHZ:.1f} MHz   "
+      f"LB = {LB_HZ:.1f} Hz   dwell = {DWELL_S*1e3:.2f} ms)")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -452,8 +496,10 @@ nor_ctr     = nor_coords.mean(axis=0).astype(int)
 nor_ctr     = np.clip(nor_ctr, 0, np.array(vol_shape) - 1)
 nx, ny, nz  = nor_ctr
 
-spec_tum  = spectra_ref[tx, ty, tz, :].real    # real part for display
-spec_nor  = spectra_ref[nx, ny, nz, :].real
+# Magnitude for display (no phase correction is applied in this pipeline,
+# so the real part would mix absorption and dispersion line shapes).
+spec_tum  = np.abs(spectra_ref[tx, ty, tz, :])
+spec_nor  = np.abs(spectra_ref[nx, ny, nz, :])
 
 print(f"\n  Tumour voxel index:  ({tx}, {ty}, {tz})")
 print(f"  Normal voxel index:  ({nx}, {ny}, {nz})")
@@ -464,17 +510,12 @@ print(f"\n  Normal voxel metabolite ratios:")
 for rname, rmap in ratio_maps.items():
     print(f"    {rname:8s} = {rmap[nx, ny, nz]:.3f}")
 
-# Plot spectra — display in ppm (decreasing left-to-right: NMR convention)
+# Plot spectra — display in ppm (decreasing left-to-right: NMR convention).
 ppm_display_range = (0.5, 5.0)
-ppm_lo_idx = ppm_idx(freq_ppm, ppm_display_range[1])
-ppm_hi_idx = ppm_idx(freq_ppm, ppm_display_range[0])
-# Ensure ordering
-if ppm_lo_idx > ppm_hi_idx:
-    ppm_lo_idx, ppm_hi_idx = ppm_hi_idx, ppm_lo_idx
-
-ppm_disp    = freq_ppm[ppm_lo_idx:ppm_hi_idx + 1]
-spec_t_disp = spec_tum[ppm_lo_idx:ppm_hi_idx + 1]
-spec_n_disp = spec_nor[ppm_lo_idx:ppm_hi_idx + 1]
+disp        = (ppm_ref >= ppm_display_range[0]) & (ppm_ref <= ppm_display_range[1])
+ppm_disp    = ppm_ref[disp]
+spec_t_disp = spec_tum[disp]
+spec_n_disp = spec_nor[disp]
 
 # Normalise each spectrum to its own maximum for visual comparison
 spec_t_disp = spec_t_disp / (np.abs(spec_t_disp).max() + 1e-12)
@@ -566,16 +607,18 @@ if not np.isnan(cho_naa) and cho_naa > 2.0:
     print(f"    Cho/NAA = {cho_naa:.2f} (> 2.0) — "
           f"additional marker of tumour infiltration (Howe 2003).")
 
-# Build QuantSummary
+# Build QuantSummary.  add_mrsi() takes the compute_metabolite_maps()
+# output directly: NAA/Cr/Cho/mI/Glx maps ("{M}_map") and their Cr ratios
+# ("{M}_Cr_ratio") become {M} and {M}_over_Cr columns.
 qs = QuantSummary()
 for roi_label, roi_mask in [("tumour", tumour_mask), ("normal", normal_mask)]:
-    extra = {}
-    for rname in ratio_maps:
-        safe_key = rname.replace("/", "_over_")
-        extra[f"{safe_key}_mean"] = roi_stats[roi_label][rname]["mean"]
-        extra[f"{safe_key}_std"]  = roi_stats[roi_label][rname]["std"]
+    # Cho/NAA is not Cr-referenced, so it goes in as extra columns
+    extra = {
+        "Cho_over_NAA_mean": roi_stats[roi_label]["Cho/NAA"]["mean"],
+        "Cho_over_NAA_std":  roi_stats[roi_label]["Cho/NAA"]["std"],
+    }
     qs.add_mrsi(
-        result     = mrsi_result,
+        result     = ratio_result,
         roi_mask   = roi_mask,
         subject_id = "sub01",
         session_id = "BL",

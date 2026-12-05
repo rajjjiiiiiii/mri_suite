@@ -35,6 +35,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   six-peak fat spectrum: median PDFF error 0.001 and R2* within 1%, where the
   single-peak closed-form methods are about 0.06 low.
 - `core.fitting.dixon_magnitude`: shared closed-form magnitude Dixon kernel.
+- `examples/32_cohort_pipeline.py`: a YAML cohort pipeline over a synthetic
+  BIDS dataset (dry run, run, resume, outputs) and parallel voxel fitting.
+- `tests/test_examples.py`: checks every `mri_suite` import and call in
+  `examples/` and the notebook against the current API, and runs the
+  self-contained examples (30, 32).
 
 ### Changed
 - `fit_pdff_complex_multipeak` and `fit_pdff_ideal` given magnitude (real)
@@ -81,6 +86,76 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `corrections_mri`, field-map modules).
 - README: after tagging a release, `uv sync --reinstall-package mri-suite` is
   needed to update the installed version.
+- **Clinical-module correctness fixes.**  Running the examples exercised
+  modules whose tests had only re-checked the code's own formulas.  Each fix
+  below was confirmed against an independent result (published equation, ODE
+  solve or analytic phantom), and the new tests check against that, not the
+  code.  **Outputs of every function listed change.**
+  - `liver_mapping.estimate_lic` (`wood2005`, the default and the CLI
+    default) applied Wood 2005 inverted, so every real liver read 40 mg/g
+    ("massive").  Now LIC = 0.0254·R2\* + 0.202 (normal liver ≈ 1–1.5 mg/g).
+    `st_pierre2005` is an R2 (spin-echo) calibration: it now inverts St
+    Pierre's R2 curve, warns, and the `liver` CLI (which fits R2\*) rejects
+    it.  `rydahl2018`'s citation pointed to an unrelated paper: its source is
+    now marked unverified.  A log warning flags a `field_T` that does not
+    match the calibration field.
+  - `QuantSummary.add_t1_t2`, `add_dwi`, `add_asl` used the fit-quality
+    masks (1 = failed voxel) as *inclusion* masks, so their statistics came
+    from the failed voxels only.  They now exclude them.
+  - `QuantSummary.add_*` for liver, cardiac, CEST, longitudinal,
+    uncertainty, tractography, thermometry, phantom QC, MRSI, radiomics and
+    ARIA looked for keys their modules never return and silently recorded
+    nothing.  They now accept the modules' outputs and result classes (old
+    dicts still work), and raise `ValueError` when nothing is recognised;
+    shape mismatches with `roi_mask` raise.  CEST is stored in percent.  New
+    `add_hp_mri`.
+  - `mri_thermometry.compute_thermal_dose` had the Sapareto–Dewey R values
+    swapped (R = 0.5 at ≥ 43 °C, 0.25 below): CEM43 was up to ~10⁵× too high.
+  - `hyperpolarized_mri.simulate_hp_exchange` / `fit_kPL` used an inexact
+    lactate update (18–28 % too high), so kPL fitted on real data was
+    12–43 % low; now the exact two-site propagator (matches an ODE solve to
+    1e-11).
+  - `mrsi_mapping.correct_frequency_reference` shifted the ppm axis together
+    with the spectrum, so it corrected nothing and returned a non-monotonic
+    axis; it now shifts the spectrum on the fixed axis (`reference_ppm=`).
+    `compute_metabolite_maps` integrated only the real part of complex input;
+    it now uses the magnitude, like `integrate_peak`.
+  - `physiological_noise`: cardiac and respiratory phases were FFT-resampled
+    as wrapped sawtooths, collapsing towards π (RETROICOR cardiac regressors
+    nearly constant).  Phases are now evaluated at the volume times (Glover
+    2000); **respiratory phase now defaults to Glover's histogram method**
+    (`method="hilbert"` keeps the old one).  RVT/HRV are interpolated instead
+    of FFT-resampled (edge ringing up to +149 %).
+  - `group_analysis.permutation_test` promised max-T FWER control but
+    returned per-voxel, one-sided p-values that could be 0.  Now max-|t|
+    FWER (Nichols & Holmes 2002), two-sided by default (`alternative=`,
+    `alpha=`); `p_perm`/new `p_fwer` are FWER-corrected, new `p_uncorrected`.
+  - `phantom_qc`: geometric accuracy read ≈0.86× the diameter (always
+    failed) and now measures four diameters through the centroid;
+    `measure_snr` applied the 0.655 Rayleigh factor to the wrong method
+    (now NEMA MS 1); ghost ROIs defaulted outside the image and reported
+    background as ghosting (now placed from the phantom); the ACR report no
+    longer reports the phantom diameter as slice thickness.
+  - `radiomics.shape_features` elongation/flatness were inverted (inertia
+    tensor instead of IBSI covariance); `wavelet_features` ignored `level`
+    (keys are now `wavelet_L<k>_<subband>_<stat>`).
+  - `tractography.Tractogram.to_trk` crashed; it now saves (and
+    `Tractogram.from_trk` loads) with documented coordinate spaces.
+  - T1 inversion-recovery and T2\* fits returned 0 where noise made the
+    starting offset negative (e.g. a TI at the signal null), and IR fits
+    could stop in wrong local minima; starts are now kept within bounds with
+    a polarity-restoring restart (Barral 2010).
+  - Closed-form magnitude Dixon returned PDFF ≈ 0 without a warning when the
+    first echo was opposed-phase: `compute_pdff_dixon` now checks the echo
+    timing against `b0_T` and raises; `fit_pdff_multiecho`/`fit_pdff_3point`
+    warn when the data look opposed-phase first.
+  - `mri-suite qc` never printed the PIU (wrong key).
+- **Examples 16–30 and the second half of the notebook did not run (since
+  the first release).**  They called functions with argument names and
+  functions that do not exist.  They now use the real API; example 30 is
+  rewritten around the real CLI and runs on synthetic data.  Example 31
+  describes the current PDFF methods, adds the magnitude multi-peak fit, uses
+  echo times that start in phase, and no longer crashes saving maps.
 
 ### Known issues
 - The closed-form magnitude PDFF methods (`fit_pdff_3point`,
@@ -91,6 +166,18 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `fit_t2star`; `fit_molli_t1` expects signed real data anyway).
 - The complex fits assume a smooth field map within `smooth_window`; a region
   with a sharp field discontinuity larger than the window can still swap.
+- Awaiting a clinical decision (unchanged):
+  - steatosis grading (`grade_hepatic_steatosis`, `grade_pdff`) applies the
+    histology cut-offs 5/33/66 % directly to MRI-PDFF;
+  - `aha_bullseye` draws the 16 segments in a non-standard orientation;
+  - `pdff_mapping.estimate_noise_sigma` returns the raw background SD of a
+    magnitude image (no Rayleigh correction, ≈0.66σ);
+  - `compute_apparent_exchange_rate` divides the AUC ratio by TR, so AER
+    depends on TR for the same physiology (as documented);
+  - no verified 3 T LIC calibration (`rydahl2018` source unverified).
+- `radiomics` `minor_axis_mm`/`least_axis_mm` use 2√λ (IBSI: 4√λ).
+- `QuantSummary` ROI statistics skip exact-zero voxels, which can bias change
+  maps (percent change, MTR asymmetry).
 - `fit_molli_t1` requires signed (phase-sensitive) input; this is now documented.
 
 ## [2.1.0] - 2026-12-04

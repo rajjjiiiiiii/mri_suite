@@ -15,8 +15,8 @@ Feature Groups
   shape       | Morphological descriptors of the ROI mask:
                | volume, surface area, sphericity, elongation, flatness,
                | max/minor/least axis diameters
-  wavelet     | First-order statistics computed on each 3-D DWT subband
-               | (requires pywt; returns empty dict if unavailable)
+  wavelet     | First-order statistics computed on each subband of a
+               | multi-level 3-D DWT (requires pywt; empty dict if unavailable)
 
 Quick start
 -----------
@@ -343,6 +343,17 @@ def shape_features(
     dict
         Keys: volume_mm3, surface_area_mm2, sphericity, elongation, flatness,
         max_diameter_mm, minor_axis_mm, least_axis_mm.
+
+        ``elongation`` = sqrt(λ_minor/λ_major) and ``flatness`` =
+        sqrt(λ_least/λ_major), with λ the eigenvalues of the covariance matrix
+        of the voxel-centre coordinates (IBSI); 1 for a sphere, → 0 for a rod
+        (elongation) or a thin disc (flatness).
+
+    References
+    ----------
+    Zwanenburg A, et al. The Image Biomarker Standardization Initiative.
+    Radiology 2020;295:328-338; IBSI reference manual v0.0.1 (arXiv:1612.07003),
+    sections 3.1.15 (elongation, Q3CK) and 3.1.16 (flatness, N17B).
     """
     mask = mask.astype(bool)
     zeros = {
@@ -391,36 +402,28 @@ def shape_features(
     else:
         sphericity = float("nan")
 
-    # --- Axis lengths from inertia tensor eigenvalues ---
+    # --- Elongation / flatness from the covariance of voxel coordinates ---
+    # IBSI (Zwanenburg et al. 2020, sections 3.1.15-3.1.16; ids Q3CK, N17B):
+    # with λ_major ≥ λ_minor ≥ λ_least the eigenvalues of the covariance
+    # matrix of the ROI voxel-centre positions (physical units),
+    #     elongation = sqrt(λ_minor / λ_major)
+    #     flatness   = sqrt(λ_least / λ_major)
+    # Both are 1 for a sphere and → 0 for a rod (elongation) / disc (flatness).
+    # NB: the eigenvalues of the *inertia* tensor order the opposite way
+    # (largest inertia about the shortest axis), which previously gave
+    # elongation ≈ 1 for a rod and flatness ≈ 0.71 for a disc.
     coords = np.argwhere(mask).astype(np.float64)
-    # Scale to physical space
-    coords[:, 0] *= sx
-    coords[:, 1] *= sy
-    coords[:, 2] *= sz
+    coords *= np.array([sx, sy, sz])
+    coords -= coords.mean(axis=0)
+    cov = coords.T @ coords / n_voxels
 
-    centroid = coords.mean(axis=0)
-    coords -= centroid
-
-    # Inertia tensor
-    Ixx = float(np.sum(coords[:, 1] ** 2 + coords[:, 2] ** 2))
-    Iyy = float(np.sum(coords[:, 0] ** 2 + coords[:, 2] ** 2))
-    Izz = float(np.sum(coords[:, 0] ** 2 + coords[:, 1] ** 2))
-    Ixy = float(-np.sum(coords[:, 0] * coords[:, 1]))
-    Ixz = float(-np.sum(coords[:, 0] * coords[:, 2]))
-    Iyz = float(-np.sum(coords[:, 1] * coords[:, 2]))
-
-    inertia = np.array([
-        [Ixx, Ixy, Ixz],
-        [Ixy, Iyy, Iyz],
-        [Ixz, Iyz, Izz],
-    ])
-
-    eigenvalues = np.linalg.eigvalsh(inertia)
-    eigenvalues = np.sort(np.abs(eigenvalues))[::-1]  # λ1 ≥ λ2 ≥ λ3
-
-    lam1, lam2, lam3 = eigenvalues[0], eigenvalues[1], eigenvalues[2]
-    elongation = float(np.sqrt(lam2 / lam1)) if lam1 > 1e-10 else 0.0
-    flatness   = float(np.sqrt(lam3 / lam1)) if lam1 > 1e-10 else 0.0
+    eigenvalues = np.sort(np.clip(np.linalg.eigvalsh(cov), 0.0, None))[::-1]
+    lam_major, lam_minor, lam_least = eigenvalues
+    if lam_major > 0.0:
+        elongation = float(np.sqrt(lam_minor / lam_major))
+        flatness = float(np.sqrt(lam_least / lam_major))
+    else:  # single voxel: degenerate
+        elongation = flatness = float("nan")
 
     # --- Max diameter (sampled over surface voxels) ---
     # Surface voxels: mask voxels that have at least one background neighbour
@@ -495,7 +498,15 @@ def wavelet_features(
     wavelet: str = "haar",
     level: int = 1,
 ) -> dict:
-    """Extract first-order features from each 3-D DWT subband.
+    """Extract first-order features from each subband of a multi-level 3-D DWT.
+
+    The image is decomposed with ``pywt.wavedecn(arr, wavelet, level=level)``
+    (separable 3-D discrete wavelet transform, repeated on the approximation
+    band).  For every decomposition level ``k = 1 … level`` (1 = finest) the
+    seven detail subbands are returned, plus the approximation subband
+    ``aaa`` of the coarsest level ``k = level``.  This matches the IBSI
+    description of decimated wavelet image filters, in which level-*k*
+    responses are obtained by filtering the level-(k−1) approximation.
 
     Requires ``pywt``.  Returns an empty dict (with a logged warning) if
     ``pywt`` is not installed.
@@ -505,19 +516,26 @@ def wavelet_features(
     arr:
         3-D intensity array.
     mask:
-        Boolean mask (same shape as *arr*).  Down-sampled to subband size via
-        nearest-neighbour approximation.
+        Boolean mask (same shape as *arr*).  Down-sampled to each subband's
+        size via nearest-neighbour approximation.
     wavelet:
         PyWavelets wavelet name (default: ``'haar'``).
     level:
-        Decomposition level (default: 1).
+        Number of decomposition levels (default: 1; must be ≥ 1).
 
     Returns
     -------
     dict
-        Flat dict: ``wavelet_<subband>_<stat>`` for each subband and each
-        first-order statistic (mean, std only for brevity of the feature
-        vector).  All 18 first-order statistics are included.
+        Flat dict ``wavelet_L<k>_<subband>_<stat>`` — e.g.
+        ``wavelet_L1_aad_mean`` (finest-level detail) or
+        ``wavelet_L2_aaa_std`` (coarsest approximation when ``level=2``) —
+        with every first-order statistic for each subband.  (Before this was
+        fixed *level* was ignored and keys had no ``L<k>`` component.)
+
+    References
+    ----------
+    Depeursinge A, et al. Standardised convolutional filtering for radiomics.
+    IBSI 2 reference manual (arXiv:2006.05470), section on wavelet filters.
     """
     try:
         import pywt
@@ -531,26 +549,28 @@ def wavelet_features(
     if arr.ndim != 3:
         logger.warning("wavelet_features expects a 3-D array; got %d-D.", arr.ndim)
         return {}
+    level = int(level)
+    if level < 1:
+        raise ValueError(f"level must be >= 1, got {level}.")
 
-    coeffs = pywt.dwtn(arr, wavelet=wavelet)
-    # pywt.dwtn returns a dict with keys like 'aaa', 'aad', ... for 3-D
+    # coeffs = [cA_level, {details level}, {details level-1}, ..., {details 1}]
+    coeffs = pywt.wavedecn(arr, wavelet=wavelet, level=level)
 
+    subbands: list[tuple[int, str, np.ndarray]] = [(level, "aaa", coeffs[0])]
+    for i, details in enumerate(coeffs[1:]):
+        lvl = level - i
+        for sname in _SUBBAND_NAMES[1:]:
+            if sname in details:
+                subbands.append((lvl, sname, details[sname]))
+
+    mask_bool = mask.astype(bool) if mask is not None else None
     features: dict = {}
-    for sname in _SUBBAND_NAMES:
-        subband = coeffs.get(sname)
-        if subband is None:
-            continue
-
-        # Build a down-sampled mask for this subband
-        if mask is not None:
-            # Use block averaging: each subband is half the size per dim
-            sub_mask = _downsample_mask(mask.astype(bool), subband.shape)
-        else:
-            sub_mask = None
-
-        sub_feats = first_order_features(subband, sub_mask)
-        for stat, val in sub_feats.items():
-            features[f"wavelet_{sname}_{stat}"] = val
+    for lvl, sname, subband in sorted(subbands, key=lambda t: (t[0], t[1])):
+        sub_mask = (
+            _downsample_mask(mask_bool, subband.shape) if mask_bool is not None else None
+        )
+        for stat, val in first_order_features(subband, sub_mask).items():
+            features[f"wavelet_L{lvl}_{sname}_{stat}"] = val
 
     return features
 
@@ -624,7 +644,7 @@ class RoiRadiomics:
         -------
         dict
             Flat dict with prefixed keys, e.g. ``first_order_mean``,
-            ``glcm_contrast``, ``shape_volume_mm3``, ``wavelet_aaa_mean``.
+            ``glcm_contrast``, ``shape_volume_mm3``, ``wavelet_L1_aaa_mean``.
         """
         if feature_sets is None:
             feature_sets = list(FEATURE_GROUPS)

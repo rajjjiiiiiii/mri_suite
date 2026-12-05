@@ -33,8 +33,9 @@ from a background region assumed to remain at baseline temperature.
 
     CEM43 = Σ R^(43 − T(t)) · Δt/60
 
-with R = 0.5 for T < 43 °C and R = 0.25 for T ≥ 43 °C.
-The conventional lethal threshold is CEM43 ≥ 240 min.
+with R = 0.25 for T < 43 °C and R = 0.5 for T ≥ 43 °C (each 1 °C above
+43 °C halves the time needed for the same effect; each 1 °C below 43 °C
+quadruples it).  The conventional lethal threshold is CEM43 ≥ 240 min.
 
 References
 ----------
@@ -445,7 +446,9 @@ def compute_thermal_dose(
 
         CEM43 = Σ_t  R^(43 − T(t)) · Δt / 60
 
-    where R = 0.5 for T < 43 °C and R = 0.25 for T ≥ 43 °C.
+    where R = 0.25 for T < 43 °C and R = 0.5 for T ≥ 43 °C
+    (Sapareto & Dewey 1984, Int J Radiat Oncol Biol Phys 10(6):787-800).
+    Hence 1 min at 44 °C ≡ 2 min, and 4 min at 42 °C ≡ 1 min, at 43 °C.
 
     The conventional tissue-damage threshold is CEM43 ≥ 240 min.
 
@@ -487,8 +490,8 @@ def compute_thermal_dose(
                 f"mask shape {mask.shape} does not match spatial dims {spatial_shape}."
             )
 
-    # R exponent: 0.5 below 43 °C, 0.25 at/above 43 °C
-    R = np.where(temperature_series < 43.0, 0.5, 0.25)
+    # Sapareto & Dewey (1984): R = 0.25 below 43 °C, 0.5 at/above 43 °C
+    R = np.where(temperature_series < 43.0, 0.25, 0.5)
 
     # CEM43 contribution per timestep: R^(43-T) * dt/60
     exponents        = 43.0 - temperature_series
