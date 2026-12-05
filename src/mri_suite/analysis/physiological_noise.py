@@ -16,17 +16,37 @@ Default M=2 yields 4 regressors per channel (8 total for cardiac + respiratory).
 
 Cardiac phase
 ~~~~~~~~~~~~~
-R-peak locations are detected via ``scipy.signal.find_peaks``.  Between
-consecutive R-peaks the phase advances linearly from 0 to 2π, restarting at
-each new heartbeat.
+R-peak locations are detected via ``scipy.signal.find_peaks`` (refined to
+sub-sample precision by parabolic interpolation).  Following Glover et al.
+(2000, Eq. 2) the cardiac phase at an acquisition time t is
+
+    φ_c(t) = 2π (t − t1) / (t2 − t1)
+
+where t1 < t ≤ t2 are the surrounding R-peaks.  It is evaluated *directly at
+the volume acquisition times* t_i = i·TR; before the first / after the last
+detected peak the first / last RR interval is extrapolated.
 
 Respiratory phase
 ~~~~~~~~~~~~~~~~~
-The demeaned respiratory trace is passed through the Hilbert transform.  The
-instantaneous phase (angle of the analytic signal) is unwrapped and mapped
-to [0, 2π]:
+Glover et al. (2000, Eq. 3): the respiratory amplitude R(t) is normalised to
+[0, 1] and histogram-equalised (100 bins, CDF linearly interpolated within a
+bin), and the sign of dR/dt (from a ~1 s Savitzky–Golay derivative) gives the
+direction of breathing:
 
-    φ(t) = mod(unwrap(angle(hilbert(resp − mean(resp)))), 2π)
+    φ_r(t) = π · CDF(R(t)) · sgn(dR/dt)
+
+so that φ_r = 0 at end-expiration and ±π at peak inspiration.  The phase is
+taken at the physio sample nearest each volume acquisition time and returned
+modulo 2π in [0, 2π) (cos/sin regressors are unchanged by the 2π shift).
+``method="hilbert"`` keeps the former analytic-signal phase as an option.
+
+Sampling to the BOLD grid
+~~~~~~~~~~~~~~~~~~~~~~~~~
+Phases are never band-limited/resampled: a wrapped phase sawtooth contains
+harmonics far above the BOLD Nyquist frequency (cardiac ~1 Hz vs 0.25 Hz at
+TR 2 s), and FFT resampling collapses it towards its mean (≈π).  Smooth
+regressors (HRV, RVT) are linearly interpolated at the volume times rather
+than FFT-resampled, which avoids wrap-around ringing at the run edges.
 
 Companion Regressors
 ~~~~~~~~~~~~~~~~~~~~
@@ -99,10 +119,48 @@ __all__ = [
 # ============================================================================
 
 def _resample_to_bold(trace: np.ndarray, n_volumes: int) -> np.ndarray:
-    """Resample a 1-D physio-rate trace to BOLD temporal resolution."""
+    """
+    Sample a smooth, *unwrapped* physio-rate trace at the volume times.
+
+    Physio sample j is at time j / fs and volume i at i·TR, so volume i lies
+    at fractional physio index i·N_physio / n_volumes; the trace is linearly
+    interpolated there.  No FFT band-limiting is applied (it rings at the run
+    edges and destroys wrapped phases).  Never pass a wrapped phase here.
+    """
+    trace = np.asarray(trace, dtype=np.float64)
     if len(trace) == n_volumes:
         return trace.copy()
-    return sp_signal.resample(trace, n_volumes)
+    pos = np.arange(n_volumes) * (len(trace) / n_volumes)
+    return np.interp(pos, np.arange(len(trace)), trace)
+
+
+def _volume_times(tr_s: float, n_volumes: int) -> np.ndarray:
+    """Acquisition time (s) of each volume relative to the physio start."""
+    return np.arange(n_volumes) * float(tr_s)
+
+
+def _detect_cardiac_peaks(cardiac_trace: np.ndarray,
+                          physio_fs: float) -> np.ndarray:
+    """
+    R-peak times in seconds (sub-sample precision via parabolic refinement).
+    """
+    min_distance = int(0.4 * physio_fs)  # ~150 bpm max
+    peaks, _ = sp_signal.find_peaks(
+        cardiac_trace,
+        height=cardiac_trace.mean(),
+        distance=max(min_distance, 1),
+    )
+    pk = peaks.astype(np.float64)
+    inner = (peaks > 0) & (peaks < len(cardiac_trace) - 1)
+    if inner.any():
+        i = peaks[inner]
+        y0, y1, y2 = (cardiac_trace[i - 1], cardiac_trace[i],
+                      cardiac_trace[i + 1])
+        denom = y0 - 2.0 * y1 + y2
+        with np.errstate(divide="ignore", invalid="ignore"):
+            delta = np.where(denom != 0.0, 0.5 * (y0 - y2) / denom, 0.0)
+        pk[inner] += np.clip(delta, -0.5, 0.5)
+    return pk / physio_fs
 
 
 def _interp_envelope(times: np.ndarray, values: np.ndarray,
@@ -124,73 +182,57 @@ def cardiac_phase(
     n_volumes: int,
 ) -> np.ndarray:
     """
-    Estimate cardiac phase at each BOLD volume from a raw cardiac trace.
+    Cardiac phase at each BOLD volume acquisition time (Glover et al. 2000).
 
-    R-peaks are detected in the cardiac trace; the phase is defined as 0 at
-    each R-peak and increases linearly to 2π before the next R-peak.  The
-    resulting phase signal (sampled at the physio rate) is resampled to
-    n_volumes points.
+    R-peaks t_k are detected in the cardiac trace and the phase at volume
+    time t_i = i·TR is φ_c = 2π (t_i − t_k) / (t_{k+1} − t_k) with
+    t_k < t_i ≤ t_{k+1} (Glover, Li & Ress 2000, MRM 44:162, Eq. 2).  The
+    phase is computed analytically at t_i — it is *not* built as a sawtooth
+    and then FFT-resampled, which band-limits the wrap-around and collapses
+    phases towards π whenever the heart rate exceeds the BOLD Nyquist rate.
+    Times before the first / after the last R-peak use the first / last RR
+    interval.
 
     Parameters
     ----------
     cardiac_trace : np.ndarray, shape (N_physio,)
-        Raw cardiac trace sampled at the physio acquisition rate.
+        Raw cardiac trace sampled at the physio acquisition rate and starting
+        at the first volume.
     tr_s : float
-        BOLD repetition time in seconds (used only via n_volumes; the physio
-        sampling rate is inferred from the trace length and the total scan
-        duration tr_s * n_volumes).
+        BOLD repetition time in seconds.  The physio sampling rate is inferred
+        as N_physio / (tr_s * n_volumes).
     n_volumes : int
         Number of BOLD volumes to produce.
 
     Returns
     -------
     phase : np.ndarray, shape (n_volumes,)
-        Cardiac phase in [0, 2π].
+        Cardiac phase in [0, 2π).
     """
+    cardiac_trace = np.asarray(cardiac_trace, dtype=np.float64)
     n_physio = len(cardiac_trace)
     if n_physio < 2:
         logger.warning("[cardiac_phase] Trace too short; returning zeros.")
         return np.zeros(n_volumes)
 
-    # Infer physio sampling frequency
-    total_duration_s = tr_s * n_volumes
-    physio_fs = n_physio / total_duration_s
-    min_distance = int(0.4 * physio_fs)  # ~150 bpm max
+    physio_fs = n_physio / (tr_s * n_volumes)
+    peak_t = _detect_cardiac_peaks(cardiac_trace, physio_fs)
 
-    # Detect R-peaks
-    peaks, _ = sp_signal.find_peaks(
-        cardiac_trace,
-        height=cardiac_trace.mean(),
-        distance=max(min_distance, 1),
-    )
-
-    if len(peaks) < 2:
+    if len(peak_t) < 2:
         logger.warning("[cardiac_phase] Fewer than 2 R-peaks detected; "
                        "returning zeros.")
         return np.zeros(n_volumes)
 
-    # Build phase signal at physio rate
-    phase_physio = np.zeros(n_physio)
-    for k in range(len(peaks) - 1):
-        i0, i1 = peaks[k], peaks[k + 1]
-        segment_len = i1 - i0
-        phase_physio[i0:i1] = np.linspace(0.0, 2.0 * np.pi,
-                                           segment_len, endpoint=False)
-
-    # Fill tail after last peak: assume same RR interval
-    last_rr = peaks[-1] - peaks[-2]
-    tail_len = n_physio - peaks[-1]
-    if tail_len > 0:
-        phase_physio[peaks[-1]:] = np.linspace(
-            0.0, 2.0 * np.pi * tail_len / last_rr,
-            tail_len, endpoint=False
-        )
-        phase_physio[peaks[-1]:] = np.mod(phase_physio[peaks[-1]:],
-                                           2.0 * np.pi)
-
-    phase_bold = _resample_to_bold(phase_physio, n_volumes)
-    phase_bold = np.mod(phase_bold, 2.0 * np.pi)
-    return phase_bold.astype(np.float64)
+    t_vol = _volume_times(tr_s, n_volumes)
+    # Unwrapped phase: 2πk at the k-th R-peak, linear in between.
+    phase = np.interp(t_vol, peak_t, 2.0 * np.pi * np.arange(len(peak_t)))
+    before = t_vol < peak_t[0]
+    after = t_vol > peak_t[-1]
+    phase[before] = 2.0 * np.pi * (t_vol[before] - peak_t[0]) / (
+        peak_t[1] - peak_t[0])
+    phase[after] = 2.0 * np.pi * (len(peak_t) - 1) + 2.0 * np.pi * (
+        t_vol[after] - peak_t[-1]) / (peak_t[-1] - peak_t[-2])
+    return np.mod(phase, 2.0 * np.pi).astype(np.float64)
 
 
 # ============================================================================
@@ -201,12 +243,25 @@ def respiratory_phase(
     resp_trace: np.ndarray,
     tr_s: float,
     n_volumes: int,
+    method: str = "glover",
+    n_bins: int = 100,
 ) -> np.ndarray:
     """
-    Estimate respiratory phase at each BOLD volume via the Hilbert transform.
+    Respiratory phase at each BOLD volume acquisition time (Glover et al. 2000).
 
-    The demeaned respiratory trace is analytically extended using the Hilbert
-    transform; the instantaneous phase is unwrapped and mapped to [0, 2π].
+    ``method="glover"`` (default) implements Glover, Li & Ress 2000
+    (MRM 44:162, Eq. 3): the amplitude R(t) is normalised to [0, 1] and
+    histogram-equalised over ``n_bins`` bins (CDF linearly interpolated within
+    a bin), and φ_r(t) = π · CDF(R(t)) · sgn(dR/dt), with the derivative
+    taken from a ~1 s Savitzky–Golay filter.  φ_r is 0 at end-expiration and
+    ±π at peak inspiration; it is returned modulo 2π.
+
+    ``method="hilbert"`` uses the angle of the analytic signal of the
+    demeaned trace (the default before this fix; not the Glover algorithm).
+
+    In both cases the phase is computed at the physio rate and *sampled* at
+    the volume times t_i = i·TR (never FFT-resampled, which band-limits the
+    wrap-around of the phase).
 
     Parameters
     ----------
@@ -216,12 +271,19 @@ def respiratory_phase(
         BOLD repetition time in seconds.
     n_volumes : int
         Number of BOLD volumes to produce.
+    method : {"glover", "hilbert"}
+        Phase estimator (default ``"glover"``).
+    n_bins : int
+        Histogram bins for the Glover method (default 100, as in the paper).
 
     Returns
     -------
     phase : np.ndarray, shape (n_volumes,)
-        Respiratory phase in [0, 2π].
+        Respiratory phase in [0, 2π).
     """
+    if method not in ("glover", "hilbert"):
+        raise ValueError(f"method must be 'glover' or 'hilbert', got {method!r}")
+    resp_trace = np.asarray(resp_trace, dtype=np.float64)
     n_physio = len(resp_trace)
     if n_physio < 4:
         logger.warning("[respiratory_phase] Trace too short; returning zeros.")
@@ -234,13 +296,35 @@ def respiratory_phase(
                        "returning zeros.")
         return np.zeros(n_volumes)
 
-    analytic = sp_signal.hilbert(resp_demeaned)
-    phase_unwrapped = np.unwrap(np.angle(analytic))
-    phase_physio = np.mod(phase_unwrapped, 2.0 * np.pi)
+    if method == "hilbert":
+        analytic = sp_signal.hilbert(resp_demeaned)
+        phase_unwrapped = np.unwrap(np.angle(analytic))
+        phase_bold = _resample_to_bold(phase_unwrapped, n_volumes)
+        return np.mod(phase_bold, 2.0 * np.pi).astype(np.float64)
 
-    phase_bold = _resample_to_bold(phase_physio, n_volumes)
-    phase_bold = np.mod(phase_bold, 2.0 * np.pi)
-    return phase_bold.astype(np.float64)
+    physio_fs = n_physio / (tr_s * n_volumes)
+
+    # Histogram-equalised amplitude (Glover 2000 Eq. 3)
+    r = resp_demeaned - resp_demeaned.min()
+    r = r / r.max()
+    counts, edges = np.histogram(r, bins=n_bins, range=(0.0, 1.0))
+    cdf_edges = np.concatenate([[0.0], np.cumsum(counts)]) / n_physio
+    magnitude = np.pi * np.interp(r, edges, cdf_edges)
+
+    # Direction of breathing from a smoothed derivative (~1 s window)
+    win = int(round(physio_fs * 1.0)) | 1
+    win = min(max(win, 5), n_physio if n_physio % 2 else n_physio - 1)
+    if win >= 5:
+        deriv = sp_signal.savgol_filter(resp_demeaned, win, 2, deriv=1)
+    else:
+        deriv = np.gradient(resp_demeaned)
+    sign = np.where(deriv < 0.0, -1.0, 1.0)
+    phase_physio = magnitude * sign
+
+    # Sample (nearest physio sample) at the volume acquisition times
+    idx = np.rint(_volume_times(tr_s, n_volumes) * physio_fs).astype(int)
+    idx = np.clip(idx, 0, n_physio - 1)
+    return np.mod(phase_physio[idx], 2.0 * np.pi).astype(np.float64)
 
 
 # ============================================================================
@@ -259,8 +343,9 @@ def build_retroicor_regressors(
     Build the RETROICOR Fourier basis regressor matrix.
 
     For each channel (cardiac, respiratory) and each harmonic m ∈ [1, order],
-    two regressors are added: cos(m·φ) and sin(m·φ).  Total columns:
-    2 * cardiac_order + 2 * resp_order.
+    two regressors are added: cos(m·φ) and sin(m·φ), with φ the phase at the
+    volume acquisition times (Glover, Li & Ress 2000, MRM 44:162, Eq. 1).
+    Total columns: 2 * cardiac_order + 2 * resp_order.
 
     Parameters
     ----------
@@ -312,7 +397,8 @@ def compute_hrv(
 
     Heart rate at each R-peak is estimated as 60 / RR_interval (bpm), then
     linearly interpolated to a continuous signal.  HRV is the running standard
-    deviation of heart rate over a sliding window of ``window_s`` seconds.
+    deviation of heart rate over a sliding window of ``window_s`` seconds,
+    linearly interpolated at the volume times t_i = i·TR.
 
     Parameters
     ----------
@@ -332,18 +418,13 @@ def compute_hrv(
     total_duration_s = tr_s * n_volumes
     physio_fs = n_physio / total_duration_s
 
-    min_distance = int(0.4 * physio_fs)
-    peaks, _ = sp_signal.find_peaks(
-        cardiac_trace,
-        height=cardiac_trace.mean(),
-        distance=max(min_distance, 1),
-    )
+    peak_times = _detect_cardiac_peaks(
+        np.asarray(cardiac_trace, dtype=np.float64), physio_fs)
 
-    if len(peaks) < 2:
+    if len(peak_times) < 2:
         logger.warning("[compute_hrv] Fewer than 2 R-peaks; returning zeros.")
         return np.zeros(n_volumes)
 
-    peak_times = peaks / physio_fs  # in seconds
     rr_s = np.diff(peak_times)      # RR intervals in seconds
     hr_bpm = 60.0 / rr_s            # heart rate at each inter-peak midpoint
     hr_times = (peak_times[:-1] + peak_times[1:]) / 2.0
@@ -362,8 +443,8 @@ def compute_hrv(
         i1 = min(n_physio, i + half_win + 1)
         hrv_physio[i] = hr_physio[i0:i1].std()
 
+    # Sample at the volume times (linear interpolation, no FFT ringing)
     hrv_bold = _resample_to_bold(hrv_physio, n_volumes)
-    hrv_bold = np.abs(hrv_bold)
     return hrv_bold.astype(np.float64)
 
 
@@ -384,7 +465,9 @@ def compute_rvt(
         RR(t) = 60 / time_between_adjacent_peaks         (respiratory rate, bpm)
 
     Both envelopes are constructed by linear interpolation between successive
-    peaks / troughs.  The resulting signal is resampled to n_volumes points.
+    peaks / troughs (Birn et al. 2006).  The physio-rate signal is linearly
+    interpolated at the volume times t_i = i·TR (formerly FFT-resampled,
+    which rang at the run edges, e.g. +149 % at the first volume).
 
     Parameters
     ----------
@@ -433,8 +516,8 @@ def compute_rvt(
     rvt_physio = amplitude * resp_rate_physio
     rvt_physio = np.maximum(rvt_physio, 0.0)
 
+    # Sample at the volume times (linear interpolation, no FFT ringing)
     rvt_bold = _resample_to_bold(rvt_physio, n_volumes)
-    rvt_bold = np.abs(rvt_bold)
     return rvt_bold.astype(np.float64)
 
 

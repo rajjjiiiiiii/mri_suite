@@ -7,6 +7,7 @@ No NIfTI files, no ANTs I/O, and no network access required.
 from __future__ import annotations
 
 import numpy as np
+import pytest
 from scipy import stats as scipy_stats
 
 # Module under test
@@ -350,3 +351,93 @@ class TestGroupAnalysis:
         # Use atol=0.5 to keep the test strict while tolerating the noise.
         assert np.allclose(pct_chg, 20.0, atol=0.5), \
             "pct_change_map should be ~20 % for +200 on baseline 1000"
+
+
+# ============================================================================
+# Max-T FWER permutation test (Nichols & Holmes 2002, Hum Brain Mapp 15:1)
+# ============================================================================
+
+class TestPermutationMaxT:
+
+    def test_fwer_under_null_matches_alpha(self):
+        """Under H0 (no group difference, 64 voxels) the probability of ANY
+        false positive is the nominal level.  With n_perms=199 and p < 0.05
+        the exact size is 9/200 = 0.045 (the old per-voxel p gave FWER ≈ 1)."""
+        shape = (4, 4, 4)
+        mask = np.ones(shape, dtype=bool)
+        n_sim = 300
+        hits = 0
+        for s in range(n_sim):
+            rng = np.random.default_rng(1000 + s)
+            a = rng.normal(0, 1, (*shape, 6))
+            b = rng.normal(0, 1, (*shape, 6))
+            r = permutation_test(a, b, mask, n_perms=199, seed=s)
+            hits += bool(r["significant_mask"].any())
+        fwer = hits / n_sim
+        se = np.sqrt(0.045 * 0.955 / n_sim)          # ≈ 0.012
+        assert abs(fwer - 0.045) < 3 * se, f"FWER={fwer:.3f}"
+
+    def test_matches_bruteforce_max_abs_t(self):
+        """max_null and p_fwer equal an independent brute-force computation
+        with scipy.stats.ttest_ind over the same label permutations."""
+        shape = (3, 3, 2)
+        mask = np.ones(shape, dtype=bool)
+        rng = np.random.default_rng(5)
+        a = rng.normal(0, 1, (*shape, 5))
+        b = rng.normal(0, 1, (*shape, 7))
+        a[0, 0, 0] += 2.0
+        n_perms, seed = 60, 9
+        r = permutation_test(a, b, mask, n_perms=n_perms, seed=seed)
+
+        comb = np.concatenate([a, b], axis=-1).reshape(-1, 12)
+        t_obs = scipy_stats.ttest_ind(a.reshape(-1, 5), b.reshape(-1, 7),
+                                      axis=1).statistic
+        prng = np.random.default_rng(seed)
+        null = []
+        for _ in range(n_perms):
+            perm = prng.permutation(12)
+            tp = scipy_stats.ttest_ind(comb[:, perm[:5]], comb[:, perm[5:]],
+                                       axis=1).statistic
+            null.append(np.max(np.abs(tp)))
+        null = np.array(null)
+        np.testing.assert_allclose(r["max_null_distribution"], null, rtol=1e-10)
+        p_truth = np.array([(1 + np.sum(null >= abs(t))) / (1 + n_perms)
+                            for t in t_obs])
+        np.testing.assert_allclose(r["p_fwer"].ravel(), p_truth)
+        np.testing.assert_allclose(r["p_perm"], r["p_fwer"])
+
+    def test_p_never_zero_and_planted_effect_detected_both_signs(self):
+        """Huge effects get p = 1/(n_perms+1), not 0; a negative effect is
+        detected by the (default) two-sided test; null voxels are not."""
+        shape = (5, 5, 4)
+        mask = np.ones(shape, dtype=bool)
+        rng = np.random.default_rng(21)
+        a = rng.normal(0, 1, (*shape, 10))
+        b = rng.normal(0, 1, (*shape, 10))
+        a[0, 0, 0] += 6.0
+        a[1, 1, 1] -= 6.0
+        r = permutation_test(a, b, mask, n_perms=199, seed=1)
+        p = r["p_perm"]
+        assert p.min() > 0.0
+        assert p[0, 0, 0] == pytest.approx(1 / 200)
+        assert p[1, 1, 1] == pytest.approx(1 / 200)
+        sig = r["significant_mask"]
+        assert sig[0, 0, 0] and sig[1, 1, 1]
+        assert sig.sum() <= 3
+        # FWER p is never smaller than the uncorrected permutation p
+        assert np.all(r["p_fwer"] >= r["p_uncorrected"] - 1e-12)
+        assert r["p_uncorrected"].min() > 0.0
+
+    def test_one_sided_alternatives(self):
+        shape = (3, 3, 3)
+        mask = np.ones(shape, dtype=bool)
+        rng = np.random.default_rng(4)
+        a = rng.normal(0, 1, (*shape, 8))
+        b = rng.normal(0, 1, (*shape, 8))
+        a[0, 0, 0] -= 6.0
+        r_gt = permutation_test(a, b, mask, n_perms=199, alternative="greater")
+        r_lt = permutation_test(a, b, mask, n_perms=199, alternative="less")
+        assert not r_gt["significant_mask"][0, 0, 0]
+        assert r_lt["significant_mask"][0, 0, 0]
+        with pytest.raises(ValueError):
+            permutation_test(a, b, mask, n_perms=5, alternative="both")

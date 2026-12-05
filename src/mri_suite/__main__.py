@@ -329,7 +329,7 @@ def _add_liver(sub, parent):
             "  python -m mri_suite liver sub01_ME.nii.gz "
             "--te-ms-json '[2.5,5,10,20,40]'\n"
             "  python -m mri_suite liver sub01_ME.nii.gz "
-            "--te-ms-json te_times.json --lic-model rydahl2018 --field-T 3.0"
+            "--te-ms-json te_times.json --lic-model wood2005 --field-T 1.5"
         ),
     )
     p.add_argument("input", help="Path to 4-D multi-echo magnitude GRE NIfTI.")
@@ -343,7 +343,10 @@ def _add_liver(sub, parent):
     p.add_argument(
         "--lic-model", default="wood2005",
         choices=["wood2005", "rydahl2018", "st_pierre2005"],
-        help="LIC calibration model (default: %(default)s).",
+        help=(
+            "LIC calibration model (default: %(default)s = Wood 2005, 1.5 T R2*). "
+            "st_pierre2005 is an R2 calibration and is rejected for R2* input."
+        ),
     )
     p.add_argument(
         "--field-T", type=float, default=1.5, metavar="TESLA",
@@ -722,6 +725,14 @@ def _run_liver(args: argparse.Namespace) -> None:
     if args.verbose:
         logging.basicConfig(level=logging.DEBUG)
 
+    if args.lic_model == "st_pierre2005":
+        # This command fits GRE R2*; St Pierre 2005 is a spin-echo R2 calibration.
+        raise SystemExit(
+            "--lic-model st_pierre2005 is a spin-echo R2 (FerriScan) calibration "
+            "and does not apply to the GRE R2* this command fits; use wood2005 "
+            "(1.5 T R2*), or call estimate_lic(model='st_pierre2005') on an R2 map."
+        )
+
     import numpy as np
     te_ms = _load_json_arg(args.te_ms_json)
 
@@ -792,8 +803,8 @@ def _run_qc(args: argparse.Namespace) -> None:
     if "snr" in snr:
         print(f"  SNR:              {snr['snr']:.2f}")
     piu = report.get("image_uniformity", {})
-    if "piu_pct" in piu:
-        print(f"  PIU (%):          {piu['piu_pct']:.2f}  (passed={piu.get('passed')})")
+    if "piu_percent" in piu:
+        print(f"  PIU (%):          {piu['piu_percent']:.2f}  (passed={piu.get('passed')})")
     geom = report.get("geometric_accuracy", {})
     if "measured_diameter_mm" in geom:
         print(f"  Geom diameter mm: {geom['measured_diameter_mm']:.2f} "

@@ -26,8 +26,8 @@ S(f).  Key processing steps:
 
 4. **Frequency referencing** — scanner-induced B0 drift shifts all
    peaks.  The water resonance at 4.7 ppm is used as a universal
-   reference; the spectrum is shifted so the water peak coincides
-   exactly with 4.7 ppm.
+   reference; the spectrum is shifted (on a fixed ppm axis) so the
+   water peak falls on the bin nearest 4.7 ppm.
 
 5. **Baseline correction** — smooth baseline artefacts (residual
    water, macromolecule background) are estimated by a polynomial
@@ -36,7 +36,7 @@ S(f).  Key processing steps:
 
 6. **Peak integration** — the area under a metabolite peak within its
    characteristic ppm window is computed via the trapezoid rule over
-   |spectrum| or the real part.
+   |spectrum| (complex spectra are integrated in magnitude).
 
 7. **Metabolite ratio** — ratios relative to a reference metabolite
    (usually total creatine, Cr) suppress spatial B1 and receiver
@@ -338,34 +338,54 @@ def correct_frequency_reference(
     spectrum: np.ndarray,
     ppm_axis: np.ndarray,
     water_window_ppm: tuple[float, float] = (4.5, 5.0),
+    reference_ppm: float = 4.7,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
-    Align the water peak to 4.7 ppm by rolling the spectrum.
+    Align the water peak to *reference_ppm* (default 4.7 ppm).
 
-    The function locates the index of maximum magnitude within
-    *water_window_ppm*, computes the integer shift needed to place
-    this peak at the nearest index corresponding to 4.7 ppm, and
-    applies the same shift to both the spectrum (via ``np.roll``)
-    and the ppm axis.
+    The water peak is located as the maximum of the (spatially averaged)
+    magnitude spectrum within *water_window_ppm*.  The spectrum is then
+    circularly shifted along the frequency axis by the integer number of
+    bins that moves this peak onto the bin of the **fixed** ppm axis
+    closest to *reference_ppm*.  The ppm axis itself is not modified, so
+    after correction every resonance is read at its corrected chemical
+    shift (frequency referencing as in Near et al. 2021, NMR Biomed
+    34:e4257).
+
+    Why an integer circular shift: for a DFT spectrum, a circular shift
+    by k bins is exactly the spectrum of the FID multiplied by
+    exp(i·2π·k·n/N), i.e. a pure frequency offset of k·SW/N Hz (Fourier
+    shift theorem).  It therefore preserves line shape and peak areas
+    exactly and works for complex, real-part or magnitude spectra alike,
+    whereas sub-bin interpolation of magnitude spectra would distort the
+    line shape.  The residual misalignment is at most half a bin; use
+    zero-filling (:func:`fid_to_spectrum` ``n_zerofill``) to reduce it.
+    Points shifted past one end of the spectral width wrap to the other
+    end, exactly as aliasing does for a frequency-shifted FID.
 
     Parameters
     ----------
     spectrum : np.ndarray
         (..., n_freq) spectral array.  For multi-voxel data the last
         axis is the frequency axis; the shift is computed from the
-        mean spectrum across leading dimensions.
+        mean magnitude spectrum across leading dimensions and applied
+        to all voxels.
     ppm_axis : np.ndarray
-        (n_freq,) chemical shift axis in ppm.
+        (n_freq,) monotonic chemical shift axis in ppm.
     water_window_ppm : tuple of float
         (ppm_min, ppm_max) search window for the water peak.
         Default (4.5, 5.0).
+    reference_ppm : float
+        Chemical shift the water peak is moved to.  Default 4.7 ppm.
 
     Returns
     -------
     shifted_spectrum : np.ndarray
-        Spectrum shifted so the water peak is at 4.7 ppm.
-    shifted_ppm : np.ndarray
-        Corresponding ppm axis after the same roll.
+        Spectrum shifted so the water peak lies at *reference_ppm* on
+        the returned axis.
+    ppm_axis : np.ndarray
+        The (unchanged, monotonic) ppm axis, returned for backward
+        compatibility.
     """
     spectrum = np.asarray(spectrum)
     ppm_axis = np.asarray(ppm_axis, dtype=np.float64)
@@ -390,23 +410,23 @@ def correct_frequency_reference(
     # Find peak within window
     window_indices = np.where(in_window)[0]
     peak_local = int(np.argmax(mean_spec[window_indices]))
-    peak_idx = window_indices[peak_local]
+    peak_idx = int(window_indices[peak_local])
 
-    # Target index: ppm closest to 4.7
-    target_idx = int(np.argmin(np.abs(ppm_axis - 4.7)))
+    # Target index on the fixed axis: bin closest to the reference shift
+    target_idx = int(np.argmin(np.abs(ppm_axis - reference_ppm)))
 
     shift = target_idx - peak_idx
     if shift == 0:
         return spectrum, ppm_axis
 
+    # Move the data, not the labels: the axis stays fixed and monotonic.
     shifted_spectrum = np.roll(spectrum, shift, axis=-1)
-    shifted_ppm = np.roll(ppm_axis, shift)
 
     logger.debug(
-        "Frequency reference correction: shift=%+d points (%.4f ppm).",
-        shift, ppm_axis[peak_idx],
+        "Frequency reference correction: water %.4f -> %.4f ppm (shift=%+d bins).",
+        ppm_axis[peak_idx], ppm_axis[target_idx], shift,
     )
-    return shifted_spectrum, shifted_ppm
+    return shifted_spectrum, ppm_axis
 
 
 # ============================================================================
@@ -486,15 +506,20 @@ def compute_metabolite_maps(
     """
     Compute voxel-wise metabolite maps and ratios from MRSI spectra.
 
-    For each metabolite in *metabolites* the function integrates
-    |spectrum| over the ppm window and builds a spatial intensity map.
+    For each metabolite in *metabolites* the function integrates the
+    magnitude |spectrum| over the ppm window (via :func:`integrate_peak`)
+    and builds a spatial intensity map.  Complex spectra are integrated
+    in magnitude (phase-independent); real input (magnitude or phased
+    real part) is integrated as |value|.
     Ratio maps (relative to *reference*) are computed for every
     non-reference metabolite.
 
     Parameters
     ----------
     spectrum_4d : np.ndarray
-        (x, y, z, n_freq) magnitude or real-part spectra.
+        (x, y, z, n_freq) complex, magnitude or real-part spectra.
+        Complex input is integrated in magnitude, not truncated to its
+        real part.
     ppm_axis : np.ndarray
         (n_freq,) chemical shift axis in ppm.
     mask : np.ndarray or None
@@ -524,7 +549,11 @@ def compute_metabolite_maps(
         ``ppm_axis``       — (n_freq,) echo of the input ppm axis.
     """
     _geom = image_geometry(geometry)
-    spectrum_4d = np.asarray(spectrum_4d, dtype=np.float64)
+    spectrum_4d = np.asarray(spectrum_4d)
+    # Keep complex spectra complex: integrate_peak integrates |S|, so
+    # casting to float64 here would silently drop the imaginary part.
+    if not np.iscomplexobj(spectrum_4d):
+        spectrum_4d = spectrum_4d.astype(np.float64)
     ppm_axis = np.asarray(ppm_axis, dtype=np.float64)
 
     if spectrum_4d.ndim != 4:

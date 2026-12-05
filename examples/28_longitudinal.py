@@ -8,9 +8,10 @@ Pipeline stages
 ---------------
   1.  Load baseline and follow-up T1 maps (12-month MS cohort)
   2.  Percent change map and absolute change map
-  3.  Annualised atrophy rate expressed as mm³/year using Jacobian determinant
+  3.  Annualised rate of T1 change (ms/year and %/year)
   4.  Z-score change relative to healthy control normative data
-  5.  Jacobian determinant from ANTs displacement warp field (local volume change)
+  5.  Jacobian determinant from ANTs displacement warp field (local volume
+      change, whole-brain atrophy rate in %/year and mm³/year)
   6.  ROI summary: hippocampus, thalamus, and cortex — change statistics
   7.  LongitudinalResult dataclass assembly
   8.  Multi-subject cohort loop: group-level atrophy rates and Z-score distributions
@@ -90,7 +91,6 @@ Expected outputs
     sub01_zscore_change_map.nii.gz   — Z-score change map
     sub01_jacobian_map.nii.gz        — log-Jacobian determinant map
     sub01_longitudinal_roi_summary.csv — per-ROI change statistics
-    sub01_longitudinal_figure.png    — four-panel change figure
     cohort_atrophy_summary.csv       — group-level summary (multi-subject loop)
     cohort_zscore_distributions.png  — Z-score violin plots per ROI
 """
@@ -187,9 +187,12 @@ print("=" * 60)
 # Positive values → T1 increased (potential atrophy, oedema, lesion evolution)
 # Negative values → T1 decreased (e.g., MS lesion remission, normal variation)
 
+# (Implemented as 100 * (FU - BL) / (|BL| + epsilon) to avoid 0-division in
+#  background voxels — only interpret values inside the brain mask.)
+
 pct_result  = compute_percent_change(t1_bl, t1_fu, mask=brain_mask)
-pct_map     = pct_result["percent_change"]    # (x, y, z), %
-abs_map     = pct_result["absolute_change"]   # (x, y, z), ms  (FU − BL)
+pct_map     = pct_result["pct_change"]        # (x, y, z), %
+abs_map     = pct_result["abs_change"]        # (x, y, z), ms  (FU − BL)
 
 pct_brain   = pct_map[brain_mask]
 abs_brain   = abs_map[brain_mask]
@@ -201,6 +204,9 @@ print(f"    Voxels with |ΔT1%| > 5 %: {(np.abs(pct_brain) > 5).sum()}"
       f"  (candidate atrophy/lesion voxels)")
 print(f"    Voxels with ΔT1% > +10 %: {(pct_brain > 10).sum()}"
       f"  (large T1 increase — possible new/expanding lesions)")
+
+print(f"    Brain mean T1: BL {pct_result['baseline_mean']:.1f} ms → "
+      f"FU {pct_result['followup_mean']:.1f} ms")
 
 print(f"\n  Absolute change (brain voxels):")
 print(f"    Mean:   {abs_brain.mean():.1f} ms    std: {abs_brain.std():.1f} ms")
@@ -223,37 +229,36 @@ for arr, tag in [
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 3.  Annualised atrophy rate (Jacobian-based, mm³/year)
+# 3.  Annualised rate of T1 change
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 60)
-print("3. Annualised atrophy rate")
+print("3. Annualised rate of T1 change")
 print("=" * 60)
 
-# compute_annualised_rate: divides change maps by interval in years.
-# Using the Jacobian determinant for a volumetric interpretation:
-#   volume_change_vox (mm³) = (det_J − 1) × voxel_vol_mm3
-#   annualised_volume_change (mm³/year) = volume_change_mm3 / interval_yr
+# compute_annualised_rate takes the BL and FU maps plus the interval in days:
+#   annual_rate     = (FU − BL) / interval_years            (ms/year)
+#   annual_rate_pct = annual_rate / (|BL| + epsilon) × 100  (%/year)
+# The volumetric (mm³/year) atrophy rate needs the Jacobian determinant and
+# is computed in section 5.
 
 voxel_vol_mm3 = float(np.prod(t1_bl_img.spacing[:3]))
 
 annualised = compute_annualised_rate(
-    change_map       = abs_map,
-    interval_years   = interval_yr,
-    mask             = brain_mask,
-    voxel_volume_mm3 = voxel_vol_mm3,
+    t1_bl,
+    t1_fu,
+    interval_days = INTERVAL_DAYS,
+    mask          = brain_mask,     # accepted but currently unused
 )
 
-print(f"\n  Voxel volume: {voxel_vol_mm3:.4f} mm³")
+rate_brain     = annualised["annual_rate"][brain_mask]
+rate_pct_brain = annualised["annual_rate_pct"][brain_mask]
+
+print(f"\n  Interval: {annualised['interval_years']:.3f} years")
 print(f"\n  Annualised T1 change rate (brain):")
-print(f"    Mean:    {annualised['rate_map'][brain_mask].mean():.2f} ms/year")
-print(f"    Median:  {np.median(annualised['rate_map'][brain_mask]):.2f} ms/year")
-print(f"\n  Annualised volume change rate (whole brain):")
-print(f"    Total:   {annualised['total_volume_rate_mm3_yr']:.1f} mm³/year")
-wbv_pct_yr = (annualised['total_volume_rate_mm3_yr']
-              / annualised['baseline_volume_mm3'] * 100)
-print(f"    As % of BL volume: {wbv_pct_yr:.3f} %/year")
-print(f"    (Normal ageing: ~0.5 %/year; MS: ~1–2 %/year)")
+print(f"    Mean:    {rate_brain.mean():.2f} ms/year")
+print(f"    Median:  {np.median(rate_brain):.2f} ms/year")
+print(f"    Mean:    {rate_pct_brain.mean():.3f} %/year of baseline T1")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -267,19 +272,21 @@ print("=" * 60)
 # Z(x) = (ΔT1(x) - μ_ctrl(x)) / σ_ctrl(x)
 # |Z| > 1.96 → exceeds 95 % of healthy-control range (p < 0.05, uncorrected)
 # |Z| > 3.09 → exceeds 99.9 % (p < 0.001) — highly abnormal change
+# Voxels outside the mask, or with normative SD = 0, get Z = 0.  The
+# returned abnormal_mask flags |Z| > 2.
 
 zscore_result = compute_zscore_change(
-    change_map  = abs_map,
-    norm_mean   = norm_mean_arr,
-    norm_std    = norm_std_arr,
-    mask        = brain_mask,
+    change_map     = abs_map,
+    normative_mean = norm_mean_arr,
+    normative_std  = norm_std_arr,
+    mask           = brain_mask,
 )
 
 z_map   = zscore_result["z_map"]       # (x, y, z)
 z_brain = z_map[brain_mask]
 
 print(f"\n  Z-score change map stats (brain voxels):")
-print(f"    Mean Z:      {z_brain.mean():.3f}")
+print(f"    Mean Z:      {zscore_result['mean_z_in_mask']:.3f}")
 print(f"    Median Z:    {np.median(z_brain):.3f}")
 print(f"    Std Z:       {z_brain.std():.3f}  (≈1.0 expected if patient ≈ controls)")
 print(f"    Voxels |Z| > 1.96: {(np.abs(z_brain) > 1.96).sum()}"
@@ -288,6 +295,7 @@ print(f"    Voxels Z > +3:     {(z_brain > 3).sum()}"
       f"  (abnormal T1 increase — lesion or atrophy)")
 print(f"    Voxels Z < −3:     {(z_brain < -3).sum()}"
       f"  (abnormal T1 decrease — tissue recovery?)")
+print(f"    abnormal_mask (|Z| > 2): {zscore_result['abnormal_mask'].sum()} voxels")
 
 z_out = os.path.join(OUTDIR, f"{SUBJECT_ID}_zscore_change_map.nii.gz")
 ants.image_write(
@@ -316,18 +324,17 @@ print("=" * 60)
 #   log(det(J)) > 0  → local expansion
 #   log(det(J)) < 0  → local compression (atrophy)
 #
-# ANTs convention: the displacement field is in mm; the Jacobian is computed
-# in physical (mm) coordinates.  Voxel spacing is used to convert.
+# ANTs convention: the displacement field is in mm; the Jacobian
+# det(I + ∂u/∂x) is computed in physical (mm) coordinates using the voxel
+# spacing.  The whole grid is processed; restrict to the brain afterwards.
 
 jac_result  = compute_jacobian_determinant(
-    warp_arr          = warp_arr,          # (x, y, z, 3) displacement in mm
-    voxel_spacing_mm  = t1_bl_img.spacing[:3],
-    mask              = brain_mask,
-    log_jacobian      = True,              # return log(det J) for symmetry
+    warp_arr,                                # (x, y, z, 3) displacement in mm
+    voxel_size_mm = tuple(t1_bl_img.spacing[:3]),
 )
 
-log_jac_map = jac_result["log_jacobian"]   # (x, y, z)
-det_jac_map = jac_result["jacobian"]       # (x, y, z)  = exp(log_jac)
+log_jac_map = jac_result["log_jacobian"]   # (x, y, z); log|J|, 0 where J ≤ 0
+det_jac_map = jac_result["jacobian"]       # (x, y, z)
 
 log_jac_brain = log_jac_map[brain_mask]
 det_jac_brain = det_jac_map[brain_mask]
@@ -339,6 +346,7 @@ print(f"    Voxels det < 1 (atrophy): {(det_jac_brain < 1.0).sum()}"
       f"  ({100*(det_jac_brain<1.0).mean():.1f} %)")
 print(f"    Voxels det > 1 (growth):  {(det_jac_brain > 1.0).sum()}"
       f"  ({100*(det_jac_brain>1.0).mean():.1f} %)")
+print(f"    Folded voxels (det ≤ 0):  {jac_result['fold_mask'][brain_mask].sum()}")
 
 # Annualised atrophy rate from Jacobian
 median_det = float(np.median(det_jac_brain))
@@ -347,6 +355,16 @@ print(f"\n  Jacobian-based whole-brain atrophy rate:")
 print(f"    Median det(J):     {median_det:.4f}")
 print(f"    Atrophy rate:      {jac_atrophy_pct_yr:.3f} %/year")
 print(f"    (MS expected range: ~1–2 %/year;  normal ageing: ~0.2–0.5 %/year)")
+
+# Volumetric interpretation:
+#   volume_change_vox (mm³) = (det_J − 1) × voxel_vol_mm3
+#   annualised_volume_change (mm³/year) = Σ volume_change_vox / interval_yr
+bl_brain_vol_mm3   = brain_mask.sum() * voxel_vol_mm3
+vol_rate_mm3_yr    = float(((det_jac_brain - 1.0) * voxel_vol_mm3).sum()) / interval_yr
+print(f"\n  Annualised volume change rate (whole brain):")
+print(f"    Voxel volume:      {voxel_vol_mm3:.4f} mm³")
+print(f"    Total:             {vol_rate_mm3_yr:.1f} mm³/year")
+print(f"    As % of BL volume: {vol_rate_mm3_yr / bl_brain_vol_mm3 * 100:.3f} %/year")
 
 jac_out = os.path.join(OUTDIR, f"{SUBJECT_ID}_jacobian_map.nii.gz")
 ants.image_write(
@@ -369,9 +387,11 @@ print("\n" + "=" * 60)
 print("6. ROI summary — hippocampus, thalamus, cortex")
 print("=" * 60)
 
-# longitudinal_roi_summary computes for each ROI:
-#   mean_change, std_change, pct_change_mean, z_score_mean,
-#   jacobian_mean, annualised_rate, n_voxels
+# longitudinal_roi_summary returns one dict per ROI (list order = input
+# order) with: roi, baseline_mean, followup_mean, abs_change (ms),
+# pct_change (% of ROI-mean BL) and annual_rate (ms/year).
+# Per-ROI voxel count, mean Z and mean det(J) are not part of the summary;
+# they are added below from the maps computed in sections 4–5.
 #
 # ROI-level averaging reduces the influence of single-voxel outliers and
 # is the recommended approach for clinical biomarker derivation.
@@ -382,15 +402,19 @@ roi_masks_loaded = {
 }
 
 roi_summary = longitudinal_roi_summary(
-    t1_bl       = t1_bl,
-    t1_fu       = t1_fu,
-    pct_map     = pct_map,
-    z_map       = z_map,
-    jac_map     = det_jac_map,
-    roi_masks   = roi_masks_loaded,
-    interval_yr = interval_yr,
-    voxel_vol_mm3 = voxel_vol_mm3,
+    baseline_map  = t1_bl,
+    followup_map  = t1_fu,
+    roi_masks     = roi_masks_loaded,
+    interval_days = INTERVAL_DAYS,
 )
+
+# Augment each ROI row with map-derived statistics
+for stats in roi_summary:
+    m = roi_masks_loaded[stats["roi"]]
+    stats["n_voxels"]          = int(m.sum())
+    stats["z_score_mean"]      = float(z_map[m].mean()) if m.any() else float("nan")
+    stats["jacobian_mean"]     = float(det_jac_map[m].mean()) if m.any() else float("nan")
+    stats["annual_rate_pct_yr"] = stats["pct_change"] / interval_yr
 
 print(f"\n  {'ROI':<16}  {'N vox':>6}  {'BL T1 (ms)':>10}  "
       f"{'ΔT1 (ms)':>9}  {'ΔT1%':>6}  {'Z':>6}  "
@@ -398,14 +422,14 @@ print(f"\n  {'ROI':<16}  {'N vox':>6}  {'BL T1 (ms)':>10}  "
 print(f"  {'-'*16}  {'-'*6}  {'-'*10}  {'-'*9}  {'-'*6}  {'-'*6}  "
       f"{'-'*7}  {'-'*9}")
 
-for roi_name, stats in roi_summary.items():
-    print(f"  {roi_name:<16}  {stats['n_voxels']:>6}  "
-          f"{stats['bl_mean']:>10.1f}  "
-          f"{stats['mean_change']:>+9.1f}  "
-          f"{stats['pct_change_mean']:>+6.2f}  "
+for stats in roi_summary:
+    print(f"  {stats['roi']:<16}  {stats['n_voxels']:>6}  "
+          f"{stats['baseline_mean']:>10.1f}  "
+          f"{stats['abs_change']:>+9.1f}  "
+          f"{stats['pct_change']:>+6.2f}  "
           f"{stats['z_score_mean']:>+6.2f}  "
           f"{stats['jacobian_mean']:>7.4f}  "
-          f"{stats['annualised_rate_pct_yr']:>+9.3f}")
+          f"{stats['annual_rate_pct_yr']:>+9.3f}")
 
 print(f"\n  Clinical note:")
 print(f"    Hippocampus atrophy > 2 %/year in MS may indicate accelerated loss;")
@@ -416,15 +440,14 @@ print(f"    worsening in MS trials (Bergsland et al. 2018).")
 # Write ROI summary CSV
 import csv
 roi_csv_path = os.path.join(OUTDIR, f"{SUBJECT_ID}_longitudinal_roi_summary.csv")
-fieldnames = (["roi", "n_voxels", "bl_mean", "fu_mean", "mean_change",
-               "std_change", "pct_change_mean", "z_score_mean",
-               "jacobian_mean", "annualised_rate_pct_yr"])
+fieldnames = (["roi", "n_voxels", "baseline_mean", "followup_mean",
+               "abs_change", "pct_change", "annual_rate", "z_score_mean",
+               "jacobian_mean", "annual_rate_pct_yr"])
 with open(roi_csv_path, "w", newline="") as fh:
     writer = csv.DictWriter(fh, fieldnames=fieldnames)
     writer.writeheader()
-    for roi_name, stats in roi_summary.items():
-        row = {"roi": roi_name, **stats}
-        writer.writerow({k: row.get(k, "") for k in fieldnames})
+    for stats in roi_summary:
+        writer.writerow({k: stats.get(k, "") for k in fieldnames})
 print(f"\n  ROI summary CSV saved: {roi_csv_path}")
 
 
@@ -436,38 +459,44 @@ print("\n" + "=" * 60)
 print("7. LongitudinalResult dataclass assembly")
 print("=" * 60)
 
-# LongitudinalResult bundles all maps and ROI summaries for downstream export.
-# .to_dict() returns a flat dict suitable for a study CSV row.
-# .save_maps() writes all NIfTI maps to a specified directory.
+# LongitudinalResult is a plain dataclass bundling the percent-change map,
+# optional Z and Jacobian maps, the ROI summary list and the interval.
+# It has no export helpers; subject/session metadata and scalar summaries
+# are kept alongside it in an ordinary dict (e.g. for a study CSV row).
 
 result = LongitudinalResult(
-    subject_id          = SUBJECT_ID,
-    session_bl          = "BL",
-    session_fu          = "FU12M",
-    interval_days       = INTERVAL_DAYS,
-    pct_change_map      = pct_map.astype(np.float32),
-    abs_change_map      = abs_map.astype(np.float32),
-    z_change_map        = z_map.astype(np.float32),
-    log_jacobian_map    = log_jac_map.astype(np.float32),
-    roi_summary         = roi_summary,
-    image_reference     = t1_bl_img,    # reference geometry for NIfTI writing
-    wb_atrophy_pct_yr   = jac_atrophy_pct_yr,
-    extra               = {
-        "diagnosis":         "MS",
-        "n_brain_voxels":    int(brain_mask.sum()),
-        "median_det_jac":    float(median_det),
-    },
+    pct_change_map = pct_map.astype(np.float32),
+    z_map          = z_map.astype(np.float32),
+    jacobian_map   = det_jac_map.astype(np.float32),
+    roi_summary    = roi_summary,
+    interval_days  = INTERVAL_DAYS,
 )
 
-print(f"\n  LongitudinalResult:")
-print(f"    Subject:         {result.subject_id}")
-print(f"    Sessions:        {result.session_bl}  →  {result.session_fu}")
-print(f"    Interval:        {result.interval_days} days ({interval_yr:.3f} yr)")
-print(f"    WB atrophy rate: {result.wb_atrophy_pct_yr:.3f} %/year")
-print(f"    ROIs summarised: {list(result.roi_summary.keys())}")
+result_meta = {
+    "subject_id":        SUBJECT_ID,
+    "session_bl":        "BL",
+    "session_fu":        "FU12M",
+    "diagnosis":         "MS",
+    "n_brain_voxels":    int(brain_mask.sum()),
+    "median_det_jac":    float(median_det),
+    "wb_atrophy_pct_yr": float(jac_atrophy_pct_yr),
+}
 
-flat_dict = result.to_dict()
-print(f"\n  to_dict() — {len(flat_dict)} keys:")
+print(f"\n  LongitudinalResult:")
+print(f"    Subject:         {result_meta['subject_id']}")
+print(f"    Sessions:        {result_meta['session_bl']}  →  {result_meta['session_fu']}")
+print(f"    Interval:        {result.interval_days} days ({interval_yr:.3f} yr)")
+print(f"    Maps:            pct_change {result.pct_change_map.shape}, "
+      f"z {result.z_map.shape}, jacobian {result.jacobian_map.shape}")
+print(f"    WB atrophy rate: {result_meta['wb_atrophy_pct_yr']:.3f} %/year")
+print(f"    ROIs summarised: {[r['roi'] for r in result.roi_summary]}")
+
+# Flat dict for a study CSV row: metadata + per-ROI scalars
+flat_dict = dict(result_meta)
+for r in result.roi_summary:
+    flat_dict[f"{r['roi']}_pct_change"]  = r["pct_change"]
+    flat_dict[f"{r['roi']}_annual_rate"] = r["annual_rate"]
+print(f"\n  Flat summary — {len(flat_dict)} keys:")
 for k, v in list(flat_dict.items())[:8]:
     print(f"    {k}: {v}")
 print(f"    ...")

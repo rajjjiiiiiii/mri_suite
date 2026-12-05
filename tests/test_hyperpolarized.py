@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from scipy.integrate import solve_ivp
 
 from mri_suite.methods.hyperpolarized_mri import (
     HPResult,
@@ -11,6 +12,28 @@ from mri_suite.methods.hyperpolarized_mri import (
     fit_kPL,
     simulate_hp_exchange,
 )
+
+
+def _ode_reference(
+    kPL: float,
+    t1_pyr_s: float = 30.0,
+    t1_lac_s: float = 25.0,
+    n: int = 20,
+    tr_s: float = 3.0,
+    m0_pyr: float = 1.0,
+    m0_lac: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Independent truth: numerically integrate dP/dt = -(R1P+kPL)P,
+    dL/dt = kPL*P - R1L*L with solve_ivp, sampled at t = 0, TR, 2TR, ..."""
+    r1p, r1l = 1.0 / t1_pyr_s, 1.0 / t1_lac_s
+    t = np.arange(n) * tr_s
+    sol = solve_ivp(
+        lambda _t, y: [-(r1p + kPL) * y[0], kPL * y[0] - r1l * y[1]],
+        (0.0, t[-1]), [m0_pyr, m0_lac], t_eval=t,
+        method="LSODA", rtol=1e-11, atol=1e-14,
+    )
+    return sol.y[0], sol.y[1]
+
 
 # ============================================================================
 # TestSimulateHPExchange
@@ -62,6 +85,42 @@ class TestSimulateHPExchange:
             f"Total P+L exceeded initial M0={m0} at some time point."
         )
 
+    @pytest.mark.parametrize("kPL", [0.0, 0.02, 0.05, 0.1, 0.3])
+    @pytest.mark.parametrize("tr_s", [1.0, 3.0, 5.0])
+    def test_matches_ode_solution(self, kPL, tr_s):
+        """Pyruvate and lactate must match an independent solve_ivp solution.
+
+        The previous per-TR lactate update overestimated lactate by a factor
+        exp((R1P + kPL)·TR) (≈ +28 % for kPL=0.05, TR=3 s).
+        """
+        n = 20
+        out = simulate_hp_exchange(
+            kPL=kPL, t1_pyr_s=30.0, t1_lac_s=25.0, n_timepoints=n, tr_s=tr_s,
+            m0_pyr=1.0, m0_lac=0.1,
+        )
+        pyr_ref, lac_ref = _ode_reference(
+            kPL, n=n, tr_s=tr_s, m0_pyr=1.0, m0_lac=0.1,
+        )
+        np.testing.assert_allclose(out["pyruvate_signal"], pyr_ref, rtol=1e-8, atol=1e-12)
+        np.testing.assert_allclose(out["lactate_signal"], lac_ref, rtol=1e-8, atol=1e-12)
+
+    def test_continuous_through_degenerate_rate(self):
+        """R1L - R1P - kPL = 0 is a removable singularity: lactate must be
+        continuous across it and equal the ODE solution exactly there."""
+        t1p, t1l = 30.0, 25.0
+        k_crit = 1.0 / t1l - 1.0 / t1p
+        lac = [
+            simulate_hp_exchange(
+                kPL=k_crit + dk, t1_pyr_s=t1p, t1_lac_s=t1l,
+                n_timepoints=10, tr_s=3.0,
+            )["lactate_signal"]
+            for dk in (-1e-8, -1e-9, -1e-12, 0.0, 1e-12, 1e-9, 1e-8)
+        ]
+        for a, b in zip(lac[:-1], lac[1:]):
+            np.testing.assert_allclose(a, b, rtol=1e-5)  # old code jumped ~11 %
+        _, lac_ref = _ode_reference(k_crit, t1_pyr_s=t1p, t1_lac_s=t1l, n=10, tr_s=3.0)
+        np.testing.assert_allclose(lac[3], lac_ref, rtol=1e-8, atol=1e-14)
+
     def test_kPL_echoed_in_output(self):
         """The returned dict should echo the input kPL value."""
         kPL = 0.07
@@ -91,19 +150,16 @@ class TestFitKPL:
     def _simulate(self, kPL: float = 0.05, n: int = 20, tr: float = 3.0) -> dict:
         return simulate_hp_exchange(kPL=kPL, n_timepoints=n, tr_s=tr)
 
-    def test_1d_recovers_known_kPL(self):
-        """Simulate then fit: recovered kPL should be within 10 % of truth."""
-        kPL_true = 0.05
-        sim = self._simulate(kPL=kPL_true, n=20, tr=3.0)
-        result = fit_kPL(
-            sim["pyruvate_signal"],
-            sim["lactate_signal"],
-            tr_s=3.0,
-            outdir="",
-        )
-        assert abs(result["kPL_map"] - kPL_true) / kPL_true < 0.10, (
-            f"Recovered kPL={result['kPL_map']:.4f} deviates >10% from true={kPL_true}"
-        )
+    @pytest.mark.parametrize("kPL_true", [0.01, 0.02, 0.05, 0.1, 0.2])
+    def test_1d_recovers_known_kPL_from_ode_data(self, kPL_true):
+        """Fit on solve_ivp-generated (not self-simulated) data is unbiased.
+
+        Before the exact-propagator fix kPL=0.05 was recovered as ~0.040.
+        """
+        pyr, lac = _ode_reference(kPL_true, n=20, tr_s=3.0)
+        result = fit_kPL(pyr, lac, tr_s=3.0, outdir="")
+        assert result["kPL_map"] == pytest.approx(kPL_true, rel=1e-4)
+        assert result["r2_map"] == pytest.approx(1.0, abs=1e-8)
 
     def test_zero_lactate_gives_near_zero_kPL(self):
         """All-zero lactate signal should yield kPL near zero."""
