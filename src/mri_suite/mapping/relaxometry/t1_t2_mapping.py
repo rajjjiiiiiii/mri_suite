@@ -61,6 +61,7 @@ import numpy as np
 from scipy.optimize import curve_fit, nnls
 
 from mri_suite.core.io import load_ants, save_nifti
+from mri_suite.core.parallel import map_voxels
 
 logger = logging.getLogger(__name__)
 
@@ -460,6 +461,7 @@ def _run_fitting(
     im_arr: np.ndarray,
     mask: np.ndarray,
     val_max_ms: float,
+    n_jobs: int | None = None,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Iterate over masked voxels and collect fitted parameters.
@@ -476,18 +478,16 @@ def _run_fitting(
     errors  = np.zeros((nx, ny, nz, spec.n_params), dtype=np.float32)
     val_map = np.zeros((nx, ny, nz), dtype=np.float32)
 
-    voxel_coords = np.argwhere(mask)
-    n_voxels = len(voxel_coords)
+    n_voxels = int(mask.sum())
     ptype = spec.param_type.upper()
     logger.info(f"[{spec.tag.upper()}] Fitting {n_voxels:,} voxels ({ptype}) …")
 
-    for idx, (x, y, z) in enumerate(voxel_coords):
-        if idx % 50_000 == 0 and idx > 0:
-            logger.info(f"  {idx:,} / {n_voxels:,}")
-        popt, perr, primary = _fit_pixel(spec, x_data, im_arr[x, y, z, :])
-        params[x, y, z]  = popt
-        errors[x, y, z]  = perr
-        val_map[x, y, z] = primary
+    fits = map_voxels(_fit_pixel, im_arr[mask], before=(spec, x_data),
+                      n_jobs=n_jobs, label=spec.tag.upper())
+    if n_voxels:
+        params[mask]  = np.stack([f[0] for f in fits])
+        errors[mask]  = np.stack([f[1] for f in fits])
+        val_map[mask] = np.array([f[2] for f in fits], dtype=np.float64)
 
     val_map = np.clip(val_map, 0.0, val_max_ms)
     val_map[~mask] = 0.0
@@ -600,6 +600,7 @@ def calculate_t1(
     outdir: str = "./",
     t1_max_ms: float = 10_000.0,
     mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Fit a pixel-wise T1 map from a 4-D NIfTI image.
@@ -621,6 +622,10 @@ def calculate_t1(
         Upper clipping limit for T1 (ms).
     mask : np.ndarray or None
         Boolean (x, y, z).  Defaults to max(signal) > 0.
+
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
@@ -662,7 +667,7 @@ def calculate_t1(
         mask = im_arr.max(axis=-1) > 0
 
     params, errors, t1_map, t1std = _run_fitting(
-        spec, x_data, im_arr, mask, t1_max_ms
+        spec, x_data, im_arr, mask, t1_max_ms, n_jobs=n_jobs
     )
 
     return _save_and_return(
@@ -684,6 +689,7 @@ def calculate_t2(
     outdir: str = "./",
     t2_max_ms: float = 2_000.0,
     mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Fit a pixel-wise T2 / T2* map from a 4-D NIfTI image.
@@ -710,6 +716,10 @@ def calculate_t2(
         Upper clipping limit for T2 / T2* (ms).  Default 2 000 ms.
     mask : np.ndarray or None
         Boolean (x, y, z).  Defaults to max(signal) > 0.
+
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
@@ -749,7 +759,7 @@ def calculate_t2(
         mask = im_arr.max(axis=-1) > 0
 
     params, errors, t2_map, t2std = _run_fitting(
-        spec, x_data, im_arr, mask, t2_max_ms
+        spec, x_data, im_arr, mask, t2_max_ms, n_jobs=n_jobs
     )
 
     # For NNLS, extract MWF / IEWF from the packed popt tail

@@ -1,0 +1,41 @@
+# Example cohort pipeline:  mri-suite run examples/pipeline.yaml --dry-run
+#
+# Runs T1 (inversion recovery) and ADC/IVIM maps for every subject (and
+# session) in a BIDS dataset.  Outputs go to <root>/derivatives/mri-suite/
+# <subject>[/<session>]/<step>/, each with a provenance.json; rerunning skips
+# steps whose inputs and settings have not changed.
+#
+# Placeholders: {root} {output} {subject} {session} {subject_dir} {prefix}
+#               {steps[NAME]}  (output folder of an earlier step)
+# See `python -c "import mri_suite.pipeline as p; help(p)"` for the full format.
+
+name: relaxometry-diffusion
+root: /path/to/bids_dataset          # relative paths are taken from this file's folder
+# output: /path/to/bids_dataset/derivatives/mri-suite
+# subjects: [sub-01, sub-02]         # default: every sub-* folder in root
+# sessions: [ses-baseline]           # default: every ses-* folder
+
+steps:
+  - name: t1
+    function: mapping.relaxometry.t1_t2_mapping.calculate_t1
+    inputs:
+      input_image: "{subject_dir}/anat/{prefix}_*IRT1.nii.gz"   # glob: must match one file
+    params:
+      model: ir4
+      acq_params: {ti: [100, 300, 600, 1000, 2000, 3000]}
+      t1_max_ms: 5000
+
+  - name: adc
+    function: mapping.diffusion.dwi_mapping.calculate_adc
+    inputs:
+      input_image: "{subject_dir}/dwi/{prefix}_dwi.nii.gz"
+    params:
+      b_vals: [0, 50, 100, 200, 500, 1000]
+
+  - name: ivim
+    function: mapping.diffusion.dwi_mapping.calculate_ivim
+    inputs:
+      input_image: "{subject_dir}/dwi/{prefix}_dwi.nii.gz"
+    params:
+      b_vals: [0, 50, 100, 200, 500, 1000]
+      ivim_split_b: 200

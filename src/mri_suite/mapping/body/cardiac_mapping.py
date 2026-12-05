@@ -73,6 +73,7 @@ from scipy.optimize import curve_fit
 
 from mri_suite.core.fitting import loglinear_r2star
 from mri_suite.core.io import image_geometry, save_nifti
+from mri_suite.core.parallel import map_voxels
 
 if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
     import matplotlib.pyplot as plt
@@ -216,6 +217,7 @@ def fit_molli_t1(
     mask: np.ndarray | None = None,
     outdir: str = "./",
     method: str = "MOLLI",
+    n_jobs: int | None = None,
 ) -> dict:
     """Fit pixel-wise T1 map from MOLLI (or ShMOLLI) inversion-recovery data.
 
@@ -233,6 +235,10 @@ def fit_molli_t1(
         ``"MOLLI"`` (default) or ``"ShMOLLI"``.  Both use the same 3-parameter
         fit.  A full ShMOLLI implementation would additionally filter TI points
         where TI >= 3·T1*; this is noted in the output ``method`` field.
+
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
@@ -273,16 +279,11 @@ def fit_molli_t1(
     n_vox = len(vox_coords)
     logger.info("[%s] Fitting %d voxels …", method.upper(), n_vox)
 
-    for cnt, (ix, iy, iz) in enumerate(vox_coords):
-        if cnt % 50_000 == 0 and cnt > 0:
-            logger.info("  %d / %d", cnt, n_vox)
-        sig = data[ix, iy, iz, :].astype(np.float64)
-        t1c, t1s, A, B, fq = _fit_molli_pixel(ti, sig)
-        t1_map[ix, iy, iz]          = t1c
-        t1star_map[ix, iy, iz]      = t1s
-        A_map[ix, iy, iz]           = A
-        B_map[ix, iy, iz]           = B
-        fit_quality_map[ix, iy, iz] = fq
+    signals = data[mask].astype(np.float64)             # (n_vox, n_ti), C order
+    fits = np.asarray(map_voxels(_fit_molli_pixel, signals, before=(ti,),
+                                 n_jobs=n_jobs, label=method.upper()), dtype=np.float64)
+    if n_vox:
+        t1_map[mask], t1star_map[mask], A_map[mask], B_map[mask], fit_quality_map[mask] = fits.T
 
     t1_map = np.clip(t1_map, 0.0, 5000.0)
     t1_map[~mask] = 0.0

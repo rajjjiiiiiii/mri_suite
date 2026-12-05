@@ -32,6 +32,12 @@ dependencies = [
 
     # ── Progress reporting ───────────────────────────────────────────────────
     "tqdm>=4.66",
+
+    # ── Parallel voxel-wise fitting (mri_suite.core.parallel) ───────────────
+    "joblib>=1.4",
+
+    # ── Pipeline files (mri_suite.pipeline) ─────────────────────────────────
+    "pyyaml>=6.0",
 ]
 
 [project.optional-dependencies]
@@ -46,7 +52,6 @@ dl = [
 # Faster NODDI dictionary builds and parallel voxel loops
 accel = [
     "numba>=0.60",          # JIT Watson convolution (NODDI speedup)
-    "joblib>=1.4",          # parallel voxel-loop backend
 ]
 
 # Jupyter / notebook support
