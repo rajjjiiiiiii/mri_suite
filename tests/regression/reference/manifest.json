@@ -1,0 +1,578 @@
+{
+  "SchemaVersion": 1,
+  "Seed": 20261204,
+  "Shape": [
+    8,
+    8,
+    2
+  ],
+  "Cases": {
+    "adc": {
+      "File": "adc.npz",
+      "SHA256": "363c295fff3acdefda9b585dda971d6bd9085506313548ae9b3888a9954984e0",
+      "Function": "dwi_mapping.calculate_adc",
+      "Outputs": [
+        "adc",
+        "adc_msk",
+        "adc_std",
+        "s0"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "asl_pcasl": {
+      "File": "asl_pcasl.npz",
+      "SHA256": "cb18de481c81c39eff148eab0fb8e18f551e0dfd7d6efb1e37a6290a8e264340",
+      "Function": "asl_mapping.calculate_cbf[pcasl]",
+      "Outputs": [
+        "att",
+        "cbf",
+        "cbf_msk"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "cardiac_t2star": {
+      "File": "cardiac_t2star.npz",
+      "SHA256": "760d12eb257fdb00889b7bea9c6081b2069ce45024fdb47b6cb89ecfebbe4e03",
+      "Function": "cardiac_mapping.fit_t2star",
+      "Outputs": [
+        "r2star_map",
+        "s0_map",
+        "t2star_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "dki": {
+      "File": "dki.npz",
+      "SHA256": "abe1c5a81c3c6784cad2eb1accba8a89b368cba012689777b5f15d2f5c65e48d",
+      "Function": "dwi_mapping.calculate_dki",
+      "Outputs": [
+        "K",
+        "adc",
+        "mk"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "dti": {
+      "File": "dti.npz",
+      "SHA256": "286541e83de732e68a835b4610414028fd950a05e85ea44166b56f0e42d7f061",
+      "Function": "dwi_mapping.calculate_dti",
+      "Outputs": [
+        "AD",
+        "FA",
+        "MD",
+        "RD",
+        "dti_msk",
+        "tensor"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "ivim": {
+      "File": "ivim.npz",
+      "SHA256": "838cabbb91e361a4f1cece3b262bbac1d357631eb77126863105e75fe39866ae",
+      "Function": "dwi_mapping.calculate_ivim",
+      "Outputs": [
+        "D",
+        "D_star",
+        "d_msk",
+        "f",
+        "s0"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "liver_pdff_complex": {
+      "File": "liver_pdff_complex.npz",
+      "SHA256": "137081514a788b884e7bdb0d100e1c098f93af103fcc2cb92dfcefe5c452b32d",
+      "Function": "liver_mapping.compute_pdff_dixon[complex]",
+      "Outputs": [
+        "fat_map",
+        "field_map_hz",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:34:36+00:00"
+      }
+    },
+    "liver_pdff_dixon": {
+      "File": "liver_pdff_dixon.npz",
+      "SHA256": "56a5263e2616c6c44f56b69522ccc5415073744318037c1ebde5744add274533",
+      "Function": "liver_mapping.compute_pdff_dixon",
+      "Outputs": [
+        "fat_map",
+        "field_map_hz",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:26:42+00:00"
+      }
+    },
+    "liver_r2star": {
+      "File": "liver_r2star.npz",
+      "SHA256": "48a655ece8c8662792206ca1e213df073baace5d3affe6cc81d3110ade68149c",
+      "Function": "liver_mapping.fit_r2star",
+      "Outputs": [
+        "r2star_map",
+        "r2star_std_map",
+        "s0_map",
+        "t2star_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "molli": {
+      "File": "molli.npz",
+      "SHA256": "e10a78721318bc54806058bfba56a8bd1231a1e0f4ec983f08b7a17a0a0fec91",
+      "Function": "cardiac_mapping.fit_molli_t1",
+      "Outputs": [
+        "A_map",
+        "B_map",
+        "fit_quality_map",
+        "t1_map",
+        "t1star_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "mtr": {
+      "File": "mtr.npz",
+      "SHA256": "d08a7c6f9578534cfcffdff6120625118a4998327254186123f593c1c31b489c",
+      "Function": "mt_mapping.calculate_mtr",
+      "Outputs": [
+        "m0",
+        "msat",
+        "mtr"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "pdff": {
+      "File": "pdff.npz",
+      "SHA256": "75db3db2ee5d0e3102519d4ea4ccddc888d543faf2196609bb27f316c876a1ea",
+      "Function": "pdff_mapping.fit_pdff_multiecho",
+      "Outputs": [
+        "fat_map",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:26:42+00:00"
+      }
+    },
+    "pdff_3point": {
+      "File": "pdff_3point.npz",
+      "SHA256": "4ee9cd7e7ca113e6189eaef383673c2b99fdc1ab788f3780f0486852187e161d",
+      "Function": "pdff_mapping.fit_pdff_3point",
+      "Outputs": [
+        "fat_map",
+        "pdff_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:21:45+00:00"
+      }
+    },
+    "pdff_complex": {
+      "File": "pdff_complex.npz",
+      "SHA256": "42f016b04c33c5308dbf48a0a8727726b27ac63526bb1fb715e1de9060334e37",
+      "Function": "pdff_mapping.fit_pdff_complex_multipeak",
+      "Outputs": [
+        "fat_map",
+        "field_map_hz",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:33:04+00:00"
+      }
+    },
+    "pdff_ideal": {
+      "File": "pdff_ideal.npz",
+      "SHA256": "1acbfdcbaefbcf8a351eb9f06fae985a607e6a6ca492bc2e4e1d74e79b9c6aa1",
+      "Function": "pdff_mapping.fit_pdff_ideal",
+      "Outputs": [
+        "fat_map",
+        "field_map_hz",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:33:04+00:00"
+      }
+    },
+    "pdff_magnitude_multipeak": {
+      "File": "pdff_magnitude_multipeak.npz",
+      "SHA256": "3b262993c9148b85386a6dcad71b21566c13d84e8324b831530b9181de01aa57",
+      "Function": "pdff_mapping.fit_pdff_magnitude_multipeak",
+      "Outputs": [
+        "fat_map",
+        "pdff_map",
+        "r2star_map",
+        "water_map"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.1.dev0+g188ea6745.d20261205",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:26:42+00:00"
+      }
+    },
+    "t1_ir": {
+      "File": "t1_ir.npz",
+      "SHA256": "b37a948a8418a3bc3ea0405d52d0a39860f4fbefa6385e02d112727c2990bc55",
+      "Function": "t1_t2_mapping.calculate_t1[ir4]",
+      "Outputs": [
+        "errors",
+        "params",
+        "t1",
+        "t1msk",
+        "t1std"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "t1_vfa": {
+      "File": "t1_vfa.npz",
+      "SHA256": "a77bbb1d236ffbe9ba002d16774ab28b67749546dd0cb4e7c64f25ccfa8c6ffc",
+      "Function": "t1_t2_mapping.calculate_t1[vfa]",
+      "Outputs": [
+        "errors",
+        "params",
+        "t1",
+        "t1msk",
+        "t1std"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "t2_se": {
+      "File": "t2_se.npz",
+      "SHA256": "6890d6add39690be187065e860194477a0e378118cff00696d2082069232ab24",
+      "Function": "t1_t2_mapping.calculate_t2[t2se]",
+      "Outputs": [
+        "errors",
+        "params",
+        "t2",
+        "t2msk",
+        "t2std"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    },
+    "t2_star": {
+      "File": "t2_star.npz",
+      "SHA256": "bb2b210ceb2f849393a42d8b554f823d6128b0b76783d13a9c29490cfd723122",
+      "Function": "t1_t2_mapping.calculate_t2[t2s]",
+      "Outputs": [
+        "errors",
+        "params",
+        "t2",
+        "t2msk",
+        "t2std"
+      ],
+      "GeneratedWith": {
+        "Version": "2.1.0",
+        "GitCommit": "188ea6745505628d1c15325d41788e8c5ab7efed",
+        "GitDirty": true,
+        "Python": "3.12.16",
+        "Platform": "macOS-27.2.1-arm64-arm-64bit",
+        "Dependencies": {
+          "numpy": "2.0.1",
+          "scipy": "1.17.1",
+          "antspyx": "0.5.4",
+          "nibabel": "5.4.2",
+          "pydicom": "3.0.2",
+          "lmfit": "1.3.4",
+          "pandas": "3.0.3"
+        },
+        "CreatedAt": "2026-12-05T00:17:15+00:00"
+      }
+    }
+  }
+}

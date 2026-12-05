@@ -10,11 +10,11 @@ All methods return a ratio map: actual_FA / nominal_FA (dimensionless).
 Values near 1.0 indicate accurate flip angles; values > 1 = higher-than-
 nominal FA (typically at field hotspots); < 1 = lower-than-nominal FA.
 
-Methods
--------
-  double_angle      Classic double-angle method (DAM) — simple and robust
-  afi               Actual Flip angle Imaging (AFI) — fast 3-D
-  dream             DREAM — fastest, single TR, SAR efficient
+Methods:
+
+- `double_angle`: Classic double-angle method (DAM) — simple and robust
+- `afi`: Actual Flip angle Imaging (AFI) — fast 3-D
+- `dream`: DREAM — fastest, single TR, SAR efficient
 
 References
 ----------
