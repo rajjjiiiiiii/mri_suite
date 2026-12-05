@@ -1385,6 +1385,8 @@ class QuantSummary:
             Which column a module ``t1_map`` (from ``fit_molli_t1``) is
             stored under.  Default ``"native"``.
 
+        Notes
+        -----
         The T1 fitting ``method`` (e.g. "MOLLI") is added as the
         ``t1_method`` extra column when present.
 
