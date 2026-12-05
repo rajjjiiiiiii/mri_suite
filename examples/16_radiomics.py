@@ -10,12 +10,15 @@ Pipeline stages
 ---------------
   1.  Load T1 map and tumour ROI mask (NIfTI via ANTs)
   2.  First-order IBSI features — mean, std, skewness, kurtosis, entropy,
-      energy, and percentiles (P10, P25, P50, P75, P90)
+      energy, uniformity, median, P10, P90 and IQR
   3.  GLCM Haralick texture features — contrast, correlation, homogeneity,
-      energy, ASM, dissimilarity (averaged over 13 directions, 64 grey levels)
+      energy, ASM, dissimilarity (2-D, middle axial slice, 4 in-plane
+      angles averaged, 64 grey levels)
   4.  Shape features — volume (mm³), surface area (mm²), sphericity,
-      elongation, flatness, maximum 3-D diameter
-  5.  Wavelet features — pywt Haar DWT decomposition, per-subband statistics
+      elongation, flatness, maximum 3-D diameter, minor/least axis
+  5.  Wavelet features — multi-level pywt Haar DWT, per-level/per-subband
+      statistics
+      (requires the optional ``PyWavelets`` package)
   6.  RoiRadiomics class — compute all feature groups, save CSV, convert to
       pandas DataFrame
   7.  Multi-ROI loop (tumour core, whole tumour, peri-tumoural oedema)
@@ -29,26 +32,36 @@ Physics background
 
   GLCM (Grey-Level Co-occurrence Matrix, Haralick 1973): a 2-D histogram
   P(i,j) counting how often intensity level i appears adjacent to level j
-  within a specified displacement vector δ.  For 3-D volumes the standard
-  uses 13 unique directions (all face-, edge-, and corner-adjacent pairs);
-  features are averaged across directions for rotation invariance.
+  within a specified displacement vector δ.  The full IBSI 3-D definition
+  uses 13 directions; mri_suite's ``glcm_features`` uses a simpler 2-D
+  approximation — the middle axial slice, 4 in-plane angles
+  (0°, 45°, 90°, 135°) — and averages features across angles.
 
   With a 64-bin grey-level discretisation:
     Contrast   = Σ(i,j) (i-j)² P(i,j)
     Correlation = Σ(i,j) [(i-μ_i)(j-μ_j) / (σ_i σ_j)] P(i,j)
     Homogeneity = Σ(i,j) P(i,j) / (1 + |i-j|)
-    Energy      = Σ(i,j) P(i,j)²         (= ASM, Angular Second Moment)
+    ASM         = Σ(i,j) P(i,j)²         (Angular Second Moment)
+    Energy      = sqrt(ASM)
     Dissimilarity = Σ(i,j) |i-j| P(i,j)
 
-  Shape features are derived from the surface mesh (marching cubes) and
-  inertia tensor eigenvalues (λ₁ ≥ λ₂ ≥ λ₃):
-    Sphericity  = (π^(1/3) · (6V)^(2/3)) / A    (= 1 for a perfect sphere)
-    Elongation  = sqrt(λ₃ / λ₂)
-    Flatness    = sqrt(λ₃ / λ₁)
+  Shape features are derived from the voxelised mask: surface area by
+  counting exposed voxel faces, and axis ratios (IBSI) from the eigenvalues
+  λ_major ≥ λ_minor ≥ λ_least of the covariance matrix of the voxel-centre
+  coordinates (i.e. a PCA of the ROI):
+    Sphericity  = (π^(1/3) · (6V)^(2/3)) / A    (= 1 for a perfect sphere;
+                  face counting over-estimates A, so voxelised spheres
+                  score below 1)
+    Elongation  = sqrt(λ_minor / λ_major)   (1 = sphere, → 0 for a rod)
+    Flatness    = sqrt(λ_least / λ_major)   (1 = sphere, → 0 for a thin disc)
 
-  Wavelet features use a 1-level Haar DWT applied separably along x, y, z
-  to produce 8 sub-bands (LLL, LLH, LHL, LHH, HLL, HLH, HHL, HHH).  First-
-  order statistics are extracted from each sub-band inside the ROI.
+  Wavelet features use a multi-level 3-D DWT (``pywt.wavedecn``): each
+  level splits the previous approximation into 8 sub-bands, named in
+  PyWavelets convention (``aaa`` = approximation in all axes, ``ddd`` =
+  detail in all axes, …).  The 7 detail bands of every level k = 1 … level
+  (1 = finest) are kept, plus ``aaa`` of the coarsest level only.
+  First-order statistics are extracted from each sub-band inside the
+  down-sampled ROI.
 
   Clinical note: in glioma grading (WHO 2021) GLCM energy and T1 enhancement
   radiomic signatures from the tumour core discriminate grade II from IV with
@@ -57,16 +70,18 @@ Physics background
 
 Analysis notes
 --------------
-  - Grey-level discretisation: use a fixed bin-width (e.g. 25 ms for T1 maps)
-    rather than a fixed bin count to preserve absolute intensity meaning.
-    This script uses the ``n_bins=64`` default for illustration.
-  - Normalise the ROI before wavelet decomposition; boundary padding should
-    use ``mode='symmetric'`` to reduce Gibbs ringing artefacts.
+  - Grey-level discretisation: IBSI recommends a fixed bin-width (e.g. 25 ms
+    for T1 maps) to preserve absolute intensity meaning.  mri_suite uses a
+    fixed 64-bin count (not configurable) for both the first-order
+    histogram and the GLCM.
+  - Wavelet decomposition uses PyWavelets' default boundary mode
+    (``symmetric``); it is not configurable from ``wavelet_features``.
   - Shape features require an isotropic or near-isotropic voxel size; resample
     to 1 mm isotropic before computing volume/surface area for consistency
     across scan protocols.
-  - The RoiRadiomics CSV output is IBSI-tagged so feature labels can be
-    cross-referenced directly with the IBSI reference sheet.
+  - The RoiRadiomics CSV output has one ``label`` column followed by
+    group-prefixed feature columns (``first_order_mean``, ``glcm_contrast``,
+    ``shape_volume_mm3``, ``wavelet_L1_aaa_mean`` …).
 """
 
 from __future__ import annotations
@@ -77,6 +92,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 from mri_suite.processing.radiomics import (
+    FEATURE_GROUPS,
     # First-order statistics
     first_order_features,
     # Texture
@@ -152,25 +168,21 @@ print("\n" + "=" * 60)
 print("2. First-order IBSI features")
 print("=" * 60)
 
-# First-order features are computed on the intensity values extracted from
-# within the ROI mask.  IBSI discretises values into N bins before computing
-# entropy and energy; this step uses a 64-bin fixed-count discretisation.
+# First-order features are computed on the finite, non-zero intensity values
+# extracted from within the ROI mask.  Entropy and uniformity use a fixed
+# 64-bin histogram of those values.
 #
 # Feature definitions (IBSI §3.3):
-#   Mean      = (1/N) Σ x_i
-#   Std       = sqrt[ (1/(N-1)) Σ (x_i - μ)² ]
-#   Skewness  = (1/N) Σ [(x_i - μ)/σ]³       — positive = right tail
-#   Kurtosis  = (1/N) Σ [(x_i - μ)/σ]⁴ - 3   — excess kurtosis (0 = Gaussian)
-#   Entropy   = -Σ_k p_k log₂(p_k)            — histogram bin probabilities
-#   Energy    = Σ_k p_k²                       — = e^(-Entropy * log2) for FBN
-#   Percentiles: P10, P25, P50 (median), P75, P90
+#   Mean       = (1/N) Σ x_i
+#   Std        = sqrt[ (1/(N-1)) Σ (x_i - μ)² ]
+#   Skewness   — bias-corrected sample skewness; positive = right tail
+#   Kurtosis   — bias-corrected excess kurtosis (0 = Gaussian)
+#   Entropy    = -Σ_k p_k log₂(p_k)            — histogram bin probabilities
+#   Uniformity = Σ_k p_k²
+#   Energy     = Σ_i x_i²                       — raw intensity energy
+#   Median, P10, P90, IQR (P75 − P25)
 
-fo = first_order_features(
-    image         = t1_arr,
-    mask          = roi_mask,
-    n_bins        = 64,
-    bin_width_ms  = None,   # set to 25.0 for absolute T1-map discretisation
-)
+fo = first_order_features(t1_arr, mask=roi_mask)
 
 print(f"\n  Mean:       {fo['mean']:.2f} ms")
 print(f"  Std:        {fo['std']:.2f} ms")
@@ -180,11 +192,13 @@ print(f"  Kurtosis:   {fo['kurtosis']:.4f}  "
       f"({'leptokurtic: heterogeneous ROI' if fo['kurtosis'] > 0 else 'platykurtic'})")
 print(f"  Entropy:    {fo['entropy']:.4f} bits  "
       f"(higher = more heterogeneous texture)")
-print(f"  Energy:     {fo['energy']:.6f}  (lower = more uniform intensity)")
+print(f"  Uniformity: {fo['uniformity']:.6f}  (higher = more uniform intensity)")
+print(f"  Energy:     {fo['energy']:.4e}  (Σ x², scales with ROI size)")
 print(f"\n  Percentiles:")
-for pct in [10, 25, 50, 75, 90]:
-    print(f"    P{pct:2d}: {fo[f'p{pct}']:.1f} ms")
-print(f"\n  IQR (P75-P25): {fo['p75'] - fo['p25']:.1f} ms  "
+print(f"    P10: {fo['p10']:.1f} ms")
+print(f"    P50: {fo['median']:.1f} ms  (median)")
+print(f"    P90: {fo['p90']:.1f} ms")
+print(f"\n  IQR (P75-P25): {fo['interquartile_range']:.1f} ms  "
       f"(robust spread, not influenced by outliers)")
 
 
@@ -196,9 +210,11 @@ print("\n" + "=" * 60)
 print("3. GLCM Haralick texture features")
 print("=" * 60)
 
-# The GLCM is built for 13 3-D displacement directions (δ=1 voxel spacing),
-# then averaged across directions for rotation invariance.
-# Grey-level matrix is 64×64 (n_levels=64).
+# For 3-D input the GLCM is built on the middle axial slice only, for each
+# (distance, angle) pair, then features are averaged.  Each matrix is
+# symmetrised and normalised to sum to 1; grey levels are fixed at 64×64.
+# NOTE: only the middle slice is used — if the ROI does not intersect it,
+# the GLCM is empty.  Crop the volume around the ROI first if needed.
 #
 # Contrast:     high values → large local intensity variations (heterogeneous)
 # Correlation:  ≈1 → grey levels of adjacent voxels are strongly correlated
@@ -207,12 +223,10 @@ print("=" * 60)
 # Dissimilarity: similar to contrast but linear rather than squared difference
 
 glcm = glcm_features(
-    image     = t1_arr,
+    t1_arr,
     mask      = roi_mask,
-    n_levels  = 64,
-    delta     = 1,      # displacement = 1 voxel
-    symmetric = True,   # symmetrise P(i,j) with P(j,i) per IBSI
-    normalise = True,   # each co-occurrence matrix sums to 1
+    distances = [1],                                     # displacement = 1 pixel
+    angles    = [0.0, np.pi / 4, np.pi / 2, 3 * np.pi / 4],  # default set
 )
 
 print(f"\n  Contrast:      {glcm['contrast']:.4f}  "
@@ -221,8 +235,8 @@ print(f"  Correlation:   {glcm['correlation']:.4f}  "
       f"(near 1 → smooth gradient structure)")
 print(f"  Homogeneity:   {glcm['homogeneity']:.4f}  "
       f"(near 1 → uniform neighbourhood)")
-print(f"  Energy (ASM):  {glcm['energy']:.6f}  "
-      f"(sqrt(ASM) = angular second moment)")
+print(f"  Energy:        {glcm['energy']:.6f}  (= sqrt(ASM))")
+print(f"  ASM:           {glcm['asm']:.6f}  (angular second moment)")
 print(f"  Dissimilarity: {glcm['dissimilarity']:.4f}")
 print(f"\n  Clinical note: in glioblastoma, GLCM energy < 0.002 and contrast")
 print(f"  > 300 are associated with aggressive tumour phenotype (WHO grade IV).")
@@ -238,36 +252,38 @@ print("4. Shape features")
 print("=" * 60)
 
 # Shape features are derived from the binary ROI mask using:
-#   - Marching cubes surface mesh (volume, surface area)
-#   - Inertia tensor eigenvalues (elongation, flatness)
-#   - Pairwise Euclidean distances between surface mesh vertices (max diameter)
+#   - Voxel counting (volume) and exposed-face counting (surface area)
+#   - PCA of voxel coordinates: eigenvalues λ_major ≥ λ_minor ≥ λ_least of
+#     the coordinate covariance matrix (elongation, flatness — IBSI)
+#   - Pairwise distances between (up to 500 sampled) surface voxels
+#     (max diameter)
+#   - The same PCA for minor / least axis = 2·√λ (= 2·std along axes 2, 3).
+#     Note IBSI defines the axis lengths as 4·√λ, so these are half the IBSI
+#     values; double them when comparing against IBSI reference results.
 #
 # Sphericity = (π^(1/3) · (6V)^(2/3)) / A
 #   = 1 for a perfect sphere; decreases with irregular geometry.
 #   Values < 0.7 suggest lobulated or infiltrative margin.
 #
-# Elongation  = sqrt(λ₃/λ₂)   where λ₁ ≥ λ₂ ≥ λ₃ are inertia eigenvalues
-# Flatness    = sqrt(λ₃/λ₁)
-#   Near 1 → compact, near 0 → disc/needle-like shape.
+# Elongation  = sqrt(λ_minor/λ_major)   1 = round cross-section, → 0 = rod
+# Flatness    = sqrt(λ_least/λ_major)   1 = sphere,              → 0 = disc
 
-shp = shape_features(
-    mask        = roi_mask,
-    voxel_mm    = vox_mm,
-    mesh_method = "marching_cubes",    # alternative: "voxel_counting"
-)
+shp = shape_features(roi_mask, spacing=tuple(vox_mm))
 
 print(f"\n  Volume:        {shp['volume_mm3']:.1f} mm³  "
       f"({shp['volume_mm3']/1000:.2f} cm³)")
 print(f"  Surface area:  {shp['surface_area_mm2']:.1f} mm²")
 print(f"  Sphericity:    {shp['sphericity']:.4f}  "
       f"({'compact tumour' if shp['sphericity'] > 0.7 else 'irregular / infiltrative margin'})")
-print(f"  Elongation:    {shp['elongation']:.4f}  "
-      f"(near 1 = equi-axial, near 0 = rod-like)")
-print(f"  Flatness:      {shp['flatness']:.4f}  "
-      f"(near 1 = equi-axial, near 0 = disc-like)")
+print(f"  Elongation:    {shp['elongation']:.4f}")
+print(f"  Flatness:      {shp['flatness']:.4f}")
 print(f"  Max diameter:  {shp['max_diameter_mm']:.1f} mm  "
-      f"(longest axis across surface vertices)")
-print(f"\n  Compactness (V / A^1.5): {shp['compactness']:.6f}")
+      f"(longest distance between sampled surface voxels)")
+print(f"  Minor axis:    {shp['minor_axis_mm']:.1f} mm")
+print(f"  Least axis:    {shp['least_axis_mm']:.1f} mm")
+# Compactness is not returned by shape_features; derive it from V and A.
+compactness = shp['volume_mm3'] / shp['surface_area_mm2'] ** 1.5
+print(f"\n  Compactness (V / A^1.5): {compactness:.6f}")
 print(f"  Clinical note: tumours with sphericity > 0.85 tend to be meningiomas")
 print(f"  or well-encapsulated metastases; low sphericity < 0.5 is a red flag")
 print(f"  for high-grade glioma with infiltrative borders (Louis 2021).")
@@ -278,46 +294,66 @@ print(f"  for high-grade glioma with infiltrative borders (Louis 2021).")
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 60)
-print("5. Wavelet features (Haar 1-level DWT)")
+print("5. Wavelet features (Haar 2-level DWT)")
 print("=" * 60)
 
-# A 1-level separable Haar DWT decomposes the 3-D image into 8 sub-bands:
-#   LLL — low-pass in all three dimensions (approximation)
-#   LLH, LHL, HLL, LHH, HLH, HHL, HHH — combinations of high-pass (H)
-#       and low-pass (L) filters encoding edges and textures at multiple
-#       orientations.
+# Each level of a separable Haar DWT splits the 3-D image into 8 sub-bands,
+# named in PyWavelets convention ('a' = approximation/low-pass,
+# 'd' = detail/high-pass, one letter per axis):
+#   aaa — low-pass in all three dimensions (approximation, ≈ "LLL")
+#   aad, ada, add, daa, dad, dda, ddd — combinations of high- and low-pass
+#       filters encoding edges and textures at different orientations.
+# With level=2 the level-1 approximation is decomposed again (IBSI decimated
+# wavelet filtering), so we get 7 detail bands at L1 (finest, ~2 voxels),
+# 7 detail bands at L2 (~4 voxels), and the L2 approximation 'aaa' only —
+# 15 sub-bands in total.
 #
-# First-order statistics (mean, std, energy) are extracted from each sub-band
-# within the ROI after applying the same mask (resampled to the sub-band grid
-# by nearest-neighbour interpolation).
+# The full first-order feature set (mean, std, skewness, energy, …) is
+# extracted from each sub-band within the ROI after applying the same mask
+# (down-sampled to the sub-band grid by nearest-neighbour interpolation).
+# Keys are 'wavelet_L<k>_<subband>_<stat>', e.g. 'wavelet_L1_ddd_energy'.
+#
+# Requires the optional PyWavelets package; without it wavelet_features
+# logs a warning and returns an empty dict.
 #
 # Wavelet features capture multi-scale texture information not available in
 # direct first-order or GLCM features.  The HHH sub-band is sensitive to
 # point-like heterogeneities; LLL captures coarse-scale intensity gradients.
 
-wav = wavelet_features(
-    image    = t1_arr,
-    mask     = roi_mask,
-    wavelet  = "haar",
-    level    = 1,
-    mode     = "symmetric",   # boundary padding mode
-    stats    = ["mean", "std", "energy", "skewness"],
-)
+WAV_LEVEL = 2
+wav = wavelet_features(t1_arr, mask=roi_mask, wavelet="haar", level=WAV_LEVEL)
 
-print(f"\n  Sub-band statistics (Haar level-1):")
-subband_order = ["LLL", "LLH", "LHL", "LHH", "HLL", "HLH", "HHL", "HHH"]
-for sb in subband_order:
-    m   = wav[f"{sb}_mean"]
-    s   = wav[f"{sb}_std"]
-    en  = wav[f"{sb}_energy"]
-    sk  = wav[f"{sb}_skewness"]
-    print(f"    {sb}: mean={m:8.2f}  std={s:7.2f}  "
-          f"energy={en:.4e}  skew={sk:+.3f}")
+if not wav:
+    print("\n  Wavelet features unavailable (PyWavelets not installed) — skipping.")
+else:
+    detail_bands = ["aad", "ada", "add", "daa", "dad", "dda", "ddd"]
+    for lvl in range(1, WAV_LEVEL + 1):
+        print(f"\n  Sub-band statistics (Haar level {lvl}):")
+        bands = detail_bands + (["aaa"] if lvl == WAV_LEVEL else [])
+        if not any(f"wavelet_L{lvl}_{sb}_mean" in wav for sb in bands):
+            # The mask is down-sampled 2× per level, so small ROIs can vanish.
+            print(f"    (ROI has too few voxels at this scale — no statistics)")
+            continue
+        for sb in bands:
+            key = f"wavelet_L{lvl}_{sb}"
+            if f"{key}_mean" not in wav:
+                continue   # too few ROI voxels in this sub-band
+            m   = wav[f"{key}_mean"]
+            s   = wav[f"{key}_std"]
+            en  = wav[f"{key}_energy"]
+            sk  = wav[f"{key}_skewness"]
+            print(f"    L{lvl} {sb}: mean={m:8.2f}  std={s:7.2f}  "
+                  f"energy={en:.4e}  skew={sk:+.3f}")
 
-print(f"\n  Note: LLL mean should approximate the direct first-order mean")
-print(f"  (both ≈ {fo['mean']:.1f} ms for a single-level decomposition).")
-print(f"  High HHH energy indicates fine-scale heterogeneity — a marker")
-print(f"  of tumour micro-architecture complexity.")
+    # The orthonormal 3-D Haar approximation is scaled by (√2)³ = 2√2 per
+    # level relative to the input intensities, i.e. by 8 at level 2.
+    aaa_key = f"wavelet_L{WAV_LEVEL}_aaa_mean"
+    if aaa_key in wav:
+        scale = 2 ** (1.5 * WAV_LEVEL)
+        print(f"\n  Note: L{WAV_LEVEL} aaa mean / {scale:.0f} = {wav[aaa_key] / scale:.1f} ms "
+              f"should approximate the direct first-order mean ({fo['mean']:.1f} ms).")
+    print(f"  High L1 ddd energy indicates fine-scale heterogeneity — a marker")
+    print(f"  of tumour micro-architecture complexity.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -329,28 +365,25 @@ print("6. RoiRadiomics — compute all features, save CSV, DataFrame")
 print("=" * 60)
 
 # RoiRadiomics bundles first_order, glcm, shape, and wavelet into a single
-# call and adds IBSI-compliant feature tags and metadata columns.
+# call and returns a flat dict with group-prefixed keys.  The only metadata
+# it carries is the ROI ``label`` (written as the first CSV/DataFrame
+# column); subject/session IDs are attached later via QuantSummary.
 
 rr = RoiRadiomics(
-    image          = t1_arr,
-    mask           = roi_mask,
-    voxel_mm       = vox_mm,
-    subject_id     = SUBJECT_ID,
-    session_id     = SESSION_ID,
-    roi_label      = "tumour_core",
-    image_modality = "T1_map_ms",
-    n_bins         = 64,
-    wavelet        = "haar",
+    t1_arr,
+    roi_mask,
+    spacing = tuple(vox_mm),
+    label   = "tumour_core",
 )
 
-feature_dict = rr.compute()
+feature_dict = rr.compute()          # default: all of FEATURE_GROUPS
 n_features   = len(feature_dict)
 
 csv_path = rr.save_csv(os.path.join(OUTDIR, f"{SUBJECT_ID}_{SESSION_ID}_radiomics.csv"))
 df       = rr.to_dataframe()
 
 print(f"\n  Total features extracted: {n_features}")
-print(f"  Feature groups: {list(rr.feature_groups)}")
+print(f"  Feature groups: {FEATURE_GROUPS}")
 print(f"  CSV saved to: {csv_path}")
 print(f"\n  DataFrame shape: {df.shape}  (1 row × {df.shape[1]} columns)")
 print(f"  First 10 feature names:")
@@ -360,9 +393,7 @@ print(f"  ...")
 
 # The full DataFrame is ready for downstream ML pipelines (e.g. scikit-learn).
 # Drop metadata columns and impute/normalise before fitting a classifier.
-feature_cols = [c for c in df.columns
-                if c not in ("subject_id", "session_id", "roi_label",
-                             "image_modality")]
+feature_cols = [c for c in df.columns if c != "label"]
 print(f"\n  Numeric feature columns: {len(feature_cols)}")
 
 
@@ -400,15 +431,10 @@ for roi_label, mask_path in roi_definitions.items():
     sim_mask = rng_roi.random(t1_arr.shape) > 0.85   # ~15% of voxels in ROI
 
     rr_i = RoiRadiomics(
-        image          = t1_arr,
-        mask           = sim_mask,
-        voxel_mm       = vox_mm,
-        subject_id     = SUBJECT_ID,
-        session_id     = SESSION_ID,
-        roi_label      = roi_label,
-        image_modality = "T1_map_ms",
-        n_bins         = 64,
-        wavelet        = "haar",
+        t1_arr,
+        sim_mask,
+        spacing = tuple(vox_mm),
+        label   = roi_label,
     )
     feat_i = rr_i.compute()
     df_i   = rr_i.to_dataframe()
@@ -448,16 +474,16 @@ print("=" * 60)
 
 qs = QuantSummary()
 
-# Push all scalar features from the primary tumour-core extraction
+# Push all scalar features from the primary tumour-core extraction.
+# add_radiomics accepts the RoiRadiomics instance itself (its cached
+# compute() result is reused) as well as the flat feature dict.
 qs.add_radiomics(
-    feature_dict = feature_dict,
+    result       = rr,
     subject_id   = SUBJECT_ID,
     session_id   = SESSION_ID,
     roi_label    = "tumour_core",
     extra_cols   = {
         "image_modality": "T1_map_ms",
-        "n_bins":         64,
-        "wavelet":        "haar",
         "roi_vox":        int(roi_mask.sum()),
         "roi_vol_mm3":    float(roi_vol_mm3),
     },
@@ -535,18 +561,15 @@ for subj in cohort:
         sim_vox  = np.array([1.0, 1.0, 1.0])
 
         rr_s = RoiRadiomics(
-            image          = sim_t1,
-            mask           = sim_roi,
-            voxel_mm       = sim_vox,
-            subject_id     = sub_id,
-            session_id     = ses_id,
-            roi_label      = "tumour_core",
-            image_modality = "T1_map_ms",
+            sim_t1,
+            sim_roi,
+            spacing = tuple(sim_vox),
+            label   = "tumour_core",
         )
         feat_s = rr_s.compute()
 
         cohort_qs.add_radiomics(
-            feature_dict = feat_s,
+            result       = feat_s,
             subject_id   = sub_id,
             session_id   = ses_id,
             roi_label    = "tumour_core",
