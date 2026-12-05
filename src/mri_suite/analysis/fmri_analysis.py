@@ -115,6 +115,8 @@ from scipy import signal as sp_signal
 from scipy.stats import norm as sp_norm
 from scipy.stats import t as sp_t
 
+from mri_suite.core.io import load_ants, save_nifti, to_ants
+
 logger = logging.getLogger(__name__)
 
 __all__ = [
@@ -148,8 +150,9 @@ _HEAD_RADIUS_MM = 50.0
 # ============================================================================
 
 def _load_image(path: str):
-    im = ants.image_read(path)
-    return im, im.numpy(), tuple(im.spacing), tuple(im.origin)
+    # all axes: 4-D series keep their volume spacing (TR)
+    im, arr, sp, or_ = load_ants(path, dtype=None, all_axes=True)
+    return im, arr, sp, or_
 
 
 def _load_json(path: str) -> dict:
@@ -158,14 +161,10 @@ def _load_json(path: str) -> dict:
     return json.loads(jp.read_text()) if jp.exists() else {}
 
 
-def _save_nifti(arr: np.ndarray, spacing, origin, outpath: Path,
-                base_json: dict, overrides: dict) -> None:
-    ants.from_numpy(arr.astype(np.float32),
-                    spacing=list(spacing),
-                    origin=list(origin)).to_file(str(outpath))
-    sidecar = {**base_json, **overrides}
-    jp = outpath.with_suffix("").with_suffix(".json")
-    jp.write_text(json.dumps(sidecar, indent=2, default=str))
+def _save_nifti(arr, spacing, origin, out_path, base_json, overrides) -> None:
+    """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
+    save_nifti(arr, out_path, spacing=spacing, origin=origin,
+               sidecar={**base_json, **overrides})
 
 
 def _out(outdir: str, img_path: Path, suffix: str) -> Path:
@@ -364,22 +363,16 @@ def estimate_motion(
     # Reference image
     if reference is not None:
         _, ref_arr, _, _ = _load_image(reference)
-        ref_im = ants.from_numpy(ref_arr.astype(np.float32),
-                                 spacing=list(spacing3),
-                                 origin=list(origin3))
+        ref_im = to_ants(ref_arr.astype(np.float32), spacing3, origin3)
     else:
         ref_arr = arr[..., 0]
-        ref_im  = ants.from_numpy(ref_arr.astype(np.float32),
-                                  spacing=list(spacing3),
-                                  origin=list(origin3))
+        ref_im  = to_ants(ref_arr.astype(np.float32), spacing3, origin3)
 
     corrected[..., 0] = ref_arr
 
     logger.info(f"[Motion] Registering {n_vols} volumes …")
     for v in range(1, n_vols):
-        vol_im = ants.from_numpy(arr[..., v].astype(np.float32),
-                                 spacing=list(spacing3),
-                                 origin=list(origin3))
+        vol_im = to_ants(arr[..., v].astype(np.float32), spacing3, origin3)
         reg = ants.registration(
             fixed   = ref_im,
             moving  = vol_im,

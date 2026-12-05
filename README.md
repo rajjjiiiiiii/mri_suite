@@ -70,6 +70,32 @@ uv sync --extra dev     # pytest, ruff, mypy
 
 ## Module overview
 
+**Package layout** (import paths):
+
+```
+mri_suite/
+  core/          io (load/save with geometry + provenance), provenance, fitting
+  mapping/
+    relaxometry/     t1_t2_mapping
+    diffusion/       dwi_mapping, noddi_mapping
+    perfusion/       asl_mapping, dsc_mapping        (DCE-MRI: mri_suite.dce)
+    exchange/        mt_mapping, cest_mapping
+    spectroscopy/    mrs_mapping, mrsi_mapping
+    body/            liver_mapping, pdff_mapping, cardiac_mapping
+    susceptibility/  qsm_mapping
+  fieldmaps/  processing/  analysis/  methods/  clinical/  io/  dce/
+```
+
+e.g. `from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1`.
+Top-level names (`from mri_suite import calculate_t1`) and the pre-2.1 flat
+paths (`mri_suite.mapping.t1_t2_mapping`, with a `DeprecationWarning` until 3.0)
+still work.
+
+**Image geometry.** Every map is written in the physical space of its input:
+spacing, origin *and* orientation.  Functions that take only NumPy arrays
+(thermometry, hyperpolarized ¹³C, MRSI metabolite maps, group statistics) accept
+`geometry=` — a reference NIfTI path or `mri_suite.core.ImageGeometry`.
+
 | Module | What it does | Key outputs |
 |--------|-------------|-------------|
 | `t1_t2_mapping.py` | T1, T2, T1ρ, T2ρ relaxometry (10 models) | T1/T2 maps (ms), MWF, IEWF |

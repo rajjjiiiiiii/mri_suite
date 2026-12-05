@@ -77,7 +77,7 @@ class TestLazyExports:
         assert mri_suite.b0_hz_to_ppm is hz_to_ppm
 
     def test_same_object_as_submodule(self):
-        from mri_suite.mapping.t1_t2_mapping import calculate_t1
+        from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1
 
         assert mri_suite.calculate_t1 is calculate_t1
 

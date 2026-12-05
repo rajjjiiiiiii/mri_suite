@@ -74,7 +74,6 @@ Quick start
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import warnings
@@ -82,6 +81,8 @@ from pathlib import Path
 
 import ants
 import numpy as np
+
+from mri_suite.core.io import load_ants, save_nifti, to_ants
 
 logger = logging.getLogger(__name__)
 
@@ -138,25 +139,12 @@ __all__ = [
 ]
 
 def _load(path: str) -> tuple[ants.ANTsImage, np.ndarray, tuple, tuple]:
-    im  = ants.image_read(path)
-    arr = im.numpy().astype(np.float32)
-    sp  = tuple(im.spacing[:3])
-    or_ = tuple(im.origin[:3])
-    return im, arr, sp, or_
+    return load_ants(path)
 
 
-def _save(
-    arr:     np.ndarray,
-    sp:      tuple,
-    or_:     tuple,
-    path:    str,
-    meta:    dict | None = None,
-) -> str:
-    ants.from_numpy(
-        arr.astype(np.float32), spacing=list(sp), origin=list(or_)
-    ).to_file(path)
-    jp = Path(path).with_suffix("").with_suffix(".json")
-    jp.write_text(json.dumps(meta or {}, indent=2, default=str))
+def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str,
+          meta: dict | None = None) -> str:
+    save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
     return path
 
 
@@ -2451,8 +2439,7 @@ def inpaint_head(
     apn = _require_antspynet()
     im, arr, sp, or_ = _load(image)
     _, mask_arr, _, _ = _load(roi_mask)
-    mask_im = ants.from_numpy(mask_arr.astype(np.float32),
-                              spacing=list(sp), origin=list(or_))
+    mask_im = to_ants(mask_arr.astype(np.float32), sp, or_)
     logger.info(f"[Inpaint] {Path(image).name}  modality={modality}  mode={mode} …")
 
     inpainted_im = apn.whole_head_inpainting(
@@ -2633,13 +2620,12 @@ def segment_lung_ventilation(
 
     if lung_mask is not None:
         _, mask_arr, _, _ = _load(lung_mask)
-        mask_im = ants.from_numpy(mask_arr.astype(np.float32),
-                                  spacing=list(sp), origin=list(or_))
+        mask_im = to_ants(mask_arr.astype(np.float32), sp, or_)
     else:
         logger.info("  No lung mask provided — generating from ventilation image …")
         mask_out = extract_lung_mask(ventilation_image, modality="ventilation")
         mask_arr = mask_out["lung_mask"].astype(np.float32)
-        mask_im  = ants.from_numpy(mask_arr, spacing=list(sp), origin=list(or_))
+        mask_im  = to_ants(mask_arr, sp, or_)
 
     out = apn.el_bicho(
         im, mask_im,
@@ -2738,13 +2724,11 @@ def segment_airways(
 
     if lung_mask is not None:
         _, mask_arr, _, _ = _load(lung_mask)
-        mask_im = ants.from_numpy(mask_arr.astype(np.float32),
-                                  spacing=list(sp), origin=list(or_))
+        mask_im = to_ants(mask_arr.astype(np.float32), sp, or_)
     else:
         logger.info("  Generating lung mask from CT …")
         mask_out = extract_lung_mask(ct_image, modality="ct")
-        mask_im  = ants.from_numpy(mask_out["lung_mask"].astype(np.float32),
-                                   spacing=list(sp), origin=list(or_))
+        mask_im  = to_ants(mask_out["lung_mask"].astype(np.float32), sp, or_)
 
     out = apn.lung_airway_segmentation(
         im, mask_im,
@@ -2828,13 +2812,11 @@ def segment_pulmonary_arteries(
 
     if lung_mask is not None:
         _, mask_arr, _, _ = _load(lung_mask)
-        mask_im = ants.from_numpy(mask_arr.astype(np.float32),
-                                  spacing=list(sp), origin=list(or_))
+        mask_im = to_ants(mask_arr.astype(np.float32), sp, or_)
     else:
         logger.info("  Generating lung mask from CT …")
         mask_out = extract_lung_mask(ct_image, modality="ct")
-        mask_im  = ants.from_numpy(mask_out["lung_mask"].astype(np.float32),
-                                   spacing=list(sp), origin=list(or_))
+        mask_im  = to_ants(mask_out["lung_mask"].astype(np.float32), sp, or_)
 
     out = apn.lung_pulmonary_artery_segmentation(
         im, mask_im,

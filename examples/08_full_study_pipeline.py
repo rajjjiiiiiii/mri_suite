@@ -80,10 +80,10 @@ import pandas as pd
 import matplotlib.pyplot as plt
 
 # ── All mri-suite modules ─────────────────────────────────────────────────────
-from mri_suite.mapping.t1_t2_mapping import calculate_t1, calculate_t2
-from mri_suite.mapping.dwi_mapping import calculate_adc, calculate_dti
-from mri_suite.mapping.noddi_mapping import NODDIModel, calculate_noddi
-from mri_suite.mapping.asl_mapping import calculate_cbf
+from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1, calculate_t2
+from mri_suite.mapping.diffusion.dwi_mapping import calculate_adc, calculate_dti
+from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
+from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
 from mri_suite.processing.synthetic_mri import SyntheticMRI
 from mri_suite.io.registration import register_to_template, apply_transform, extract_atlas_rois
 from mri_suite.io.bids_output import BIDSWriter

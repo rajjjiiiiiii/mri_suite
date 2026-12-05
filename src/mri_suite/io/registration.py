@@ -64,6 +64,8 @@ from typing import Any
 import ants
 import numpy as np
 
+from mri_suite.core.io import to_ants
+
 logger = logging.getLogger(__name__)
 
 # ============================================================================
@@ -279,9 +281,7 @@ def register_longitudinal(
 
     # Difference map (follow-up - baseline after registration)
     diff     = result["warpedmovout"].numpy() - fixed.numpy()
-    diff_img = ants.from_numpy(diff.astype(np.float32),
-                               spacing=list(fixed.spacing[:3]),
-                               origin=list(fixed.origin[:3]))
+    diff_img = to_ants(diff.astype(np.float32), like=fixed)
     diff_out = Path(outdir) / f"sub-{subject_id}_diff-{fu_label}minus{bl_label}.nii.gz"
     diff_img.to_file(str(diff_out))
 
@@ -458,9 +458,7 @@ def warp_maps(
         for name, arr in maps.items():
             # Write temporary NIfTI
             tmp_path = str(Path(tmp) / f"{name}.nii.gz")
-            ants.from_numpy(arr.astype(np.float32),
-                            spacing=list(spacing),
-                            origin=list(origin)).to_file(tmp_path)
+            to_ants(arr.astype(np.float32), spacing, origin).to_file(tmp_path)
             out_path = apply_transform(
                 tmp_path, transform, reference, outdir,
                 subject_id=subject_id, suffix=f"_{name}",

@@ -8,9 +8,7 @@ __all__ = [
 import os
 from itertools import product
 
-import matplotlib.pyplot as plt
 import numpy as np
-from matplotlib.colors import LinearSegmentedColormap
 from mpl_toolkits.axes_grid1 import make_axes_locatable
 
 from mri_suite.dce.util import downsample_by_ten
@@ -347,6 +345,10 @@ def compare_output(maps_fit, maps_truth, outdir, scales=None, out_stem=None):
     -------
     None
     '''
+    import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
+    from matplotlib.colors import (
+        LinearSegmentedColormap,  # deferred: heavy, only needed for plotting
+    )
     cmap_err = LinearSegmentedColormap.from_list(
         'inverror',
         [(62/255, 115/255, 147/255), (1, 1, 1), (156/255, 41/255, 83/255)],

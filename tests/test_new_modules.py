@@ -184,7 +184,7 @@ class TestQSMMapping:
 
     def test_unwrap_phase_shape(self):
         """unwrap_phase returns same shape as input."""
-        from mri_suite.mapping.qsm_mapping import unwrap_phase
+        from mri_suite.mapping.susceptibility.qsm_mapping import unwrap_phase
         ph   = np.random.default_rng(0).uniform(-np.pi, np.pi, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         unw  = unwrap_phase(ph, mask)
@@ -192,7 +192,7 @@ class TestQSMMapping:
 
     def test_unwrap_phase_zero_outside_mask(self):
         """Voxels outside mask must be zero."""
-        from mri_suite.mapping.qsm_mapping import unwrap_phase
+        from mri_suite.mapping.susceptibility.qsm_mapping import unwrap_phase
         ph   = np.ones((8, 8, 4), np.float32) * 1.0
         mask = np.zeros((8, 8, 4), bool); mask[2:6, 2:6, 1:3] = True
         unw  = unwrap_phase(ph, mask)
@@ -200,7 +200,7 @@ class TestQSMMapping:
 
     def test_remove_background_reduces_amplitude(self):
         """Background removal must reduce the field range (removes slow variation)."""
-        from mri_suite.mapping.qsm_mapping import remove_background
+        from mri_suite.mapping.susceptibility.qsm_mapping import remove_background
         rng  = np.random.default_rng(1)
         # Smooth background + local noise
         X, Y = np.mgrid[0:16, 0:16]
@@ -215,7 +215,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_shape(self):
         """dipole_inversion output has same shape as input."""
-        from mri_suite.mapping.qsm_mapping import dipole_inversion
+        from mri_suite.mapping.susceptibility.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(2).normal(0, 0.1, (8, 8, 8)).astype(np.float32)
         mask = np.ones((8, 8, 8), bool)
         chi  = dipole_inversion(ph, mask, voxel_size=(2, 2, 2))
@@ -223,7 +223,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_finite(self):
         """dipole_inversion must produce all-finite output."""
-        from mri_suite.mapping.qsm_mapping import dipole_inversion
+        from mri_suite.mapping.susceptibility.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(3).normal(0, 0.3, (8, 8, 8)).astype(np.float32)
         mask = np.ones((8, 8, 8), bool)
         chi  = dipole_inversion(ph, mask)
@@ -231,7 +231,7 @@ class TestQSMMapping:
 
     def test_dipole_inversion_zero_outside_mask(self):
         """Voxels outside mask should be zero after inversion."""
-        from mri_suite.mapping.qsm_mapping import dipole_inversion
+        from mri_suite.mapping.susceptibility.qsm_mapping import dipole_inversion
         ph   = np.random.default_rng(4).normal(0, 0.2, (8, 8, 8)).astype(np.float32)
         mask = np.zeros((8, 8, 8), bool); mask[2:6, 2:6, 2:6] = True
         chi  = dipole_inversion(ph, mask)
@@ -239,7 +239,7 @@ class TestQSMMapping:
 
     def test_qsm_stats_mean(self):
         """qsm_stats computes correct mean per ROI."""
-        from mri_suite.mapping.qsm_mapping import qsm_stats
+        from mri_suite.mapping.susceptibility.qsm_mapping import qsm_stats
         chi  = np.full((8, 8, 4), 0.05, np.float32)
         roi  = {'putamen': np.ones((8, 8, 4), bool)}
         res  = qsm_stats(chi, roi)
@@ -247,7 +247,7 @@ class TestQSMMapping:
 
     def test_qsm_stats_empty_roi(self):
         """Empty ROI returns nan mean and zero voxels."""
-        from mri_suite.mapping.qsm_mapping import qsm_stats
+        from mri_suite.mapping.susceptibility.qsm_mapping import qsm_stats
         chi = np.zeros((4, 4, 2), np.float32)
         roi = {'empty': np.zeros((4, 4, 2), bool)}
         res = qsm_stats(chi, roi)
@@ -277,14 +277,14 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_shape(self):
         """signal_to_dr2star returns same shape as input."""
-        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         assert dr2.shape == sig.shape
 
     def test_signal_to_dr2star_pre_contrast_zero(self):
         """Pre-contrast ΔR2* must be near zero."""
-        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         pre = dr2[..., :ci]
@@ -292,7 +292,7 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_formula(self):
         """ΔR2* = -ln(S/S0) / TE; verify for known signal."""
-        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import signal_to_dr2star
         te_ms  = 30.0; te_s = te_ms * 1e-3
         true_dr2 = 5.0
         S0  = 1000.0
@@ -307,7 +307,7 @@ class TestDSCMapping:
 
     def test_signal_to_dr2star_nonnegative_post_contrast(self):
         """Post-contrast ΔR2* (signal drop) must be non-negative."""
-        from mri_suite.mapping.dsc_mapping import signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import signal_to_dr2star
         sig, ci = self._make_dsc(dr2_peak=6.0)
         dr2 = signal_to_dr2star(sig, te_ms=30.0, contrast_tp=ci)
         post = dr2[..., ci:]
@@ -315,7 +315,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_count(self):
         """detect_aif_voxels selects exactly n_voxels voxels."""
-        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc(shape=(8, 8, 4))
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, aif_mask = detect_aif_voxels(dr2, ci, n_voxels=10)
@@ -323,7 +323,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_curve_shape(self):
         """AIF curve must have the same time dimension as the input."""
-        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc()
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, _ = detect_aif_voxels(dr2, ci, n_voxels=5)
@@ -331,7 +331,7 @@ class TestDSCMapping:
 
     def test_detect_aif_voxels_positive_peak(self):
         """AIF must have a positive peak post-contrast."""
-        from mri_suite.mapping.dsc_mapping import detect_aif_voxels, signal_to_dr2star
+        from mri_suite.mapping.perfusion.dsc_mapping import detect_aif_voxels, signal_to_dr2star
         sig, ci = self._make_dsc(dr2_peak=8.0)
         dr2 = signal_to_dr2star(sig, 30.0, ci)
         aif_curve, _ = detect_aif_voxels(dr2, ci, n_voxels=5)
@@ -339,7 +339,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_shapes(self):
         """deconvolve_svd output shapes are correct."""
-        from mri_suite.mapping.dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.perfusion.dsc_mapping import deconvolve_svd
         nt = 20
         aif = np.exp(-0.2 * np.arange(nt, dtype=float))
         ct  = np.tile(aif * 0.5, (10, 1)).astype(np.float64)
@@ -349,7 +349,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_cbf_positive(self):
         """CBF must be positive for a valid input concentration curve."""
-        from mri_suite.mapping.dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.perfusion.dsc_mapping import deconvolve_svd
         nt  = 20; dt = 2.0
         aif = np.exp(-0.3 * np.arange(nt, dtype=float))
         ct  = (aif * 0.4).reshape(1, nt).astype(np.float64)
@@ -358,7 +358,7 @@ class TestDSCMapping:
 
     def test_deconvolve_svd_csvd_gives_similar_result(self):
         """cSVD and SVD should give comparable CBF for a non-delayed curve."""
-        from mri_suite.mapping.dsc_mapping import deconvolve_svd
+        from mri_suite.mapping.perfusion.dsc_mapping import deconvolve_svd
         nt  = 20; dt = 1.0
         aif = np.zeros(nt); aif[2:8] = np.hanning(6) * 5
         ct  = np.convolve(aif, np.exp(-0.2 * np.arange(nt)), mode='full')[:nt]
@@ -371,7 +371,7 @@ class TestDSCMapping:
 
     def test_dsc_stats_keys(self):
         """dsc_stats returns all expected top-level keys."""
-        from mri_suite.mapping.dsc_mapping import dsc_stats
+        from mri_suite.mapping.perfusion.dsc_mapping import dsc_stats
         cbf = np.random.rand(8, 8, 4).astype(np.float32) * 50
         cbv = np.random.rand(8, 8, 4).astype(np.float32) * 4
         mtt = np.random.rand(8, 8, 4).astype(np.float32) * 5
@@ -382,7 +382,7 @@ class TestDSCMapping:
 
     def test_dsc_stats_roi(self):
         """Per-ROI stats are computed when rois provided."""
-        from mri_suite.mapping.dsc_mapping import dsc_stats
+        from mri_suite.mapping.perfusion.dsc_mapping import dsc_stats
         cbf  = np.full((8, 8, 4), 55.0, np.float32)
         cbv  = np.full((8, 8, 4), 3.5, np.float32)
         mtt  = np.full((8, 8, 4), 5.0, np.float32)

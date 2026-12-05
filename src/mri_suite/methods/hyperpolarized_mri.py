@@ -44,11 +44,14 @@ Quick start
 from __future__ import annotations
 
 import logging
-import os
 from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy.optimize import curve_fit
+
+from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
 
@@ -77,14 +80,11 @@ def _load_image(path: str) -> np.ndarray:
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
-def _save_nifti(array: np.ndarray, fname: str, outdir: str) -> None:
-    """Save *array* as a NIfTI to *outdir/fname*.  No-op when outdir == ''."""
-    if outdir == "":
+def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> None:
+    """Save *array* as *fname* in *outdir* with *geometry* (no-op when outdir is empty)."""
+    if not outdir:
         return
-    import ants  # noqa: PLC0415
-    os.makedirs(outdir, exist_ok=True)
-    img = ants.from_numpy(array.astype(np.float32))
-    ants.image_write(img, os.path.join(outdir, fname))
+    save_nifti(array, Path(outdir) / fname, geometry=geometry)
     logger.debug("Saved %s to %s", fname, outdir)
 
 
@@ -284,6 +284,7 @@ def fit_kPL(
     mask: np.ndarray | None = None,
     kPL_bounds: tuple = (0.0, 1.0),
     outdir: str = "",
+    geometry: Any = None,
 ) -> dict:
     """Fit the exchange rate constant kPL voxel-wise using scipy curve_fit.
 
@@ -311,6 +312,10 @@ def fit_kPL(
     outdir : str
         Output directory for NIfTI saves.  Empty string disables all I/O.
 
+    geometry : str, ImageGeometry or None
+        Geometry for saved maps: a reference NIfTI path (e.g. the
+        source image) or an ImageGeometry.  Without it maps are written
+        with 1 mm isotropic voxels at the origin.
     Returns
     -------
     dict
@@ -318,6 +323,7 @@ def fit_kPL(
         ``kPL_std_map`` — standard deviation of kPL estimate(s).
         ``r2_map``      — coefficient of determination R².
     """
+    _geom = image_geometry(geometry)
     pyr = np.asarray(pyruvate_signal, dtype=np.float64)
     lac = np.asarray(lactate_signal, dtype=np.float64)
 
@@ -372,9 +378,9 @@ def fit_kPL(
                 kPL_std_map[ix, iy, iz] = kpl_std
                 r2_map[ix, iy, iz]      = r2
 
-    _save_nifti(kPL_map,     "kPL_map.nii.gz",     outdir)
-    _save_nifti(kPL_std_map, "kPL_std_map.nii.gz", outdir)
-    _save_nifti(r2_map,      "r2_map.nii.gz",       outdir)
+    _save_nifti(kPL_map,     "kPL_map.nii.gz",     outdir, geometry=_geom)
+    _save_nifti(kPL_std_map, "kPL_std_map.nii.gz", outdir, geometry=_geom)
+    _save_nifti(r2_map,      "r2_map.nii.gz",       outdir, geometry=_geom)
 
     logger.info(
         "fit_kPL (4-D): mean kPL = %.4f over %d masked voxels.",

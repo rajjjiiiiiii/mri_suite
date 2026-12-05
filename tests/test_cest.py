@@ -54,14 +54,14 @@ class TestComputeZSpectrum:
 
     def test_output_shape_correct(self):
         """z_spectrum has shape (x, y, z, n_offsets)."""
-        from mri_suite.mapping.cest_mapping import compute_zspectrum
+        from mri_suite.mapping.exchange.cest_mapping import compute_zspectrum
         data, s0 = _make_cest_series()
         out = compute_zspectrum(data, s0, _OFFSETS)
         assert out["z_spectrum"].shape == _SHAPE + (_NOFF,)
 
     def test_values_in_unit_interval(self):
         """Z-spectrum values must lie in [0, 1]."""
-        from mri_suite.mapping.cest_mapping import compute_zspectrum
+        from mri_suite.mapping.exchange.cest_mapping import compute_zspectrum
         data, s0 = _make_cest_series()
         out = compute_zspectrum(data, s0, _OFFSETS)
         z = out["z_spectrum"]
@@ -70,7 +70,7 @@ class TestComputeZSpectrum:
 
     def test_s0_none_uses_max(self):
         """With s0_image=None the function uses the voxel-wise max."""
-        from mri_suite.mapping.cest_mapping import compute_zspectrum
+        from mri_suite.mapping.exchange.cest_mapping import compute_zspectrum
         data, s0 = _make_cest_series()
         out_with    = compute_zspectrum(data, s0,   _OFFSETS)
         out_without = compute_zspectrum(data, None, _OFFSETS)
@@ -82,7 +82,7 @@ class TestComputeZSpectrum:
 
     def test_mask_zeros_outside(self):
         """Voxels outside the mask are set to zero."""
-        from mri_suite.mapping.cest_mapping import compute_zspectrum
+        from mri_suite.mapping.exchange.cest_mapping import compute_zspectrum
         data, s0 = _make_cest_series()
         mask = np.zeros(_SHAPE, dtype=bool)
         mask[2:6, 2:6, :] = True
@@ -102,7 +102,7 @@ class TestCorrectB0WASSR:
         A Z-spectrum with a Lorentzian minimum at +0.5 ppm should yield
         b0_shift_ppm ≈ 0.5 ppm (within 0.1 ppm).
         """
-        from mri_suite.mapping.cest_mapping import correct_b0_wassr
+        from mri_suite.mapping.exchange.cest_mapping import correct_b0_wassr
         known_shift = 0.5   # ppm
         z = _make_zspec(center=known_shift)
         out = correct_b0_wassr(z, _OFFSETS)
@@ -112,21 +112,21 @@ class TestCorrectB0WASSR:
 
     def test_centred_spectrum_zero_shift(self):
         """A spectrum already centred at 0 ppm → shift ≈ 0."""
-        from mri_suite.mapping.cest_mapping import correct_b0_wassr
+        from mri_suite.mapping.exchange.cest_mapping import correct_b0_wassr
         z   = _make_zspec(center=0.0)
         out = correct_b0_wassr(z, _OFFSETS)
         np.testing.assert_allclose(out["b0_shift_ppm"], 0.0, atol=0.1)
 
     def test_output_shape_preserved(self):
         """z_corrected has the same shape as z_spectrum input."""
-        from mri_suite.mapping.cest_mapping import correct_b0_wassr
+        from mri_suite.mapping.exchange.cest_mapping import correct_b0_wassr
         z   = _make_zspec()
         out = correct_b0_wassr(z, _OFFSETS)
         assert out["z_corrected"].shape == z.shape
 
     def test_corrected_minimum_near_zero_ppm(self):
         """After correction the Z-minimum is at the 0-ppm offset."""
-        from mri_suite.mapping.cest_mapping import correct_b0_wassr
+        from mri_suite.mapping.exchange.cest_mapping import correct_b0_wassr
         shift = 0.8   # ppm
         z     = _make_zspec(center=shift)
         out   = correct_b0_wassr(z, _OFFSETS)
@@ -159,7 +159,7 @@ class TestComputeMTRAsym:
 
     def test_symmetric_mtr_asym_near_zero(self):
         """Symmetric Z-spectrum → MTR_asym ≈ 0 everywhere."""
-        from mri_suite.mapping.cest_mapping import compute_mtr_asym
+        from mri_suite.mapping.exchange.cest_mapping import compute_mtr_asym
         z   = self._symmetric_zspec()
         out = compute_mtr_asym(z, _OFFSETS, target_ppm=3.5)
         np.testing.assert_allclose(out["mtr_asym_map"], 0.0, atol=1e-4)
@@ -169,21 +169,21 @@ class TestComputeMTRAsym:
         Extra dip at +3.5 ppm (amide pool) makes Z(+3.5) < Z(-3.5),
         so MTR_asym = Z(-3.5) - Z(+3.5) > 0.
         """
-        from mri_suite.mapping.cest_mapping import compute_mtr_asym
+        from mri_suite.mapping.exchange.cest_mapping import compute_mtr_asym
         z   = self._asymmetric_zspec()
         out = compute_mtr_asym(z, _OFFSETS, target_ppm=3.5)
         assert float(out["mtr_asym_map"].mean()) > 0.0
 
     def test_output_shape(self):
         """mtr_asym_map has spatial shape (x, y, z)."""
-        from mri_suite.mapping.cest_mapping import compute_mtr_asym
+        from mri_suite.mapping.exchange.cest_mapping import compute_mtr_asym
         z   = _make_zspec()
         out = compute_mtr_asym(z, _OFFSETS)
         assert out["mtr_asym_map"].shape == _SHAPE
 
     def test_apt_map_equals_mtr_asym_map(self):
         """apt_map and mtr_asym_map must contain identical values."""
-        from mri_suite.mapping.cest_mapping import compute_mtr_asym
+        from mri_suite.mapping.exchange.cest_mapping import compute_mtr_asym
         z   = _make_zspec()
         out = compute_mtr_asym(z, _OFFSETS)
         np.testing.assert_array_equal(out["apt_map"], out["mtr_asym_map"])
@@ -200,7 +200,7 @@ class TestFitLorentzian:
         A synthetic single-Lorentzian at 0 ppm must be recovered within
         10 % relative error on amplitude and FWHM.
         """
-        from mri_suite.mapping.cest_mapping import fit_lorentzian
+        from mri_suite.mapping.exchange.cest_mapping import fit_lorentzian
         A_true, dw_true = 0.7, 2.0
         z = _make_zspec(A=A_true, dw=dw_true, center=0.0)
         out = fit_lorentzian(z, _OFFSETS, pool_centers_ppm=[0.0])
@@ -213,7 +213,7 @@ class TestFitLorentzian:
 
     def test_three_pool_model_has_amplitude_water_key(self):
         """3-pool fit output contains 'amplitude_water' key."""
-        from mri_suite.mapping.cest_mapping import fit_lorentzian
+        from mri_suite.mapping.exchange.cest_mapping import fit_lorentzian
         z   = _make_zspec()
         out = fit_lorentzian(z, _OFFSETS, pool_centers_ppm=[0.0, 3.5, -3.5])
         assert "amplitude_water" in out
@@ -222,14 +222,14 @@ class TestFitLorentzian:
 
     def test_z_fit_shape_matches_input(self):
         """z_fit must have the same shape as the input z_spectrum."""
-        from mri_suite.mapping.cest_mapping import fit_lorentzian
+        from mri_suite.mapping.exchange.cest_mapping import fit_lorentzian
         z   = _make_zspec()
         out = fit_lorentzian(z, _OFFSETS)
         assert out["z_fit"].shape == z.shape
 
     def test_fit_residual_finite(self):
         """fit_residual must be finite for all in-mask voxels."""
-        from mri_suite.mapping.cest_mapping import fit_lorentzian
+        from mri_suite.mapping.exchange.cest_mapping import fit_lorentzian
         z    = _make_zspec()
         mask = np.ones(_SHAPE, dtype=bool)
         out  = fit_lorentzian(z, _OFFSETS, mask=mask)
@@ -244,7 +244,7 @@ class TestCESTIntegration:
 
     def _run_pipeline(self, center=0.0):
         """Run compute → b0-correct → apt_weighted and return all outputs."""
-        from mri_suite.mapping.cest_mapping import (
+        from mri_suite.mapping.exchange.cest_mapping import (
             CESTResult,
             compute_mtr_asym,
             compute_zspectrum,
@@ -294,7 +294,7 @@ class TestCESTIntegration:
         verify that correct_b0_wassr returns a mean b0_shift_ppm within
         ±0.5 ppm of the true shift (limited by the 20-point offset grid).
         """
-        from mri_suite.mapping.cest_mapping import correct_b0_wassr
+        from mri_suite.mapping.exchange.cest_mapping import correct_b0_wassr
 
         true_shift = 0.8   # ppm
         z_vox = _lorentzian_voxel(_OFFSETS, A=0.8, dw=2.0, center=true_shift)

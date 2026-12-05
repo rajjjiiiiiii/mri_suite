@@ -21,7 +21,7 @@ Every public symbol listed in ``__all__`` can still be imported from the top
 level::
 
     from mri_suite import calculate_t1                        # still works
-    from mri_suite.mapping.t1_t2_mapping import calculate_t1  # preferred
+    from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1  # preferred
 
 They are loaded lazily (PEP 562): ``import mri_suite`` is cheap, and a
 submodule (and its heavy dependencies such as ANTs) is imported only the first
@@ -112,42 +112,42 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "apply_transform",
         "register_to_template",
     ],
-    "mri_suite.mapping.asl_mapping": [
+    "mri_suite.mapping.perfusion.asl_mapping": [
         "calculate_cbf",
     ],
-    "mri_suite.mapping.cardiac_mapping": [
+    "mri_suite.mapping.body.cardiac_mapping": [
         "aha_bullseye",
         "compute_ecv",
         "fit_molli_t1",
         "fit_t2star",
     ],
-    "mri_suite.mapping.cest_mapping": [
+    "mri_suite.mapping.exchange.cest_mapping": [
         "compute_mtr_asym",
         "compute_zspectrum",
         "correct_b0_wassr",
         "fit_lorentzian",
     ],
-    "mri_suite.mapping.dsc_mapping": [
+    "mri_suite.mapping.perfusion.dsc_mapping": [
         "deconvolve_svd",
         "detect_aif_voxels",
         "dsc_stats",
         "signal_to_dr2star",
     ],
-    "mri_suite.mapping.dwi_mapping": [
+    "mri_suite.mapping.diffusion.dwi_mapping": [
         "calculate_adc",
         "calculate_dti",
     ],
-    "mri_suite.mapping.liver_mapping": [
+    "mri_suite.mapping.body.liver_mapping": [
         "compute_pdff_dixon",
         "estimate_lic",
         "fit_r2star",
         "grade_hepatic_steatosis",
         "grade_iron_overload",
     ],
-    "mri_suite.mapping.mrs_mapping": [
+    "mri_suite.mapping.spectroscopy.mrs_mapping": [
         "fit_mrs_spectrum",
     ],
-    "mri_suite.mapping.mrsi_mapping": [
+    "mri_suite.mapping.spectroscopy.mrsi_mapping": [
         "MRSIResult",
         "apodise_fid",
         "compute_metabolite_maps",
@@ -156,16 +156,16 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "hz_to_ppm",
         "integrate_peak",
     ],
-    "mri_suite.mapping.mt_mapping": [
+    "mri_suite.mapping.exchange.mt_mapping": [
         "calculate_ihmtr",
         "calculate_mtr",
         "calculate_qmt",
     ],
-    "mri_suite.mapping.noddi_mapping": [
+    "mri_suite.mapping.diffusion.noddi_mapping": [
         "NODDIModel",
         "calculate_noddi",
     ],
-    "mri_suite.mapping.pdff_mapping": [
+    "mri_suite.mapping.body.pdff_mapping": [
         "FAT_PEAKS_6",
         "FAT_PEAKS_7",
         "PDFFResult",
@@ -182,13 +182,13 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "grade_pdff",
         "roi_pdff_summary",
     ],
-    "mri_suite.mapping.qsm_mapping": [
+    "mri_suite.mapping.susceptibility.qsm_mapping": [
         "dipole_inversion",
         "qsm_stats",
         "remove_background",
         "unwrap_phase",
     ],
-    "mri_suite.mapping.t1_t2_mapping": [
+    "mri_suite.mapping.relaxometry.t1_t2_mapping": [
         "calculate_t1",
         "calculate_t1rho",
         "calculate_t2",
