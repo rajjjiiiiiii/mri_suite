@@ -13,6 +13,14 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-04
+
+Versioned, reproducible outputs; geometry-correct maps; parallel fitting and
+cohort pipelines.  **Upgrade note:** written maps now keep the input's
+orientation, spacing and origin (see *Fixed*).  Voxel values are unchanged,
+but 2.0.0 maps of oblique or non-axial scans sit in a different place in world
+space, so compare old and new maps by voxel index, not after resampling.
+
 ### Added
 - Single-source versioning: the version is derived from git tags by `hatch-vcs`
   and exposed as `mri_suite.__version__`; the CLI `--version` and BIDS outputs
@@ -113,3 +121,7 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
+
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.0.0...v2.1.0
+[2.0.0]: https://github.com/rajjjiiiiiii/mri_suite/releases/tag/v2.0.0
