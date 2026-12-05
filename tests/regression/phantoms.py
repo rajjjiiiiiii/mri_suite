@@ -15,7 +15,7 @@ simulation and the fit.
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -43,6 +43,10 @@ class Case:
     build: Callable[[np.random.Generator], dict[str, np.ndarray]]
     run: Callable[[dict[str, Any], Path], dict]
     checks: tuple[Check, ...]
+    # Looser stability tolerance, (rtol, atol as a fraction of the map's peak),
+    # for outputs that are not reproducible to 1e-5 across BLAS builds, such as
+    # uncertainties of a poorly determined parameter.  Keep it to diagnostics.
+    stability: dict[str, tuple[float, float]] = field(default_factory=dict)
 
 
 def _save(arr: np.ndarray, path: Path) -> str:
@@ -441,6 +445,9 @@ CASES: dict[str, Case] = {
             _t2star,
             _t2("t2s", {"te": list(TE_GRE)}),
             (Check("t2", "T2s", rel=0.03),),
+            # The offset C is poorly determined (its standard error is about its
+            # value), so it and the covariance-derived errors vary ~1e-4 by BLAS.
+            stability={"params": (1e-3, 1e-4), "errors": (1e-3, 1e-4), "t2std": (1e-3, 1e-4)},
         ),
         Case("adc", "dwi_mapping.calculate_adc", _adc, _run_adc, (Check("adc", "ADC", rel=0.02),)),
         Case(

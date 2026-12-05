@@ -81,12 +81,15 @@ def test_matches_stored_reference(name, outputs):
         expected = {k: ref[k] for k in ref.files}
     actual = gen.stored_outputs(outputs(name))
     assert sorted(actual) == sorted(expected), f"{name}: output names changed"
+    unknown = set(CASES[name].stability) - set(expected)
+    assert not unknown, f"{name}: stability tolerance for unknown outputs {sorted(unknown)}"
     changed = []
     for key, exp in expected.items():
         got = actual[key]
-        atol = ATOL_FRACTION * float(np.nanmax(np.abs(exp))) if exp.size else 0.0
+        rtol, atol_fraction = CASES[name].stability.get(key, (RTOL, ATOL_FRACTION))
+        atol = atol_fraction * float(np.nanmax(np.abs(exp))) if exp.size else 0.0
         if got.shape != exp.shape or not np.allclose(
-            got, exp, rtol=RTOL, atol=atol, equal_nan=True
+            got, exp, rtol=rtol, atol=atol, equal_nan=True
         ):
             diff = np.abs(got - exp) if got.shape == exp.shape else None
             changed.append(f"{key} (max diff {np.nanmax(diff):.3g})" if diff is not None else key)
