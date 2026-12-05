@@ -10,7 +10,7 @@ Pipeline stages
 ---------------
   1.  Load CEST 4-D series and S0 reference image
   2.  Compute Z-spectrum — S(ω) / S0 normalisation at each ppm offset
-  3.  WASSR B0 correction — CubicSpline minimum search for Δf₀ per voxel
+  3.  WASSR-style B0 correction — CubicSpline minimum search for Δf₀ per voxel
   4.  MTR asymmetry at 3.5 ppm — APT-weighted contrast
   5.  Three-pool Lorentzian fitting — water, amide, NOE
   6.  CESTResult dataclass assembly
@@ -37,15 +37,19 @@ Physics background
 
   WASSR B0 correction (Kim 2009): the Water Saturation Shift Referencing
   spectrum is acquired with very low saturation power (B1 ~ 0.5 µT) so that
-  only direct water saturation (Lorentzian centred at 0 ppm) is visible.
-  A cubic spline is fitted to the WASSR Z-spectrum, and its minimum is
-  found by Brent's method to yield the per-voxel B0 offset Δf₀.  The CEST
-  Z-spectrum is then shifted by −Δf₀ before computing MTR_asym.
+  only direct water saturation (Lorentzian centred at 0 ppm) is visible, and
+  its minimum gives the per-voxel B0 offset Δf₀.  correct_b0_wassr applies
+  the same idea to the Z-spectrum it is given: it fits a cubic spline per
+  voxel, takes the offset of the spline minimum (searched on a dense grid of
+  10 × n_offsets points) as Δf₀, and re-samples that same spectrum shifted by
+  Δf₀ so the minimum sits at 0 ppm.  It does not take a separate WASSR
+  acquisition; here it is run on the CEST Z-spectrum itself.
 
   Three-pool Lorentzian model (Zaiss & Bachert 2013):
     Z_fit(ω) = 1 − Σ_k  A_k · (Γ_k/2)² / [(ω−ω_k)² + (Γ_k/2)²]
     Pool k: water (ω₀=0, Γ≈1–2 ppm), amide (ω_a=3.5 ppm, Γ≈1 ppm),
             NOE (ω_n=−3.5 ppm, Γ≈1.5 ppm).
+    fit_lorentzian keeps the pool centres ω_k fixed and fits A_k and Γ_k.
     NOE (Nuclear Overhauser Enhancement) at −3.5 ppm arises from
     magnetisation transfer from aliphatic protons; it contaminates the
     conventional MTR_asym at 3.5 ppm and should be modelled explicitly.
@@ -172,19 +176,18 @@ print("2. Compute Z-spectrum (Z = S/S0)")
 print("=" * 60)
 
 # Z-spectrum: normalise each saturation-offset volume by the S0 reference.
-# Voxels with S0 < noise_floor are excluded to avoid division by near-zero.
+# Voxels outside the mask, or with S0 <= 0, are set to 0; Z is clipped to
+# [0, 1] (values outside that range are noise).
 #
 # Z(ω) = S(ω) / S0
 # Z = 0: complete saturation (direct water saturation at 0 ppm)
 # Z = 1: no saturation effect (far off-resonance offsets, e.g. ±6 ppm)
 
 zspec_out = compute_zspectrum(
-    cest_arr    = cest_arr,       # (x, y, z, n_offsets)
-    s0_arr      = s0_arr,         # (x, y, z)
+    cest_series = cest_arr,       # (x, y, z, n_offsets) array or NIfTI path
+    s0_image    = s0_arr,         # (x, y, z); None → max signal over offsets
     offsets_ppm = OFFSETS_PPM,
     mask        = brain_mask,
-    noise_floor = 50.0,           # exclude voxels with S0 < 50 (scanner units)
-    clip        = True,           # clip Z to [0, 1] — negative values are noise
 )
 
 z_spec = zspec_out["z_spectrum"]   # (x, y, z, n_offsets) in [0, 1]
@@ -210,13 +213,15 @@ print(f"  indicating direct water saturation of ≈ {1-z_spec[:,:,:,OFFSETS_PPM.
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 60)
-print("3. WASSR B0 correction (CubicSpline minimum search)")
+print("3. WASSR-style B0 correction (CubicSpline minimum search)")
 print("=" * 60)
 
-# WASSR: fit a cubic spline to the low-power Z-spectrum and locate its minimum
-# frequency offset by Brent's method.  The resulting Δf₀ map (in ppm) is the
-# local B0 offset.  The CEST Z-spectrum is then shifted by −Δf₀ (interpolated
-# onto the original OFFSETS_PPM grid) before computing APT*.
+# WASSR-style correction: fit a cubic spline to each voxel's Z-spectrum and
+# locate its minimum on a dense offset grid (10 × n_offsets points, so the
+# Δf₀ resolution is ~0.1 ppm for this ±6 ppm range).  The resulting Δf₀ map
+# (in ppm) is the local B0 offset.  The same spectrum is then re-sampled from
+# the spline at OFFSETS_PPM + Δf₀, which moves the minimum to 0 ppm, before
+# computing APT*.  B0_T is used only to convert the ppm map to Hz.
 #
 # B0 non-uniformity at 3T typically ranges from ±0.5 ppm across the brain.
 # Errors of 0.1 ppm in B0 can cause APT* errors of ~0.5–1%, which is larger
@@ -226,11 +231,11 @@ b0_out = correct_b0_wassr(
     z_spectrum  = z_spec,          # (x, y, z, n_offsets) uncorrected
     offsets_ppm = OFFSETS_PPM,
     mask        = brain_mask,
-    spline_k    = 3,               # cubic spline order
-    interp_step = 0.001,           # ppm resolution for spline minimum search
+    B0_T        = 3.0,             # field strength, for the Hz map only
 )
 
-b0_map         = b0_out["b0_offset_ppm"]    # (x, y, z) B0 error in ppm
+b0_map         = b0_out["b0_shift_ppm"]     # (x, y, z) B0 error in ppm
+b0_map_hz      = b0_out["b0_shift_hz"]      # (x, y, z) same, in Hz
 z_spec_corrected = b0_out["z_corrected"]    # (x, y, z, n_offsets) after shift
 
 b0_brain = b0_map[brain_mask]
@@ -240,6 +245,7 @@ print(f"    Mean:    {b0_brain.mean():+.4f} ppm  "
 print(f"    Std:     {b0_brain.std():.4f} ppm")
 print(f"    Max:     {b0_brain.max():+.4f} ppm")
 print(f"    Min:     {b0_brain.min():+.4f} ppm")
+print(f"    Mean in Hz at 3T: {b0_map_hz[brain_mask].mean():+.1f} Hz")
 print(f"    |B0| > 0.3 ppm voxels: {(np.abs(b0_brain) > 0.3).sum():,}  "
       f"(significant off-resonance requiring correction)")
 print(f"\n  B0 correction quality — Z at 0 ppm after correction:")
@@ -265,21 +271,22 @@ print("=" * 60)
 # separate amide from NOE contributions (step 5).
 
 mtr_out = compute_mtr_asym(
-    z_spectrum  = z_spec_corrected,
+    z_corrected = z_spec_corrected,
     offsets_ppm = OFFSETS_PPM,
+    target_ppm  = 3.5,
     mask        = brain_mask,
-    delta_ppm   = 3.5,
 )
 
-mtr_asym_map = mtr_out["mtr_asym_map"]   # (x, y, z) in fraction [0, 1]
+mtr_asym_map = mtr_out["mtr_asym_map"]   # (x, y, z) signed fraction (×100 → %)
 
+# compute_apt_weighted is MTR_asym fixed at 3.5 ppm (APTw, Zhou 2019); it
+# gives the same values as mtr_asym_map above, under the APTw label.
 apt_out = compute_apt_weighted(
-    z_spectrum  = z_spec_corrected,
+    z_corrected = z_spec_corrected,
     offsets_ppm = OFFSETS_PPM,
     mask        = brain_mask,
-    apt_ppm     = 3.5,
 )
-apt_map = apt_out["apt_map"]              # (x, y, z)
+apt_map = apt_out["aptw_map"]             # (x, y, z)
 
 print(f"\n  APT* map (brain):")
 print(f"    Mean:    {mtr_asym_map[brain_mask].mean() * 100:+.3f}%")
@@ -311,39 +318,35 @@ print("=" * 60)
 #   Amide pool:  ω₀=+3.5 ppm, Γ ≈ 1 ppm,    A_amide ≈ 0.01–0.05
 #   NOE pool:    ω₀=−3.5 ppm, Γ ≈ 1.5 ppm,  A_NOE   ≈ 0.01–0.06
 #
-# Fitting is performed voxel-wise using bounded least-squares (scipy).
-# Initial parameters and bounds:
-#   Water: A ∈ [0.5, 1.0], Γ ∈ [0.5, 3.0], ω₀ fixed = 0
-#   Amide: A ∈ [0.0, 0.2], Γ ∈ [0.3, 2.0], ω₀ ∈ [3.0, 4.0]
-#   NOE:   A ∈ [0.0, 0.2], Γ ∈ [0.3, 2.5], ω₀ ∈ [-4.5, -3.0]
+# Fitting is performed voxel-wise using bounded least-squares
+# (scipy.optimize.curve_fit).  Pool centres are fixed at pool_centers_ppm;
+# for every pool A ∈ [0, 1] and Γ ∈ [0.1, 10] ppm, starting from A = 0.5,
+# Γ = 1 ppm.  Centres 0, +3.5 and −3.5 ppm are labelled water, amide and noe
+# in the output keys (other centres become pool{k}).
 
 lorentz_out = fit_lorentzian(
-    z_spectrum  = z_spec_corrected,
-    offsets_ppm = OFFSETS_PPM,
-    mask        = brain_mask,
-    n_pools     = 3,
-    pool_names  = ["water", "amide", "noe"],
-    pool_centers_ppm = [0.0, 3.5, -3.5],
-    max_iter    = 200,
-    random_seed = 42,
+    z_spectrum       = z_spec_corrected,
+    offsets_ppm      = OFFSETS_PPM,
+    pool_centers_ppm = [0.0, 3.5, -3.5],   # water, amide, NOE
+    mask             = brain_mask,
 )
 
-# Fitted parameter maps: A, Gamma, omega0 per pool
+# Fitted parameter maps: A, Gamma per pool (omega0 is the fixed centre)
 print(f"\n  Fitted pool parameters (brain ROI means):")
 for pool in ["water", "amide", "noe"]:
-    A     = lorentz_out[f"{pool}_amplitude"][brain_mask].mean()
-    gamma = lorentz_out[f"{pool}_linewidth"][brain_mask].mean()
-    omega = lorentz_out[f"{pool}_center_ppm"][brain_mask].mean()
+    A     = lorentz_out[f"amplitude_{pool}"][brain_mask].mean()
+    gamma = lorentz_out[f"width_{pool}"][brain_mask].mean()
+    omega = lorentz_out[f"center_{pool}"][brain_mask].mean()
     print(f"    {pool.capitalize():5s}: A={A:.4f}  Γ={gamma:.3f} ppm  "
-          f"ω₀={omega:+.3f} ppm")
+          f"ω₀={omega:+.3f} ppm (fixed)")
 
-fit_rmse = lorentz_out["fit_rmse"][brain_mask].mean()
+fit_rmse = lorentz_out["fit_residual"][brain_mask].mean()   # per-voxel RMS residual
 print(f"\n  Fit RMSE (brain mean): {fit_rmse:.6f}  "
       f"({'excellent fit' if fit_rmse < 0.01 else 'acceptable' if fit_rmse < 0.03 else 'poor fit — check B0 correction'})")
 
-# Corrected APT from Lorentzian decomposition (area under amide Lorentzian)
-apt_lorentz_tumour = lorentz_out["amide_amplitude"][tumour_mask].mean() * 100
-apt_lorentz_normal = lorentz_out["amide_amplitude"][normal_mask].mean() * 100
+# Corrected APT from Lorentzian decomposition (amide Lorentzian amplitude)
+apt_lorentz_tumour = lorentz_out["amplitude_amide"][tumour_mask].mean() * 100
+apt_lorentz_normal = lorentz_out["amplitude_amide"][normal_mask].mean() * 100
 print(f"\n  Lorentzian-corrected amide amplitude:")
 print(f"    Tumour:         {apt_lorentz_tumour:.3f}%")
 print(f"    Normal tissue:  {apt_lorentz_normal:.3f}%")
@@ -358,41 +361,52 @@ print("\n" + "=" * 60)
 print("6. CESTResult dataclass assembly")
 print("=" * 60)
 
+# CESTResult holds the maps only; subject/session IDs and acquisition
+# metadata are kept alongside it (here in the saved archive).
 result = CESTResult(
-    subject_id         = SUBJECT_ID,
-    session_id         = SESSION_ID,
-    offsets_ppm        = OFFSETS_PPM,
-    z_spectrum_raw     = z_spec,
-    z_spectrum_corrected = z_spec_corrected,
-    b0_offset_ppm      = b0_map,
-    mtr_asym_map       = mtr_asym_map,
-    apt_map            = apt_map,
-    lorentzian_fits    = lorentz_out,
-    brain_mask         = brain_mask,
-    tumour_mask        = tumour_mask,
-    voxel_mm           = vox_mm,
-    metadata           = {
-        "n_offsets":      N_OFFSETS,
-        "b1_sat_uT":      2.0,    # saturation B1 field (µT)
-        "tsat_s":         2.0,    # saturation duration (s)
-        "field_strength": 3.0,    # Tesla
-        "scanner_model":  "Siemens Prisma",
-    },
+    z_spectrum      = z_spec,
+    z_corrected     = z_spec_corrected,
+    b0_shift_ppm    = b0_map,
+    mtr_asym_map    = mtr_asym_map,
+    apt_map         = apt_map,
+    lorentzian_fits = lorentz_out,
 )
 
+acq_metadata = {
+    "n_offsets":      N_OFFSETS,
+    "b1_sat_uT":      2.0,    # saturation B1 field (µT)
+    "tsat_s":         2.0,    # saturation duration (s)
+    "field_strength": 3.0,    # Tesla
+    "scanner_model":  "Siemens Prisma",
+}
+
 print(f"\n  CESTResult fields:")
-print(f"    Subject:            {result.subject_id}")
-print(f"    Session:            {result.session_id}")
-print(f"    Z-spectrum shape:   {result.z_spectrum_corrected.shape}")
-print(f"    B0 map range:       [{result.b0_offset_ppm[brain_mask].min():.4f}, "
-      f"{result.b0_offset_ppm[brain_mask].max():.4f}] ppm")
+print(f"    Subject:            {SUBJECT_ID}")
+print(f"    Session:            {SESSION_ID}")
+print(f"    Z-spectrum shape:   {result.z_corrected.shape}")
+print(f"    B0 map range:       [{result.b0_shift_ppm[brain_mask].min():.4f}, "
+      f"{result.b0_shift_ppm[brain_mask].max():.4f}] ppm")
 print(f"    APT* map range:     [{result.apt_map[brain_mask].min()*100:.3f}, "
       f"{result.apt_map[brain_mask].max()*100:.3f}]%")
-print(f"    Metadata keys:      {list(result.metadata.keys())}")
+print(f"    Lorentzian maps:    {sorted(result.lorentzian_fits)}")
 
 # Save result to compressed numpy archive for downstream analysis
+# (CESTResult has no save method; write its arrays with numpy).
 save_path = os.path.join(OUTDIR, f"{SUBJECT_ID}_{SESSION_ID}_cest_result.npz")
-result.save(save_path)
+np.savez_compressed(
+    save_path,
+    offsets_ppm  = OFFSETS_PPM,
+    z_spectrum   = result.z_spectrum,
+    z_corrected  = result.z_corrected,
+    b0_shift_ppm = result.b0_shift_ppm,
+    mtr_asym_map = result.mtr_asym_map,
+    apt_map      = result.apt_map,
+    brain_mask   = brain_mask,
+    tumour_mask  = tumour_mask,
+    voxel_mm     = vox_mm,
+    **{f"lorentz_{k}": v for k, v in result.lorentzian_fits.items()},
+    **{f"meta_{k}": v for k, v in acq_metadata.items()},
+)
 print(f"\n  CESTResult saved to: {save_path}")
 
 
@@ -416,8 +430,8 @@ else:
 z_raw_vox  = z_spec[rep_vox[0], rep_vox[1], rep_vox[2], :]
 z_corr_vox = z_spec_corrected[rep_vox[0], rep_vox[1], rep_vox[2], :]
 
-# Lorentzian fit curve for the representative voxel
-z_fit_vox = lorentz_out.get("z_fit_curve", {}).get(rep_vox, None)
+# Lorentzian fit for the representative voxel (evaluated at OFFSETS_PPM)
+z_fit_vox = lorentz_out["z_fit"][rep_vox[0], rep_vox[1], rep_vox[2], :]
 
 fig, axes = plt.subplots(1, 3, figsize=(15, 4))
 
@@ -426,9 +440,7 @@ axes[0].plot(OFFSETS_PPM, z_raw_vox,  "o--", color="steelblue",
              lw=1.2, ms=5, label="Raw Z-spectrum")
 axes[0].plot(OFFSETS_PPM, z_corr_vox, "s-",  color="coral",
              lw=1.5, ms=5, label="B0-corrected")
-if z_fit_vox is not None:
-    ppm_fine = np.linspace(OFFSETS_PPM.min(), OFFSETS_PPM.max(), 200)
-    axes[0].plot(ppm_fine, z_fit_vox, "k-", lw=1.0, label="Lorentzian fit")
+axes[0].plot(OFFSETS_PPM, z_fit_vox, "k-", lw=1.0, label="Lorentzian fit")
 axes[0].axvline(0,   color="gray",  ls=":", lw=0.8)
 axes[0].axvline(3.5, color="green", ls="--", lw=0.8, label="APT (3.5 ppm)")
 axes[0].axvline(-3.5, color="purple", ls="--", lw=0.8, label="NOE (−3.5 ppm)")
@@ -525,15 +537,23 @@ print("=" * 60)
 
 qs = QuantSummary()
 
-qs.add_cest(
-    cest_result = result,
-    roi_masks   = {"brain":   brain_mask,
-                   "tumour":  tumour_mask,
-                   "normal":  normal_mask},
-    subject_id  = SUBJECT_ID,
-    session_id  = SESSION_ID,
-    extra_cols  = {"b1_sat_uT": 2.0, "tsat_s": 2.0, "field_T": 3.0},
-)
+# add_cest takes the CESTResult directly and maps its fields to the CSV
+# columns: mtr_asym_map → mtr_asym, apt_map → apt_weighted, the Lorentzian
+# amplitude_noe (from lorentzian_fits) → noe_map, b0_shift_ppm → wassr_b0.
+# The CSV stores CEST contrasts in percent; cest_mapping returns fractions of
+# S0, so add_cest multiplies those by 100 itself (do not pre-scale).  It
+# summarises one ROI per call (one CSV row per ROI).
+for roi_label, roi in {"brain":  brain_mask,
+                       "tumour": tumour_mask,
+                       "normal": normal_mask}.items():
+    qs.add_cest(
+        result,
+        roi_mask   = roi,
+        subject_id = SUBJECT_ID,
+        session_id = SESSION_ID,
+        roi_label  = roi_label,
+        extra_cols = {"b1_sat_uT": 2.0, "tsat_s": 2.0, "field_T": 3.0},
+    )
 
 print(repr(qs))
 qs_csv = qs.write(os.path.join(OUTDIR,
@@ -557,34 +577,40 @@ cohort = [
 
 cohort_qs = QuantSummary()
 
-for subj in cohort:
+for i_subj, subj in enumerate(cohort):
     sub_id = subj["id"]
-    for ses_id in subj["sessions"]:
+    for i_ses, ses_id in enumerate(subj["sessions"]):
         # ── In practice: load real CEST series and masks ──
         # cest_path = f"data/{sub_id}/{ses_id}_CEST.nii.gz"
         # s0_path   = f"data/{sub_id}/{ses_id}_CEST_S0.nii.gz"
         # ...
         #
         # Simulate:
-        rng_s = np.random.default_rng(abs(hash((sub_id, ses_id))) % (2**32))
+        rng_s = np.random.default_rng([i_subj, i_ses])   # reproducible per session
         sim_shape  = (20, 20, 20)
-        sim_cest   = rng_s.uniform(0.3, 1.0, (*sim_shape, N_OFFSETS)).astype(np.float32)
         sim_s0     = rng_s.uniform(800, 1200, sim_shape).astype(np.float32)
+        sim_z      = rng_s.uniform(0.3, 1.0, (*sim_shape, N_OFFSETS))
+        sim_cest   = (sim_z * sim_s0[..., None]).astype(np.float32)   # S = Z · S0
         sim_brain  = np.ones(sim_shape, dtype=bool)
         sim_tumour = rng_s.random(sim_shape) > 0.85
 
-        zsp_s = compute_zspectrum(sim_cest, sim_s0, OFFSETS_PPM, sim_brain)
-        mtr_s = compute_mtr_asym(zsp_s["z_spectrum"], OFFSETS_PPM, sim_brain)
+        zsp_s = compute_zspectrum(sim_cest, sim_s0, OFFSETS_PPM, mask=sim_brain)
+        mtr_s = compute_mtr_asym(zsp_s["z_spectrum"], OFFSETS_PPM,
+                                 target_ppm=3.5, mask=sim_brain)
         apt_tumour_s = mtr_s["mtr_asym_map"][sim_tumour].mean() * 100
         b0_s  = zsp_s["z_spectrum"][:, :, :, N_OFFSETS//2][sim_brain].mean()
 
-        cohort_qs.add_row({
-            "subject_id": sub_id,
-            "session_id": ses_id,
-            "apt_tumour_pct": float(apt_tumour_s),
-            "z_at_0ppm": float(b0_s),
-            "n_tumour_vox": int(sim_tumour.sum()),
-        })
+        # One row per session: APT* statistics in the tumour ROI plus scalars.
+        # The compute_mtr_asym dict goes in as is (fractions → % in the CSV).
+        cohort_qs.add_cest(
+            mtr_s,
+            roi_mask   = sim_tumour,
+            subject_id = sub_id,
+            session_id = ses_id,
+            roi_label  = "tumour",
+            extra_cols = {"z_at_0ppm": float(b0_s),
+                          "n_tumour_vox": int(sim_tumour.sum())},
+        )
 
         print(f"  {sub_id}  {ses_id}: "
               f"APT*(tumour)={apt_tumour_s:+.3f}%  "

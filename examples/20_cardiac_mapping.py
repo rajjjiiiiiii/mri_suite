@@ -8,11 +8,11 @@ reporting.
 Pipeline stages
 ---------------
   1.  Load MOLLI series (4-D, 7 TI images) + TI values
-  2.  MOLLI T1 fitting → T1 map, corrected T1 map, method='MOLLI'
-  3.  ShMOLLI variant (subset of TIs) comparison
+  2.  MOLLI T1 fitting → T1* map, corrected T1 map, method='MOLLI'
+  3.  ShMOLLI-labelled fit on a subset of TIs — comparison
   4.  Multi-echo T2* fitting → T2* map, R2* map
   5.  ECV calculation (pre/post gadolinium T1 + haematocrit)
-  6.  AHA 16-segment myocardial parcellation → segment means
+  6.  AHA 16-segment statistics (from a segment label map) → segment means
   7.  AHA bullseye polar plot (headless Agg backend)
   8.  CardiacResult dataclass assembly
   9.  Clinical report — segment T1 values vs normative ranges
@@ -32,10 +32,19 @@ Physics background
 
   ShMOLLI (Piechnik 2010) uses a subset of TIs with conditional fitting to
   allow accurate T1 mapping at short T1 values (e.g. post-contrast myocardium).
+  fit_molli_t1(method="ShMOLLI") only labels the result: it runs the same
+  three-parameter fit as MOLLI, without ShMOLLI's conditional TI rejection.
+
+  The model is fitted to SIGNED signal (no magnitude), so the input must be
+  phase-sensitive / polarity-restored (real-valued, negative at short TI).
+  Plain magnitude images give T1 = 0; for magnitude Look-Locker data use
+  mri_suite.mapping.relaxometry.t1_t2_mapping.calculate_t1(..., model="ll").
 
   T2* decay follows a mono-exponential model across echo times (TE):
 
       S(TE) = S0 · exp(−TE / T2*)   →   R2* = 1 / T2*
+
+  fit_t2star uses a log-linear least-squares fit (no noise-floor offset).
 
   T2* maps cardiac iron overload: normal myocardial T2* > 20 ms at 1.5 T.
   At 3T, T2* values are roughly halved due to increased field inhomogeneity.
@@ -46,7 +55,7 @@ Physics background
 
   where ΔR1 = R1_post − R1_pre = 1/T1_post − 1/T1_pre and Hct is the
   haematocrit.  Normal myocardial ECV = 25–30 %; ECV > 32 % suggests
-  diffuse fibrosis (Kellman 2012).
+  diffuse fibrosis (Kellman 2012).  compute_ecv clips ECV to [0, 0.8].
 
 Analysis notes
 --------------
@@ -66,29 +75,35 @@ Analysis notes
 
 Data requirements
 -----------------
-  - MOLLI_4D   : "data/sub01_MOLLI.nii.gz"          — 4D NIfTI, 7 TI images
+  - MOLLI_4D   : "data/sub01_MOLLI.nii.gz"          — 4D NIfTI, 7 TI images,
+                                                       signed (phase-sensitive)
   - TI_MS      : [100, 180, 260, 340, 1500, 1580, 1660]  — inversion times (ms)
   - T2STAR_4D  : "data/sub01_mGRE_cardiac.nii.gz"   — 4D NIfTI, 6 TEs
   - TE_MS      : [1.5, 3.0, 4.5, 6.0, 7.5, 9.0]    — echo times (ms)
   - MYO_MASK   : "data/sub01_myocardium_mask.nii.gz" — binary myocardium ROI
+  - BLOOD_MASK : "data/sub01_LV_blood_mask.nii.gz"   — binary LV blood-pool ROI
+  - AHA_LABELS : "data/sub01_AHA_segments.nii.gz"    — AHA label map (0, 1–16)
   - MOLLI_POST : "data/sub01_MOLLI_post_gad.nii.gz"  — post-contrast MOLLI
   - OUTDIR     : "./cardiac/"
 
 Expected outputs
 ----------------
-  - cardiac/t1_map_molli.nii.gz        — native T1 map (ms)
-  - cardiac/t1_map_corrected.nii.gz    — corrected T1 map (ms)
-  - cardiac/t1_map_shmolli.nii.gz      — ShMOLLI T1 map (ms)
-  - cardiac/t2star_map.nii.gz          — T2* map (ms)
-  - cardiac/r2star_map.nii.gz          — R2* map (s⁻¹)
-  - cardiac/ecv_map.nii.gz             — ECV fraction (0–1)
-  - cardiac/bullseye.png               — AHA 16-segment polar plot
-  - cardiac/sub01_cardiac_summary.csv  — QuantSummary CSV
-  - cardiac/sub01_clinical_report.txt  — clinical segment report
+  - cardiac/molli_pre/molli_t1_map.nii.gz      — native corrected T1 map (ms)
+  - cardiac/molli_pre/molli_t1star_map.nii.gz  — apparent T1* map (ms)
+    (+ molli_A_map, molli_B_map, molli_fit_quality_map)
+  - cardiac/shmolli/molli_t1_map.nii.gz        — ShMOLLI-subset T1 map (ms)
+  - cardiac/molli_post/molli_t1_map.nii.gz     — post-contrast T1 map (ms)
+  - cardiac/t2star/t2star_map.nii.gz           — T2* map (ms)
+  - cardiac/t2star/r2star_map.nii.gz           — R2* map (s⁻¹)
+  - cardiac/sub01_BL_ecv_map.nii.gz            — ECV fraction (0–0.8)
+  - cardiac/sub01_BL_bullseye.png              — AHA 16-segment polar plots
+  - cardiac/sub01_BL_cardiac_summary.csv       — QuantSummary CSV
+  - cardiac/sub01_BL_clinical_report.txt       — clinical segment report
 """
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import numpy as np
 import matplotlib
@@ -102,26 +117,30 @@ from mri_suite.mapping.body.cardiac_mapping import (
     fit_t2star,
     # ECV calculation
     compute_ecv,
-    # Segmentation and visualisation
+    # Segment statistics and visualisation
     segment_myocardium,
     aha_bullseye,
     # Data structures
     CardiacResult,
     AHA_SEGMENT_NAMES,
 )
+from mri_suite.core.io import save_nifti
 from mri_suite.clinical.study_summary import QuantSummary
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files
 # ─────────────────────────────────────────────────────────────────────────────
 
-# MOLLI inversion-recovery series (pre-contrast)
+# MOLLI inversion-recovery series (pre-contrast).  Must be SIGNED: use the
+# phase-sensitive (PSIR / real) reconstruction, or restore polarity of the
+# magnitude images first.  cardiac_mapping keeps only the real part of a
+# complex array, so phase-correct complex data yourself before passing it.
 MOLLI_4D  = "data/sub01_MOLLI.nii.gz"          # 4D: (x, y, z, 7 TI volumes)
 
 # Inversion times in milliseconds matching the 7 MOLLI volumes
 TI_MS     = [100, 180, 260, 340, 1500, 1580, 1660]
 
-# MOLLI series acquired after gadolinium injection (for ECV)
+# MOLLI series acquired after gadolinium injection (for ECV), also signed
 MOLLI_POST = "data/sub01_MOLLI_post_gad.nii.gz"
 
 # Multi-echo GRE for T2* mapping
@@ -133,10 +152,18 @@ TE_MS     = [1.5, 3.0, 4.5, 6.0, 7.5, 9.0]
 # Myocardium binary mask (same grid as MOLLI / T2STAR images)
 MYO_MASK  = "data/sub01_myocardium_mask.nii.gz"
 
+# LV blood-pool binary mask (same grid) — needed for ECV
+BLOOD_MASK = "data/sub01_LV_blood_mask.nii.gz"
+
+# AHA 16-segment label map (0 = background, 1–16 = segment), e.g. exported
+# from your contouring tool.  mri_suite does not parcellate the myocardium.
+AHA_LABELS = "data/sub01_AHA_segments.nii.gz"
+
 OUTDIR       = "./cardiac/"
 SUBJECT_ID   = "sub01"
 SESSION_ID   = "BL"
 HAEMATOCRIT  = 0.42   # venous haematocrit fraction (patient lab value)
+N_JOBS       = None   # voxel-fit workers: None → $MRI_SUITE_N_JOBS or all cores; 1 → serial
 
 os.makedirs(OUTDIR, exist_ok=True)
 
@@ -155,16 +182,20 @@ import ants
 molli_img = ants.image_read(MOLLI_4D)
 molli_arr = molli_img.numpy()                   # float32, (x, y, z, 7)
 
-# Myocardium mask
-myo_mask  = ants.image_read(MYO_MASK).numpy().astype(bool)   # (x, y, z)
+# Myocardium and LV blood-pool masks
+myo_mask   = ants.image_read(MYO_MASK).numpy().astype(bool)     # (x, y, z)
+blood_mask = ants.image_read(BLOOD_MASK).numpy().astype(bool)   # (x, y, z)
+fit_mask   = myo_mask | blood_mask    # fit T1 in both (blood T1 is needed for ECV)
 
 ti_arr = np.array(TI_MS, dtype=np.float32)     # (7,) — inversion times in ms
 
 print(f"\n  MOLLI array shape:  {molli_arr.shape}")
 print(f"  TI values (ms):     {TI_MS}")
 print(f"  Myocardium voxels:  {myo_mask.sum()}")
+print(f"  LV blood voxels:    {blood_mask.sum()}")
 print(f"  MOLLI signal range: {molli_arr[myo_mask].min():.0f} – "
-      f"{molli_arr[myo_mask].max():.0f}  a.u.")
+      f"{molli_arr[myo_mask].max():.0f}  a.u.  "
+      f"({'signed — OK' if molli_arr[myo_mask].min() < 0 else 'no negative values: is this magnitude data?'})")
 print(f"  Voxel spacing:      {molli_img.spacing[:3]}  mm")
 
 
@@ -176,26 +207,33 @@ print("\n" + "=" * 60)
 print("2. MOLLI T1 fitting — corrected T1 map")
 print("=" * 60)
 
-# fit_molli_t1 fits S(TI) = A − B·exp(−TI/T1*) per voxel inside myo_mask,
-# then returns T1* (apparent) and T1_corrected = T1* · (B/A − 1).
+# fit_molli_t1 fits S(TI) = A − B·exp(−TI/T1*) per voxel inside the mask
+# (scipy curve_fit, A, B ≥ 0), then returns T1* (apparent) and
+# T1_corrected = T1* · (B/A − 1), clipped to [0, 5000] ms.  Voxels whose fit
+# fails, or with B/A ≤ 1, get T1 = 0.
 #
 # The Look-Locker correction factor (B/A − 1) compensates for the steady-state
 # between each inversion; without it T1* underestimates the true T1 by ~10–15 %.
 # A typical pre-contrast myocardial T1 at 1.5 T ≈ 950 ms; at 3 T ≈ 1150 ms.
+#
+# Each fit writes molli_*.nii.gz into its outdir, so give each its own folder.
 
 t1_out = fit_molli_t1(
-    molli_4d   = molli_arr,
+    ir_image   = molli_arr,
     ti_ms      = ti_arr,
-    mask       = myo_mask,
-    method     = "MOLLI",           # three-parameter Levenberg-Marquardt fit
-    clip_ms    = (200.0, 2500.0),   # physiological range clipping
+    mask       = fit_mask,
+    outdir     = os.path.join(OUTDIR, "molli_pre"),
+    method     = "MOLLI",
+    n_jobs     = N_JOBS,
 )
 
-t1_star = t1_out["t1_star"]        # apparent T1 map (ms), same shape as mask
-t1_corr = t1_out["t1_corrected"]   # corrected T1 map (ms)
-fit_r2  = t1_out["r_squared"]      # goodness-of-fit per voxel
+t1_star = t1_out["t1star_map"]       # apparent T1* map (ms), same shape as mask
+t1_corr = t1_out["t1_map"]           # corrected T1 map (ms)
+fit_rms = t1_out["fit_quality_map"]  # RMS residual per voxel (a.u., lower = better)
 
 myo_t1 = t1_corr[myo_mask]
+with np.errstate(divide="ignore", invalid="ignore"):
+    corr_factor = t1_out["B_map"] / t1_out["A_map"] - 1.0   # B/A − 1
 
 print(f"\n  MOLLI fit — myocardium ({myo_mask.sum()} voxels):")
 print(f"    T1* (apparent)   mean ± std: "
@@ -203,12 +241,13 @@ print(f"    T1* (apparent)   mean ± std: "
 print(f"    T1_corrected     mean ± std: "
       f"{myo_t1.mean():.0f} ± {myo_t1.std():.0f} ms")
 print(f"    T1_corrected     median:     {np.median(myo_t1):.0f} ms")
+print(f"    Failed fits (T1 = 0):        {(myo_t1 == 0).sum()}")
 print(f"    Correction factor (B/A−1)   mean: "
-      f"{(t1_corr[myo_mask] / t1_star[myo_mask]).mean():.3f}")
-print(f"    Fit R²           mean ± std: "
-      f"{fit_r2[myo_mask].mean():.3f} ± {fit_r2[myo_mask].std():.3f}")
-print(f"\n  Clinical context: pre-contrast native T1 > 1050 ms (3T) or "
-      f"> 990 ms (1.5T) may indicate oedema or infiltration.")
+      f"{np.nanmean(corr_factor[myo_mask]):.3f}")
+print(f"    Fit RMS residual mean ± std: "
+      f"{fit_rms[myo_mask].mean():.2f} ± {fit_rms[myo_mask].std():.2f} a.u.")
+print(f"\n  Clinical context: pre-contrast native T1 > 1200 ms (3T) or "
+      f"> 1050 ms (1.5T) may indicate oedema or infiltration.")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -222,25 +261,28 @@ print("=" * 60)
 # ShMOLLI (shortened Modified Look-Locker Inversion recovery) uses only 5 TIs
 # arranged as 5(1)1(1)1 and applies conditional fitting rules to achieve
 # accurate T1 measurement in a single breathhold (< 5 s vs ≈ 11 s for MOLLI).
-# ShMOLLI is more accurate for short T1 values (post-contrast, T1 < 600 ms).
-# Subset: use indices 0, 2, 4, 5, 6 — omit the dense look-locker cluster.
+# method="ShMOLLI" here only labels the output: the fit is the same
+# three-parameter MOLLI fit, applied to the TI subset below (no conditional
+# rejection of TIs ≥ 3·T1*).
+# Subset: use indices 0, 2, 4, 5, 6 — omit part of the dense look-locker cluster.
 
 shmolli_ti_idx = [0, 2, 4, 5, 6]
 shmolli_arr    = molli_arr[..., shmolli_ti_idx]
 shmolli_ti     = ti_arr[shmolli_ti_idx]
 
 t1_shmolli_out = fit_molli_t1(
-    molli_4d   = shmolli_arr,
+    ir_image   = shmolli_arr,
     ti_ms      = shmolli_ti,
     mask       = myo_mask,
-    method     = "ShMOLLI",         # conditional fitting algorithm
-    clip_ms    = (200.0, 2500.0),
+    outdir     = os.path.join(OUTDIR, "shmolli"),
+    method     = "ShMOLLI",
+    n_jobs     = N_JOBS,
 )
 
-t1_sh = t1_shmolli_out["t1_corrected"]
+t1_sh = t1_shmolli_out["t1_map"]
 myo_t1_sh = t1_sh[myo_mask]
 
-print(f"\n  ShMOLLI T1 (corrected) — myocardium:")
+print(f"\n  ShMOLLI-subset T1 (corrected) — myocardium:")
 print(f"    Mean ± std: {myo_t1_sh.mean():.0f} ± {myo_t1_sh.std():.0f} ms")
 print(f"    Median:     {np.median(myo_t1_sh):.0f} ms")
 
@@ -266,12 +308,16 @@ print("4. Multi-echo T2* fitting")
 print("=" * 60)
 
 # T2* mapping uses multi-echo GRE: S(TE) = S0 · exp(−TE / T2*)
-# R2* = 1000 / T2*  (s⁻¹ when T2* is in ms, but conventionally in s⁻¹).
+# fit_t2star fits ln S = ln S0 − R2*·TE by least squares (TE converted to s),
+# so R2* is in s⁻¹ and T2* = 1000 / R2* in ms.  R2* is clipped to
+# [0, 2000] s⁻¹ and T2* to [0, 500] ms; voxels with any non-positive echo
+# are left at 0.
 # Myocardial T2* reflects iron burden:
 #   Normal at 1.5T: T2* > 20 ms
 #   Mild iron overload: T2* 10–20 ms
 #   Severe iron overload: T2* < 10 ms
-# Truncation artefact can artificially elevate T2*; use pixel-wise offset.
+# (An offset / noise-floor model is not available in fit_t2star; drop late
+# echoes that reach the noise floor before fitting.)
 
 t2star_img = ants.image_read(T2STAR_4D)
 t2star_arr = t2star_img.numpy()                 # (x, y, z, 6 echoes)
@@ -281,15 +327,14 @@ print(f"\n  T2* array shape:  {t2star_arr.shape}")
 print(f"  TE values (ms):   {TE_MS}")
 
 t2star_out = fit_t2star(
-    mgre_4d    = t2star_arr,
-    te_ms      = te_arr,
-    mask       = myo_mask,
-    clip_ms    = (1.0, 100.0),       # physiological range
-    offset_fit = True,               # fit S = S0·exp(−TE/T2*) + C (noise floor)
+    multi_echo_image = t2star_arr,
+    te_ms            = te_arr,
+    mask             = myo_mask,
+    outdir           = os.path.join(OUTDIR, "t2star"),
 )
 
-t2star_map = t2star_out["t2star"]   # ms
-r2star_map = t2star_out["r2star"]   # s⁻¹  (= 1000 / T2*)
+t2star_map = t2star_out["t2star_map"]   # ms
+r2star_map = t2star_out["r2star_map"]   # s⁻¹  (= 1000 / T2*)
 
 myo_t2star = t2star_map[myo_mask]
 myo_r2star = r2star_map[myo_mask]
@@ -329,30 +374,36 @@ print("=" * 60)
 # Load post-contrast MOLLI (same geometry as pre-contrast)
 molli_post_arr = ants.image_read(MOLLI_POST).numpy()
 
-# Fit post-contrast T1
+# Fit post-contrast T1 (myocardium + blood pool)
 t1_post_out = fit_molli_t1(
-    molli_4d = molli_post_arr,
+    ir_image = molli_post_arr,
     ti_ms    = ti_arr,
-    mask     = myo_mask,
+    mask     = fit_mask,
+    outdir   = os.path.join(OUTDIR, "molli_post"),
     method   = "MOLLI",
-    clip_ms  = (50.0, 900.0),        # post-contrast T1 < 900 ms
+    n_jobs   = N_JOBS,
 )
+t1_post = t1_post_out["t1_map"]
 
-# compute_ecv expects pre and post T1 maps, haematocrit, and a blood mask.
-# The LV cavity mask (lv_blood_mask) must be defined on the same image grid.
-# Here we use myo_mask as a placeholder; replace with actual LV cavity mask.
-lv_blood_mask = myo_mask   # placeholder — use real LV cavity ROI in practice
+# compute_ecv takes myocardial T1 maps and blood-pool T1 (here the LV
+# blood-pool median, broadcast over the map) pre and post contrast.
+t1_pre_blood  = float(np.median(t1_corr[blood_mask]))
+t1_post_blood = float(np.median(t1_post[blood_mask]))
+print(f"\n  LV blood T1 pre / post: {t1_pre_blood:.0f} / {t1_post_blood:.0f} ms")
 
 ecv_out = compute_ecv(
-    t1_pre_ms    = t1_corr,
-    t1_post_ms   = t1_post_out["t1_corrected"],
-    haematocrit  = HAEMATOCRIT,
-    myo_mask     = myo_mask,
-    blood_mask   = lv_blood_mask,
+    t1_pre_myo    = t1_corr,
+    t1_post_myo   = t1_post,
+    t1_pre_blood  = t1_pre_blood,
+    t1_post_blood = t1_post_blood,
+    hematocrit    = HAEMATOCRIT,
 )
 
-ecv_map  = ecv_out["ecv"]           # fraction (0–1)
+# ECV is computed voxel-wise everywhere; keep the myocardium only
+ecv_map  = np.where(myo_mask, ecv_out["ecv_map"], 0.0).astype(np.float32)  # fraction (0–0.8)
 myo_ecv  = ecv_map[myo_mask]
+save_nifti(ecv_map, os.path.join(OUTDIR, f"{SUBJECT_ID}_{SESSION_ID}_ecv_map.nii.gz"),
+           reference=MOLLI_4D)
 
 print(f"\n  ECV (myocardium, Hct = {HAEMATOCRIT:.2f}):")
 print(f"    Mean ± std: {100*myo_ecv.mean():.1f} ± {100*myo_ecv.std():.1f} %")
@@ -361,56 +412,47 @@ print(f"    Median:     {100*np.median(myo_ecv):.1f} %")
 ecv_flag = ("NORMAL" if np.median(myo_ecv) < 0.32 else
             "ELEVATED — possible diffuse fibrosis")
 print(f"\n  ECV interpretation (>32% threshold): {ecv_flag}")
-print(f"  ΔR1 myocardium mean: {ecv_out['delta_r1_myo'].mean():.4f} s⁻¹")
-print(f"  ΔR1 blood mean:      {ecv_out['delta_r1_blood']:.4f} s⁻¹")
+print(f"  ΔR1 myocardium mean: {ecv_out['delta_r1_myo'][myo_mask].mean():.4f} s⁻¹")
+print(f"  ΔR1 blood:           {float(ecv_out['delta_r1_blood']):.4f} s⁻¹")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# 6.  AHA 16-segment myocardial parcellation
+# 6.  AHA 16-segment statistics
 # ─────────────────────────────────────────────────────────────────────────────
 
 print("\n" + "=" * 60)
-print("6. AHA 16-segment parcellation — segment mean T1 and ECV")
+print("6. AHA 16-segment statistics — segment mean T1 and ECV")
 print("=" * 60)
 
 # The AHA 16-segment model divides the LV myocardium into:
-#   - 6 basal segments   (basal ant., basal ant.lat., basal inf.lat.,
-#                         basal inf., basal inf.sep., basal ant.sep.)
-#   - 6 mid-cavity segments  (mid ant., mid ant.lat., mid inf.lat.,
-#                              mid inf., mid inf.sep., mid ant.sep.)
-#   - 4 apical segments  (apical ant., apical lat., apical inf., apical sep.)
+#   - 6 basal segments   (basal ant., basal ant.sep., basal inf.sep.,
+#                         basal inf., basal inf.lat., basal ant.lat.)
+#   - 6 mid-cavity segments  (mid ant., mid ant.sep., mid inf.sep.,
+#                              mid inf., mid inf.lat., mid ant.lat.)
+#   - 4 apical segments  (apical ant., apical sep., apical inf., apical lat.)
 #
-# segment_myocardium returns an integer label map (1–16) over the myocardium
-# using centroid-based angular partitioning; provide the LV long-axis vector.
+# segment_myocardium does not parcellate: it takes a map and a dict
+# {segment index: boolean mask} and returns {segment index: mean value}.
+# Build that dict from the AHA label map (restricted to the myocardium).
 
-seg_out = segment_myocardium(
-    myo_mask  = myo_mask,
-    n_segments = 16,
-    method     = "aha",
-)
+aha_labels = ants.image_read(AHA_LABELS).numpy().astype(int)   # (x, y, z), 0 = background
+seg_masks = {seg_id: (aha_labels == seg_id) & myo_mask
+             for seg_id in range(1, 17)
+             if ((aha_labels == seg_id) & myo_mask).any()}
 
-seg_labels = seg_out["labels"]      # integer array (x, y, z), 0 = background
+seg_t1s   = segment_myocardium(t1_corr,          seg_masks)   # {seg: ms}
+seg_ecvs  = segment_myocardium(100.0 * ecv_map,  seg_masks)   # {seg: %}
+seg_t2s   = segment_myocardium(t2star_map,       seg_masks)   # {seg: ms}
 
 print(f"\n  {'Seg':>3}  {'Name':<30}  {'T1_corr (ms)':>13}  {'ECV (%)':>8}  "
       f"{'T2* (ms)':>9}")
 print("  " + "─" * 72)
 
-seg_t1s   = {}
-seg_ecvs  = {}
-
-for seg_id in range(1, 17):
+for seg_id in sorted(seg_masks):
     seg_name = AHA_SEGMENT_NAMES[seg_id]
-    vox      = (seg_labels == seg_id)
-    n_vox    = vox.sum()
-    if n_vox == 0:
-        continue
-
-    mean_t1    = t1_corr[vox].mean()
-    mean_ecv   = 100.0 * ecv_map[vox].mean()
-    mean_t2s   = t2star_map[vox].mean()
-
-    seg_t1s[seg_id]  = mean_t1
-    seg_ecvs[seg_id] = mean_ecv
+    mean_t1  = seg_t1s[seg_id]
+    mean_ecv = seg_ecvs[seg_id]
+    mean_t2s = seg_t2s[seg_id]
 
     # Flag segments outside normative range (1.5T norms)
     t1_flag  = "↑" if mean_t1 > 1050 else ("↓" if mean_t1 < 850 else "")
@@ -428,35 +470,29 @@ print("\n" + "=" * 60)
 print("7. AHA bullseye polar plot")
 print("=" * 60)
 
-# aha_bullseye generates the standard 3-ring polar plot (basal / mid / apical)
-# coloured by any per-segment scalar (here: corrected T1).
-# matplotlib Agg backend is used so the script runs without a display.
+# aha_bullseye draws the standard 3-ring polar plot (basal / mid / apical)
+# on a POLAR axis, coloured by a {segment: value} dict (here: corrected T1
+# and ECV).  The colour range is the min–max of the values given; missing
+# segments are grey.  It adds an (unlabelled) colorbar, so units go in the
+# title.  matplotlib Agg backend is used so the script runs without a display.
 
-t1_seg_values = np.array([seg_t1s.get(i, np.nan) for i in range(1, 17)])
-
-fig, axes = plt.subplots(1, 2, figsize=(12, 5))
+fig, axes = plt.subplots(1, 2, figsize=(12, 5),
+                         subplot_kw={"projection": "polar"})
 
 # T1 bullseye
 aha_bullseye(
-    segment_values = t1_seg_values,
+    segment_values = seg_t1s,
     ax             = axes[0],
     cmap           = "RdYlBu_r",
-    vmin           = 800,
-    vmax           = 1400,
-    colorbar_label = "T1 (ms)",
-    title          = f"{SUBJECT_ID} — Native T1",
+    title          = f"{SUBJECT_ID} — Native T1 (ms)",
 )
 
 # ECV bullseye
-ecv_seg_values = np.array([seg_ecvs.get(i, np.nan) for i in range(1, 17)])
 aha_bullseye(
-    segment_values = ecv_seg_values,
+    segment_values = seg_ecvs,
     ax             = axes[1],
     cmap           = "hot_r",
-    vmin           = 20,
-    vmax           = 45,
-    colorbar_label = "ECV (%)",
-    title          = f"{SUBJECT_ID} — ECV",
+    title          = f"{SUBJECT_ID} — ECV (%)",
 )
 
 fig.tight_layout()
@@ -474,32 +510,25 @@ print("\n" + "=" * 60)
 print("8. CardiacResult dataclass")
 print("=" * 60)
 
-# CardiacResult is a frozen dataclass collecting all quantitative cardiac maps
-# and segment statistics into a single object for downstream export / logging.
+# CardiacResult collects the main quantitative cardiac maps and the T1
+# method label into a single object for downstream export / logging.
+# Segment statistics and subject metadata are kept alongside it.
 
 result = CardiacResult(
-    subject_id     = SUBJECT_ID,
-    session_id     = SESSION_ID,
-    t1_map_ms      = t1_corr,
-    t1_star_map_ms = t1_star,
-    t2star_map_ms  = t2star_map,
-    r2star_map     = r2star_map,
-    ecv_map        = ecv_map,
-    seg_labels     = seg_labels,
-    seg_t1_ms      = {str(k): float(v) for k, v in seg_t1s.items()},
-    seg_ecv_pct    = {str(k): float(v) for k, v in seg_ecvs.items()},
-    haematocrit    = HAEMATOCRIT,
-    fit_method     = "MOLLI",
+    t1_map     = t1_corr,
+    t2star_map = t2star_map,
+    ecv_map    = ecv_map,
+    method     = t1_out["method"],
 )
 
-print(f"\n  {result!r}")
 print(f"\n  Result attributes:")
-print(f"    Subject:         {result.subject_id}")
-print(f"    Haematocrit:     {result.haematocrit}")
-print(f"    T1 map shape:    {result.t1_map_ms.shape}")
-print(f"    T2* map shape:   {result.t2star_map_ms.shape}")
+print(f"    Subject:         {SUBJECT_ID}")
+print(f"    Method:          {result.method}")
+print(f"    Haematocrit:     {HAEMATOCRIT}")
+print(f"    T1 map shape:    {result.t1_map.shape}")
+print(f"    T2* map shape:   {result.t2star_map.shape}")
 print(f"    ECV map shape:   {result.ecv_map.shape}")
-print(f"    Segments fitted: {len(result.seg_t1_ms)}")
+print(f"    Segments fitted: {len(seg_t1s)}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -515,21 +544,24 @@ T1_NORM_LOW_3T  = 950.0   # ms — lower bound normal native T1 myocardium
 T1_NORM_HIGH_3T = 1200.0  # ms — upper bound normal native T1 myocardium
 ECV_NORM_HIGH   = 32.0    # % — ECV above this suggests diffuse fibrosis
 
+# add_cardiac reads the module outputs directly: CardiacResult.t1_map goes to
+# the t1_native column (t1_contrast="native"; "post" would file it as
+# t1_post), t2star_map → t2star_cardiac, ecv_map → ecv (fraction), and its
+# method is added as the t1_method column.  The R2* map from fit_t2star and
+# the post-contrast T1 map are merged into the same row.
 qs = QuantSummary()
-qs.add_maps(
-    maps = {
-        "T1_corrected_ms": t1_corr,
-        "T1_star_ms":      t1_star,
-        "T2star_ms":       t2star_map,
-        "R2star_per_s":    r2star_map,
-        "ECV_fraction":    ecv_map,
-    },
+qs.add_cardiac(
+    {**dataclasses.asdict(result),       # t1_map, t2star_map, ecv_map, method
+     "r2star_map": r2star_map,           # s⁻¹, from fit_t2star
+     "t1_post":    t1_post},             # ms, post-contrast MOLLI
+    t1_contrast = "native",
     roi_mask   = myo_mask,
     subject_id = SUBJECT_ID,
     session_id = SESSION_ID,
     roi_label  = "myocardium",
     extra_cols = {
         "haematocrit":    HAEMATOCRIT,
+        "t1star_median_ms": float(np.median(t1_star[myo_mask])),
         "ti_scheme":      "MOLLI_7TI",
         "echo_scheme":    "mGRE_6TE",
         "n_myo_voxels":   int(myo_mask.sum()),
