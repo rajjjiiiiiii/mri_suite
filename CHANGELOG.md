@@ -13,6 +13,86 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **Reference phantoms and regression data** (`tests/regression/`): 20 synthetic
+  phantoms with known parameter maps (T1 IR/VFA, T2, T2\*, ADC, IVIM, DKI, DTI,
+  MOLLI, cardiac T2\*, liver R2\*, seven PDFF paths (magnitude and complex), pCASL
+  CBF, MTR).  Each main mapping
+  function is checked for accuracy against the ground truth and for stability
+  against stored reference outputs (about 100 KB, with a manifest of the suite
+  version, git commit, library versions and SHA-256 that produced them).
+  Regenerate on purpose with `tests/regression/generate_reference.py`.
+- **Documentation site** (MkDocs Material, `uv sync --extra docs`,
+  `uv run mkdocs serve`): guides pulled from the README (one source for both),
+  an API reference for every module from the docstrings, an upgrade guide for
+  2.0 users, and the changelog.  CI builds it in strict mode on every PR and
+  publishes it to GitHub Pages for each `v*` tag.
+- `tests/test_docs.py`: every module is in the API reference, every README
+  section the docs include exists, and the upgrade guide lists every moved module.
+- `pdff_mapping.fit_pdff_magnitude_multipeak`: voxel-wise fit of
+  |W + F·Ψ(TE)|·e^(−R2*·TE) with a multi-peak fat spectrum, for magnitude
+  multi-echo data (runs in parallel; `n_jobs=`).  On a simulated liver with a
+  six-peak fat spectrum: median PDFF error 0.001 and R2* within 1%, where the
+  single-peak closed-form methods are about 0.06 low.
+- `core.fitting.dixon_magnitude`: shared closed-form magnitude Dixon kernel.
+
+### Changed
+- `fit_pdff_complex_multipeak` and `fit_pdff_ideal` given magnitude (real)
+  data now use `fit_pdff_magnitude_multipeak` with the same `b0_T` and
+  `fat_peaks`, instead of the single-peak `fit_pdff_multiecho`.
+  **Their magnitude-input PDFF, water, fat and R2\* maps change.**
+- `fit_pdff_complex_multipeak` and `fit_pdff_ideal` take `smooth_window=`
+  (field-map median filter); `fit_pdff_complex_multipeak` also takes `n_jobs=`
+  and now honours `max_iter` (per-voxel evaluations).  IDEAL's `method` tag is
+  `"ideal_t2star"`.
+
+### Fixed
+- **Multi-echo magnitude PDFF ignored the fat signal (since 2.0.0).**
+  `fit_pdff_multiecho` and `liver_mapping.compute_pdff_dixon` (more than 3
+  magnitude echoes) read both the in-phase and opposed-phase amplitudes from a
+  single exponential fitted to all echoes, so PDFF was a function of R2\* alone
+  (median error 0.18 on the reference phantom).  They now fit R2\* to the
+  in-phase echoes and use the measured opposed-phase echo, corrected for decay:
+  median error 0.0005 on a single-peak phantom.  **PDFF, water, fat and R2\*
+  maps from these functions change**; R2\* is now unbiased by fat.  Both still
+  assume a single fat peak (see Known issues).
+- **Complex PDFF fits converged to the wrong solution on real data (since
+  2.0.0).**  `fit_pdff_complex_multipeak` had no receive-phase term and started
+  every voxel at a 0 Hz field offset; on a phantom with a realistic receive phase
+  and smooth field map it swapped fat and water in 64% of voxels (8.9% even with
+  no receive phase).  `fit_pdff_ideal` also left R2\* out of its model and
+  swapped 61%.  Both now start from a shared field-map estimate: a grid search
+  over field offset and R2\* with water and fat solved exactly at each point,
+  then a spatial-smoothness step that picks, per voxel, the cost minimum nearest
+  a median-filtered field map.  `fit_pdff_complex_multipeak` then refines with a
+  phase-constrained fit (receive phase included); `fit_pdff_ideal` is now
+  IDEAL-T2\* (complex field, Gauss–Newton).  On the same phantoms: no swaps,
+  median PDFF error 0.002 (0.009 at SNR 50), field within 1 Hz, PDFF up to 0.95
+  recovered.  **All complex-input maps from these two functions change.**
+- **`liver_mapping.compute_pdff_dixon` ignored complex input (since 2.0.0).**
+  The liver loader cast every array to `float32`, keeping only the real part, so
+  complex data went down the magnitude path and the complex branch never ran
+  (93% of voxels swapped on a test phantom).  Complex arrays are now kept and
+  fitted with the field-map method above using the module's single-peak fat
+  model (no swaps, median PDFF error 0.001).  Other liver functions given complex
+  input now use its magnitude instead of its real part.
+- Docstrings that rendered incorrectly or documented parameters that do not
+  exist (`dce.calculate_iaugcbn`, `core.fitting`, `core.parallel`, NODDI,
+  `corrections_mri`, field-map modules).
+- README: after tagging a release, `uv sync --reinstall-package mri-suite` is
+  needed to update the installed version.
+
+### Known issues
+- The closed-form magnitude PDFF methods (`fit_pdff_3point`,
+  `fit_pdff_multiecho`, `compute_pdff_dixon`) assume a single fat peak and read
+  about 0.06 low in real (multi-peak) fat at 3 T; use
+  `fit_pdff_magnitude_multipeak` for quantitative magnitude work.
+- `cardiac_mapping` still casts complex input to its real part (relevant for
+  `fit_t2star`; `fit_molli_t1` expects signed real data anyway).
+- The complex fits assume a smooth field map within `smooth_window`; a region
+  with a sharp field discontinuity larger than the window can still swap.
+- `fit_molli_t1` requires signed (phase-sensitive) input; this is now documented.
+
 ## [2.1.0] - 2026-12-04
 
 Versioned, reproducible outputs; geometry-correct maps; parallel fitting and

@@ -178,6 +178,7 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "fit_pdff_3point",
         "fit_pdff_complex_multipeak",
         "fit_pdff_ideal",
+        "fit_pdff_magnitude_multipeak",
         "fit_pdff_multiecho",
         "grade_pdff",
         "roi_pdff_summary",

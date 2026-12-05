@@ -73,7 +73,10 @@ def map_voxels(
     label
         Name used in log messages.
 
-    Results are returned in voxel order and are identical to a serial run.
+    Returns
+    -------
+    list
+        One result per voxel, in voxel order, identical to a serial run.
     """
     signals = np.asarray(signals)
     n = len(signals)

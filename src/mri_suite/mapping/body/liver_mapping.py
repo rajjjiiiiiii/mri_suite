@@ -101,9 +101,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import minimize
 
-from mri_suite.core.fitting import loglinear_r2star
+from mri_suite.core.fitting import dixon_magnitude, loglinear_r2star
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -193,9 +192,15 @@ class LiverResult:
 # Internal helpers
 # ============================================================================
 
-def _load_image(image: str | np.ndarray) -> np.ndarray:
-    """Return a float32 NumPy array from a NIfTI path or existing array."""
+def _load_image(image: str | np.ndarray, keep_complex: bool = False) -> np.ndarray:
+    """
+    NumPy array from a NIfTI path or existing array: float32, or complex64 for
+    complex input when ``keep_complex``.  Otherwise complex input is reduced to
+    its magnitude (casting would silently keep only the real part).
+    """
     if isinstance(image, np.ndarray):
+        if np.iscomplexobj(image):
+            return image.astype(np.complex64) if keep_complex else np.abs(image).astype(np.float32)
         return image.astype(np.float32)
     import ants
     return ants.image_read(str(image)).numpy().astype(np.float32)
@@ -397,13 +402,16 @@ def compute_pdff_dixon(
 
     Two fitting paths are selected automatically:
 
-    **Complex input** (``dtype`` has an imaginary part):
-        Full NLLS fit with field-map estimation.  For every voxel, minimises
-        the residual of the complex signal model:
+    **Complex input** (``dtype`` has an imaginary part; pass a complex array):
+        Fit of the single-peak complex model
 
-            S(TE_k) = (W + F · e^{i·2π·Δf·TE_k}) · e^{(−R2* + i·2π·f_B0)·TE_k}
+            S(TE_k) = e^{iφ} · (W + F · e^{i·2π·Δf·TE_k}) · e^{(−R2* + i·2π·f_B0)·TE_k}
 
-        Free parameters: W ≥ 0, F ≥ 0, R2* ≥ 0, f_B0 (unconstrained).
+        with W, F ≥ 0, receive phase φ, R2* and f_B0, using the field-map
+        search and spatial-smoothness step of
+        :func:`~mri_suite.mapping.body.pdff_mapping.fit_pdff_complex_multipeak`.
+        Before 2.2 complex arrays were cast to real on loading, so this path
+        never ran and the real part was fitted as magnitude data.
 
     **Magnitude / real input, n_echoes == 3** (3-point Dixon):
         IP  ≈ S[0]  (in-phase at first echo)
@@ -418,9 +426,12 @@ def compute_pdff_dixon(
         nominally in-phase and the second as out-of-phase.
 
     **Magnitude / real input, n_echoes > 3**:
-        R2*-corrected magnitude Dixon: the log-linear R2* fit is used to
-        extrapolate a T2*-corrected estimate, and the 3-point rule is
-        applied on the first three echoes after R2* correction.
+        R2*-corrected magnitude Dixon (echoes alternate in-phase /
+        opposed-phase, starting in phase): R2* is fitted to the in-phase
+        echoes, IP is that fit at TE = 0, and OP is the measured second echo
+        corrected for decay; then PDFF = (IP − OP) / (2 · IP).  Before 2.2
+        both were read from a single exponential fitted to all echoes, so PDFF
+        did not depend on the fat signal.
 
     Parameters
     ----------
@@ -449,7 +460,7 @@ def compute_pdff_dixon(
     if fat_model != "single_peak":
         raise NotImplementedError("Only fat_model='single_peak' is supported.")
 
-    data = _load_image(multi_echo_image)
+    data = _load_image(multi_echo_image, keep_complex=True)
     _geom = image_geometry(multi_echo_image)
     te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
 
@@ -489,7 +500,7 @@ def compute_pdff_dixon(
 
     if is_complex:
         _fill_pdff_complex(
-            data, te_s, delta_f, mask,
+            data, te_ms, b0_T, delta_f, mask,
             pdff_map, water_map, fat_map, r2star_map, field_map,
         )
     else:
@@ -536,11 +547,14 @@ def _fill_pdff_magnitude(
         ok = np.all(np.isfinite(sig), axis=1) & np.all(sig > 0, axis=1)
         idx, echoes = cand[ok], sig[ok]
     else:
-        # R2*-correct the first three echoes back to TE = 0 using all echoes.
-        fit = loglinear_r2star(data, te_s, mask)
+        # R2* from the in-phase echoes; IP at TE = 0 from that fit, OP = the
+        # measured opposed-phase echo corrected for decay (see dixon_magnitude).
+        fit = dixon_magnitude(data, te_s, mask)
         r2s = np.clip(fit.r2star, _R2STAR_MIN, _R2STAR_MAX)
         idx = fit.index
-        echoes = np.exp(fit.log_s0[:, None] - r2s[:, None] * te_s[None, :3])
+        echoes = np.column_stack(
+            [fit.in_phase, fit.opposed_phase * np.exp(r2s * fit.te_opposed_s)]
+        )
         r2star_map.flat[idx] = r2s
 
     ip, op = echoes[:, 0], echoes[:, 1]
@@ -555,7 +569,8 @@ def _fill_pdff_magnitude(
 
 def _fill_pdff_complex(
     data: np.ndarray,
-    te_s: np.ndarray,
+    te_ms: np.ndarray,
+    b0_T: float,
     delta_f: float,
     mask: np.ndarray,
     pdff_map: np.ndarray,
@@ -564,54 +579,23 @@ def _fill_pdff_complex(
     r2star_map: np.ndarray,
     field_map: np.ndarray,
 ) -> None:
-    """Complex NLLS PDFF fit (modifies maps in-place)."""
-    x, y, z, n_echoes = data.shape
-    flat_data = data.reshape(-1, n_echoes)
-    flat_mask = mask.ravel()
+    """
+    Complex single-peak fit (modifies maps in-place), via
+    :func:`~mri_suite.mapping.body.pdff_mapping.fit_pdff_complex_multipeak`
+    with one fat peak at ``delta_f``: field-map grid search, spatial
+    smoothness, then a phase-constrained fit that includes the receive phase.
+    """
+    from mri_suite.mapping.body.pdff_mapping import fit_pdff_complex_multipeak
 
-    def _model(te, W, F, r2s, fb0):
-        fat_phase  = np.exp(1j * 2 * np.pi * delta_f * te)
-        decay      = np.exp((-r2s + 1j * 2 * np.pi * fb0) * te)
-        return (W + F * fat_phase) * decay
-
-    def _cost(params, te, sig_vec):
-        W, F, r2s, fb0 = params
-        pred = _model(te, W, F, r2s, fb0)
-        diff = pred - sig_vec
-        return float(np.dot(diff.conj(), diff).real)
-
-    for flat_idx in np.where(flat_mask)[0]:
-        sig = flat_data[flat_idx]
-        if not np.all(np.isfinite(sig)):
-            continue
-
-        mag_mean = float(np.mean(np.abs(sig)))
-        W0   = mag_mean
-        F0   = 0.1 * mag_mean
-        r2s0 = 50.0
-        fb0_0 = 0.0
-        x0 = [W0, F0, r2s0, fb0_0]
-        bounds = [(0, None), (0, None), (0, _R2STAR_MAX), (None, None)]
-
-        try:
-            res = minimize(
-                _cost, x0, args=(te_s, sig),
-                method="L-BFGS-B", bounds=bounds,
-                options={"maxiter": 200, "ftol": 1e-12},
-            )
-            W_fit, F_fit, r2s_fit, fb0_fit = res.x
-        except Exception:
-            continue
-
-        denom = W_fit + F_fit
-        pdff_val = float(np.clip(F_fit / denom, 0.0, 1.0)) if denom > 0 else 0.0
-
-        ii, jj, kk = np.unravel_index(flat_idx, (x, y, z))
-        pdff_map[ii, jj, kk]  = pdff_val
-        water_map[ii, jj, kk] = float(W_fit)
-        fat_map[ii, jj, kk]   = float(F_fit)
-        r2star_map[ii, jj, kk] = float(np.clip(r2s_fit, 0, _R2STAR_MAX))
-        field_map[ii, jj, kk] = float(fb0_fit)
+    # pdff_mapping scales peak offsets given at 3 T by b0_T / 3
+    res = fit_pdff_complex_multipeak(
+        data, te_ms, b0_T=b0_T, fat_peaks=[(1.0, delta_f * 3.0 / b0_T)], mask=mask, outdir=""
+    )
+    pdff_map[...] = res.pdff_map
+    water_map[...] = res.water_map
+    fat_map[...] = res.fat_map
+    r2star_map[...] = np.clip(res.r2star_map, 0.0, _R2STAR_MAX)
+    field_map[...] = res.field_map_hz
 
 
 # ============================================================================
