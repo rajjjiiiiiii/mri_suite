@@ -1,4 +1,6 @@
-# mri-suite v2.0.0
+# mri-suite
+
+> Version: see `mri-suite --version` or `mri_suite.__version__` (derived from git tags). Changes: [CHANGELOG.md](CHANGELOG.md).
 
 A unified quantitative MRI analysis suite covering relaxometry, diffusion,
 perfusion, magnetisation transfer, spectroscopy, ARIA safety monitoring,
@@ -50,6 +52,9 @@ source .venv/bin/activate
 
 # 5. Run a quick sanity check
 uv run pytest tests/ -q
+
+# 6. Command-line use
+uv run mri-suite --help
 ```
 
 Optional extras:
@@ -798,7 +803,43 @@ Runnable end-to-end examples in `examples/`:
 | `27_uncertainty.py` | Bootstrap & Monte Carlo CIs for T1/ECV maps, Gaussian error propagation |
 | `28_longitudinal.py` | % change, Z-score, annualised atrophy rate, Jacobian, ROI summary |
 | `29_dicom_bridge.py` | DICOM series reading, tag extraction, echo-time grouping, NIfTI conversion |
-| `30_cli_usage.py` | `python -m mri_suite` CLI dispatcher tutorial with all 11 subcommands |
+| `30_cli_usage.py` | `mri-suite` / `python -m mri_suite` CLI dispatcher tutorial with all 11 subcommands |
+
+---
+
+## Versioning, provenance and releases
+
+**Version numbers** are never edited by hand. They come from git tags via
+`hatch-vcs`:
+
+| Checkout state | `mri_suite.__version__` |
+|---|---|
+| exactly on tag `v2.1.0` | `2.1.0` |
+| 3 commits after `v2.1.0` | `2.1.1.dev3+g<hash>` |
+| uncommitted changes | `…+g<hash>.d<date>` |
+
+**Provenance.** Every CLI run writes `<outdir>/provenance_<subcommand>.json`
+(suite version, git commit, dirty flag, all arguments, SHA-256 of input files,
+Python and dependency versions). Maps written with `mri_suite.core.save_nifti`
+or `BIDSWriter` carry the same block in their JSON sidecar.
+
+```python
+from mri_suite.core import build_provenance, save_nifti
+prov = build_provenance(step="my_study.t1", inputs=["sub-01_IR.nii.gz"],
+                        parameters={"model": "ir4"})
+save_nifti(t1_map, "out/sub-01_T1map.nii.gz", reference="sub-01_IR.nii.gz",
+           sidecar={"Units": "ms"}, provenance=prov)
+```
+
+**Releasing**
+
+1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `[X.Y.Z]` heading.
+2. Commit, then tag: `git tag -a vX.Y.Z -m "mri-suite X.Y.Z"` and push the tag.
+3. CI builds the wheel and checks its version matches the tag.
+4. Locally, run `uv sync` after tagging so the installed metadata picks up the new version.
+
+**Development hooks:** `uv run pre-commit install` (ruff, notebook output
+stripping, and a guard against committing NIfTI/DICOM files).
 
 ---
 
@@ -806,7 +847,7 @@ Runnable end-to-end examples in `examples/`:
 
 ```bash
 uv sync --extra dev
-uv run pytest tests/ -q                # all 723 tests
+uv run pytest tests/ -q                # full suite (~900 tests)
 uv run pytest tests/ -v --tb=short    # verbose
 
 # Test files

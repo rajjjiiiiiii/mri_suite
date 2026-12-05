@@ -9,7 +9,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mrsi_mapping import (
+from mri_suite.mapping.mrsi_mapping import (
     MRSIResult,
     apodise_fid,
     compute_metabolite_maps,
@@ -18,7 +18,6 @@ from mrsi_mapping import (
     hz_to_ppm,
     integrate_peak,
 )
-
 
 # ============================================================================
 # Helpers

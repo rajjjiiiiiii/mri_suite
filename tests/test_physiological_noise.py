@@ -16,7 +16,6 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-
 # ---------------------------------------------------------------------------
 # Shared synthetic data (module level)
 # ---------------------------------------------------------------------------
@@ -38,32 +37,32 @@ class TestCardiacPhase:
 
     def test_output_shape(self):
         """cardiac_phase returns array of length n_volumes."""
-        from physiological_noise import cardiac_phase
+        from mri_suite.analysis.physiological_noise import cardiac_phase
         phi = cardiac_phase(CARDIAC, TR_S, N_VOLS)
         assert phi.shape == (N_VOLS,), f"Expected ({N_VOLS},), got {phi.shape}"
 
     def test_values_in_range(self):
         """All cardiac phase values must lie in [0, 2π]."""
-        from physiological_noise import cardiac_phase
+        from mri_suite.analysis.physiological_noise import cardiac_phase
         phi = cardiac_phase(CARDIAC, TR_S, N_VOLS)
         assert float(phi.min()) >= -1e-9, f"Phase below 0: {phi.min()}"
         assert float(phi.max()) <= 2 * np.pi + 1e-9, f"Phase above 2π: {phi.max()}"
 
     def test_not_constant_for_oscillating_input(self):
         """Cardiac phase must vary across volumes for a periodic input."""
-        from physiological_noise import cardiac_phase
+        from mri_suite.analysis.physiological_noise import cardiac_phase
         phi = cardiac_phase(CARDIAC, TR_S, N_VOLS)
         assert phi.std() > 0.1, "Phase is unexpectedly constant"
 
     def test_short_trace_returns_zeros(self):
         """A single-sample trace cannot produce phases; returns zeros."""
-        from physiological_noise import cardiac_phase
+        from mri_suite.analysis.physiological_noise import cardiac_phase
         phi = cardiac_phase(np.array([1.0]), TR_S, N_VOLS)
         np.testing.assert_array_equal(phi, np.zeros(N_VOLS))
 
     def test_insufficient_peaks_returns_zeros(self):
         """A flat trace (no peaks) returns all zeros without raising."""
-        from physiological_noise import cardiac_phase
+        from mri_suite.analysis.physiological_noise import cardiac_phase
         flat = np.zeros(6000)
         phi = cardiac_phase(flat, TR_S, N_VOLS)
         assert np.all(phi == 0.0)
@@ -77,33 +76,33 @@ class TestRespiratoryPhase:
 
     def test_output_shape(self):
         """respiratory_phase returns array of length n_volumes."""
-        from physiological_noise import respiratory_phase
+        from mri_suite.analysis.physiological_noise import respiratory_phase
         phi = respiratory_phase(RESP, TR_S, N_VOLS)
         assert phi.shape == (N_VOLS,)
 
     def test_values_in_range(self):
         """All respiratory phase values must lie in [0, 2π]."""
-        from physiological_noise import respiratory_phase
+        from mri_suite.analysis.physiological_noise import respiratory_phase
         phi = respiratory_phase(RESP, TR_S, N_VOLS)
         assert float(phi.min()) >= -1e-9
         assert float(phi.max()) <= 2 * np.pi + 1e-9
 
     def test_non_constant_for_oscillating_input(self):
         """Respiratory phase must vary for a sinusoidal input."""
-        from physiological_noise import respiratory_phase
+        from mri_suite.analysis.physiological_noise import respiratory_phase
         phi = respiratory_phase(RESP, TR_S, N_VOLS)
         assert phi.std() > 0.1, "Phase is unexpectedly constant"
 
     def test_flat_trace_returns_zeros(self):
         """A constant (zero-variance) trace returns all zeros."""
-        from physiological_noise import respiratory_phase
+        from mri_suite.analysis.physiological_noise import respiratory_phase
         flat = np.ones(6000) * 5.0
         phi = respiratory_phase(flat, TR_S, N_VOLS)
         np.testing.assert_array_equal(phi, np.zeros(N_VOLS))
 
     def test_different_frequencies_differ(self):
         """Higher-frequency resp signal produces a different phase than lower."""
-        from physiological_noise import respiratory_phase
+        from mri_suite.analysis.physiological_noise import respiratory_phase
         resp_slow = np.sin(2 * np.pi * 0.1 * t)
         resp_fast = np.sin(2 * np.pi * 0.4 * t)
         phi_slow = respiratory_phase(resp_slow, TR_S, N_VOLS)
@@ -120,7 +119,7 @@ class TestBuildRetroicorRegressors:
 
     def test_output_shape_default_order(self):
         """Default order=2 → (n_vols, 8) regressor matrix."""
-        from physiological_noise import build_retroicor_regressors
+        from mri_suite.analysis.physiological_noise import build_retroicor_regressors
         R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS)
         expected_cols = 2 * 2 + 2 * 2  # 4 cardiac + 4 resp
         assert R.shape == (N_VOLS, expected_cols), \
@@ -128,7 +127,7 @@ class TestBuildRetroicorRegressors:
 
     def test_n_regressors_formula(self):
         """n_regressors = 2*cardiac_order + 2*resp_order for any valid orders."""
-        from physiological_noise import build_retroicor_regressors
+        from mri_suite.analysis.physiological_noise import build_retroicor_regressors
         for co, ro in [(1, 1), (2, 3), (3, 2), (4, 4)]:
             R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS,
                                            cardiac_order=co, resp_order=ro)
@@ -138,7 +137,7 @@ class TestBuildRetroicorRegressors:
 
     def test_all_finite(self):
         """Every element in the regressor matrix must be finite."""
-        from physiological_noise import build_retroicor_regressors
+        from mri_suite.analysis.physiological_noise import build_retroicor_regressors
         R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS)
         assert np.isfinite(R).all(), "Regressor matrix contains non-finite values"
 
@@ -146,7 +145,7 @@ class TestBuildRetroicorRegressors:
         """RETROICOR regressors are cos/sin-derived — amplitudes should be
         close to 1.  A small overshoot (< 5 %) is acceptable due to
         resampling from physio to BOLD temporal resolution."""
-        from physiological_noise import build_retroicor_regressors
+        from mri_suite.analysis.physiological_noise import build_retroicor_regressors
         R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS)
         assert np.abs(R).max() <= 1.05, \
             f"Regressor values exceed 1.05: {np.abs(R).max()}"
@@ -154,7 +153,7 @@ class TestBuildRetroicorRegressors:
     def test_cos_sin_pairs_are_orthogonal_ish(self):
         """cos and sin columns at the same harmonic should be approximately
         orthogonal (dot product near zero relative to their norms)."""
-        from physiological_noise import build_retroicor_regressors
+        from mri_suite.analysis.physiological_noise import build_retroicor_regressors
         R = build_retroicor_regressors(CARDIAC, RESP, TR_S, N_VOLS,
                                        cardiac_order=1, resp_order=0)
         # Columns 0 and 1 are cos(φ_c) and sin(φ_c)
@@ -173,49 +172,49 @@ class TestComputeHRVandRVT:
 
     def test_hrv_output_shape(self):
         """compute_hrv returns array of length n_volumes."""
-        from physiological_noise import compute_hrv
+        from mri_suite.analysis.physiological_noise import compute_hrv
         hrv = compute_hrv(CARDIAC, TR_S, N_VOLS)
         assert hrv.shape == (N_VOLS,)
 
     def test_hrv_nonnegative(self):
         """HRV (std of heart rate) must be non-negative everywhere."""
-        from physiological_noise import compute_hrv
+        from mri_suite.analysis.physiological_noise import compute_hrv
         hrv = compute_hrv(CARDIAC, TR_S, N_VOLS)
         assert float(hrv.min()) >= -1e-9, f"HRV has negative values: {hrv.min()}"
 
     def test_hrv_finite(self):
         """All HRV values must be finite."""
-        from physiological_noise import compute_hrv
+        from mri_suite.analysis.physiological_noise import compute_hrv
         hrv = compute_hrv(CARDIAC, TR_S, N_VOLS)
         assert np.isfinite(hrv).all()
 
     def test_hrv_flat_trace_returns_zeros(self):
         """A flat cardiac trace (no R-peaks) should return zeros gracefully."""
-        from physiological_noise import compute_hrv
+        from mri_suite.analysis.physiological_noise import compute_hrv
         hrv = compute_hrv(np.zeros(6000), TR_S, N_VOLS)
         np.testing.assert_array_equal(hrv, np.zeros(N_VOLS))
 
     def test_rvt_output_shape(self):
         """compute_rvt returns array of length n_volumes."""
-        from physiological_noise import compute_rvt
+        from mri_suite.analysis.physiological_noise import compute_rvt
         rvt = compute_rvt(RESP, TR_S, N_VOLS)
         assert rvt.shape == (N_VOLS,)
 
     def test_rvt_nonnegative(self):
         """RVT must be non-negative everywhere."""
-        from physiological_noise import compute_rvt
+        from mri_suite.analysis.physiological_noise import compute_rvt
         rvt = compute_rvt(RESP, TR_S, N_VOLS)
         assert float(rvt.min()) >= -1e-9, f"RVT has negative values: {rvt.min()}"
 
     def test_rvt_finite(self):
         """All RVT values must be finite."""
-        from physiological_noise import compute_rvt
+        from mri_suite.analysis.physiological_noise import compute_rvt
         rvt = compute_rvt(RESP, TR_S, N_VOLS)
         assert np.isfinite(rvt).all()
 
     def test_rvt_larger_amplitude_increases_rvt(self):
         """Doubling respiratory amplitude should increase mean RVT."""
-        from physiological_noise import compute_rvt
+        from mri_suite.analysis.physiological_noise import compute_rvt
         rvt_1x = compute_rvt(RESP, TR_S, N_VOLS)
         rvt_2x = compute_rvt(RESP * 2.0, TR_S, N_VOLS)
         assert rvt_2x.mean() > rvt_1x.mean() * 0.9, \
@@ -236,14 +235,14 @@ class TestApplyRetroicor:
     def test_output_has_expected_keys(self):
         """apply_retroicor returns dict with 'bold_cleaned', 'regressors',
         and 'r2_map'."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         result = apply_retroicor(self._BOLD, CARDIAC, RESP, TR_S)
         for key in ("bold_cleaned", "regressors", "r2_map"):
             assert key in result, f"Missing key: {key}"
 
     def test_bold_cleaned_same_shape(self):
         """bold_cleaned must have the same shape as the input BOLD."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         result = apply_retroicor(self._BOLD, CARDIAC, RESP, TR_S)
         assert result["bold_cleaned"].shape == self._BOLD.shape, \
             (f"Shape mismatch: got {result['bold_cleaned'].shape}, "
@@ -251,7 +250,7 @@ class TestApplyRetroicor:
 
     def test_r2_map_finite_in_mask(self):
         """r2_map must be all-finite within the brain mask."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         mask = np.ones(self._BOLD.shape[:3], dtype=bool)
         result = apply_retroicor(self._BOLD, CARDIAC, RESP, TR_S, mask=mask)
         r2 = result["r2_map"]
@@ -259,7 +258,7 @@ class TestApplyRetroicor:
 
     def test_regressors_shape(self):
         """Regressor matrix must have shape (n_volumes, n_regressors)."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         result = apply_retroicor(
             self._BOLD, CARDIAC, RESP, TR_S,
             cardiac_order=2, resp_order=2,
@@ -272,14 +271,14 @@ class TestApplyRetroicor:
 
     def test_bold_cleaned_differs_from_input(self):
         """Cleaned BOLD should differ from the input (noise was removed)."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         result = apply_retroicor(self._BOLD, CARDIAC, RESP, TR_S)
         diff = np.abs(result["bold_cleaned"] - self._BOLD).mean()
         assert diff > 0.0, "Cleaned BOLD is identical to input — no correction done"
 
     def test_invalid_input_raises(self):
         """A 3-D array should raise ValueError."""
-        from physiological_noise import apply_retroicor
+        from mri_suite.analysis.physiological_noise import apply_retroicor
         bad_bold = np.ones((5, 5, N_VOLS))  # missing spatial dim
         with pytest.raises(ValueError, match="4-D"):
             apply_retroicor(bad_bold, CARDIAC, RESP, TR_S)
@@ -293,7 +292,7 @@ class TestPhysioRegressors:
 
     def test_build_returns_array(self):
         """build() returns a numpy array with correct time dimension."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         R = pr.build()
         assert isinstance(R, np.ndarray)
@@ -301,13 +300,13 @@ class TestPhysioRegressors:
 
     def test_n_regressors_before_build_is_zero(self):
         """n_regressors property returns 0 before build() is called."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         assert pr.n_regressors == 0
 
     def test_n_regressors_after_build(self):
         """n_regressors matches the number of columns produced by build()."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         R = pr.build(cardiac_order=2, resp_order=2,
                      include_hrv=True, include_rvt=True)
@@ -316,7 +315,7 @@ class TestPhysioRegressors:
 
     def test_to_dataframe_has_correct_columns(self):
         """to_dataframe() produces a DataFrame with named columns."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         pr.build(cardiac_order=1, resp_order=1,
                  include_hrv=True, include_rvt=True)
@@ -332,14 +331,14 @@ class TestPhysioRegressors:
 
     def test_to_dataframe_before_build_raises(self):
         """to_dataframe() must raise RuntimeError if build() was not called."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         with pytest.raises(RuntimeError, match="build"):
             pr.to_dataframe()
 
     def test_build_no_hrv_no_rvt(self):
         """build(include_hrv=False, include_rvt=False) gives only RETROICOR."""
-        from physiological_noise import PhysioRegressors
+        from mri_suite.analysis.physiological_noise import PhysioRegressors
         pr = PhysioRegressors(CARDIAC, RESP, TR_S, N_VOLS)
         R = pr.build(cardiac_order=2, resp_order=2,
                      include_hrv=False, include_rvt=False)

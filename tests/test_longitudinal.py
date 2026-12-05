@@ -12,7 +12,7 @@ import math
 import numpy as np
 import pytest
 
-from longitudinal import (
+from mri_suite.analysis.longitudinal import (
     LongitudinalResult,
     compute_annualised_rate,
     compute_jacobian_determinant,

@@ -54,6 +54,8 @@ from pathlib import Path
 import ants
 import numpy as np
 
+from mri_suite.core.provenance import bids_generated_by, build_provenance
+
 # Mapping from common internal names to BIDS suffix
 __all__ = [
     "BIDSWriter",
@@ -231,11 +233,9 @@ class BIDSWriter:
 
         # Write JSON sidecar (BIDS-compliant keys)
         sidecar: dict = {
-            "GeneratedBy": {
-                "Name":    self.pipeline_name,
-                "Version": "1.0.0",
-            },
+            "GeneratedBy": bids_generated_by(self.pipeline_name),
             "CreatedAt": datetime.now().isoformat(),
+            "Provenance": build_provenance(step="bids_output.write_map", hash_inputs=False),
         }
         if meta:
             sidecar.update(meta)
@@ -295,7 +295,7 @@ class BIDSWriter:
             "Name":          name,
             "BIDSVersion":   "1.8.0",
             "DatasetType":   "derivative",
-            "GeneratedBy":   [{"Name": self.pipeline_name, "Version": "1.0.0"}],
+            "GeneratedBy":   [bids_generated_by(self.pipeline_name)],
             "Authors":       authors or [],
             "CreatedAt":     datetime.now().isoformat(),
         }

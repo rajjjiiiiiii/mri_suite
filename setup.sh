@@ -9,8 +9,8 @@
 #
 # What this script does:
 #   1. Installs uv if not present
-#   2. Creates a Python 3.12 virtual environment at .venv/
-#   3. Installs mri_suite in editable mode with dev (and optional) extras
+#   2. Creates .venv/ (Python 3.12) and installs the exact versions in uv.lock
+#   3. Installs the pre-commit git hooks
 #   4. Registers a Jupyter kernel named "mri_suite"
 #   5. Prints activation instructions
 
@@ -56,19 +56,19 @@ fi
 UV_VERSION=$(uv --version 2>&1)
 success "uv found: $UV_VERSION"
 
-# ── 2. Create virtual environment ─────────────────────────────────────────────
-step "Creating virtual environment (.venv)"
-if [[ -d ".venv" ]]; then
-    info ".venv already exists — skipping creation (delete it to recreate)"
-else
-    uv venv --python 3.12 --prompt mri_suite .venv
-    success ".venv created"
-fi
+# ── 2–3. Create .venv and install exactly what uv.lock pins ─────────────────
+step "Syncing environment from uv.lock (extras: ${EXTRAS})"
+EXTRA_FLAGS=()
+IFS=',' read -ra _extras <<< "$EXTRAS"
+for e in "${_extras[@]}"; do EXTRA_FLAGS+=(--extra "$e"); done
+# --locked: fail instead of silently re-resolving if pyproject and uv.lock disagree
+uv sync --locked --python 3.12 "${EXTRA_FLAGS[@]}"
+success "Environment ready ($(.venv/bin/python -c 'import mri_suite; print("mri_suite", mri_suite.__version__)'))"
 
-# ── 3. Install dependencies ───────────────────────────────────────────────────
-step "Installing mri_suite [${EXTRAS}] in editable mode"
-uv pip install -e ".[${EXTRAS}]"
-success "Installation complete"
+# ── 3b. Git hooks ─────────────────────────────────────────────────────────────
+if [[ -d .git ]]; then
+    .venv/bin/pre-commit install >/dev/null && success "pre-commit hooks installed"
+fi
 
 # ── 4. Register Jupyter kernel ────────────────────────────────────────────────
 step "Registering Jupyter kernel"

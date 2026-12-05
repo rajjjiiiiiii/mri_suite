@@ -1,6 +1,6 @@
 [project]
 name = "mri-suite"
-version = "2.0.0"
+dynamic = ["version"]  # single source of truth: git tags (vX.Y.Z) via hatch-vcs
 description = "Unified MRI quantitative mapping suite: relaxometry (T1/T2/T1rho), diffusion (DWI/DTI/DKI/NODDI/FWE-DTI), DCE-MRI, ASL perfusion, qMT, MRS, fMRI (task GLM, ALFF, ReHo, seed FC), and spatial normalisation"
 readme = "README.md"
 requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspynet on Py3.14/Win
@@ -8,10 +8,16 @@ requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspy
 dependencies = [
     # ── Core numerics ───────────────────────────────────────────────────────
     "numpy>=2.0",
+    "numpy>=2.1; python_version >= '3.13'",  # 2.1 is the first numpy built for Py3.13
     "scipy>=1.13",          # cumulative_trapezoid (≥1.11), modern solver APIs
 
     # ── Neuroimaging I/O ─────────────────────────────────────────────────────
-    "antspyx>=0.4.2,<0.6",  # NIfTI I/O + ANTs registration; <0.6: no pre-built wheel on macOS 12 x86_64 for ≥0.6
+    # NIfTI I/O + ANTs registration.
+    # Py3.12: <0.6 keeps pre-built wheels for macOS 12 x86_64 (0.6.x needs macOS 13+).
+    # Py3.13: antspyx 0.5.x caps numpy<=2.0.1, which has no Py3.13 build, so 3.13
+    #         needs antspyx>=0.6.1 (first release with cp313 wheels; numpy<2.4).
+    "antspyx>=0.4.2,<0.6; python_version < '3.13'",
+    "antspyx>=0.6.1; python_version >= '3.13'",
     "nibabel>=5.2",         # FSL bvec/bval loading, header inspection
     "pydicom>=2.3",         # DICOM reading (pydce)
 
@@ -57,11 +63,21 @@ dev = [
     "ruff>=0.4",
     "mypy>=1.10",
     "ipykernel>=6.29",
+    "pre-commit>=3.7",
+    "nbstripout>=0.7",
 ]
 
+[project.scripts]
+mri-suite = "mri_suite.__main__:main"
+
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling", "hatch-vcs"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+source = "vcs"
+# Used only when building outside a git checkout (e.g. from a bare tarball).
+raw-options = { fallback_version = "0.0.0+unknown" }
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/mri_suite"]
@@ -78,6 +94,10 @@ target-version = "py312"
 select = ["E", "F", "W", "I", "UP"]
 ignore = ["E501"]
 
+[tool.ruff.lint.per-file-ignores]
+# Compact test style (several asserts per line, throwaway results) is fine in tests.
+"tests/**" = ["E701", "E702", "F841"]
+
 [tool.mypy]
 python_version = "3.12"
 ignore_missing_imports = true
@@ -85,5 +105,7 @@ warn_return_any = false
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src"]
-addopts   = "-v --tb=short"
+addopts   = "-v --tb=short --import-mode=importlib"
+markers = [
+    "slow: long-running tests (deselect with -m 'not slow')",
+]
