@@ -340,7 +340,10 @@ class NODDIModel:
         b_vals : (N,) b-values in s/mm²
         b_vecs : (N, 3) unit gradient directions (image frame)
 
-        Returns self for chaining.
+        Returns
+        -------
+        self
+            For chaining.
         """
         b_vals = np.asarray(b_vals, dtype=np.float64)
         b_vecs = np.asarray(b_vecs, dtype=np.float64)

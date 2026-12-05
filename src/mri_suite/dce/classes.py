@@ -150,7 +150,7 @@ class DCE:
         pre-constructed DCEImage object.
     vfa : str, list, VFAImage, or None
         Path(s) to the VFA series for T1 mapping, or a pre-constructed
-        VFAImage.  Required unless params[''FixedT1''][''enabled''] is True.
+        VFAImage.  Required unless ``params["FixedT1"]["enabled"]`` is True.
     params : dict
         Analysis parameters.  Start from init_params() and override as
         needed.  All keys and their defaults are defined in params.py.

@@ -76,13 +76,17 @@ Hernando D et al. (2012) Magn Reson Med 67:638–647. — CRLB for Dixon
 Quick Start
 -----------
     from mri_suite.mapping.body.pdff_mapping import (
-        fit_pdff_3point, fit_pdff_multiecho, fit_pdff_complex_multipeak,
+        fit_pdff_3point, fit_pdff_multiecho, fit_pdff_magnitude_multipeak,
+        fit_pdff_complex_multipeak,
         correct_t1_bias, correct_noise_bias,
         grade_pdff, roi_pdff_summary, PDFFResult,
     )
 
     # Fast 3-point Dixon (magnitude, 3-echo GRE)
     result = fit_pdff_3point(echo_data, te_ms=[2.3, 4.6, 6.9])
+
+    # Magnitude multi-echo data: multi-peak fat fit (recommended for magnitude)
+    result = fit_pdff_magnitude_multipeak(echo_data, te_ms=te, b0_T=3.0)
 
     # High-accuracy multi-peak complex fit (6-echo GRE)
     result = fit_pdff_complex_multipeak(
@@ -105,9 +109,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
-from scipy.optimize import minimize
 
-from mri_suite.core.fitting import loglinear_r2star
+from mri_suite.core.fitting import dixon_magnitude
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -116,6 +119,7 @@ __all__ = [
     # Fit functions
     "fit_pdff_3point",
     "fit_pdff_multiecho",
+    "fit_pdff_magnitude_multipeak",
     "fit_pdff_complex_multipeak",
     "fit_pdff_ideal",
     # Corrections
@@ -376,14 +380,23 @@ def fit_pdff_multiecho(
     """
     R2*-corrected multi-echo Dixon PDFF (magnitude only, ≥ 3 echoes).
 
+    Echoes must alternate in-phase / opposed-phase, starting in phase (as for
+    :func:`fit_pdff_3point`).
+
     Algorithm
     ---------
-    1. Fit log-linear R2* model on all echoes via OLS.
-    2. Extrapolate R2*-corrected amplitudes at the first three echo times.
-    3. Apply 3-point Dixon: PDFF = (IP_corr − OP_corr) / (2 · IP_corr).
+    1. Fit R2* (log-linear OLS) to the in-phase echoes (1st, 3rd, ...), where
+       fat does not modulate the signal.  Its TE = 0 value is IP.
+    2. Correct the measured opposed-phase echo for decay:
+       OP = S(TE2) · exp(R2* · TE2).
+    3. PDFF = (IP − OP) / (2 · IP).
 
-    This removes the systematic T2* bias present in simple 3-point Dixon
-    without requiring complex data.
+    This removes the T2* bias of simple 3-point Dixon without requiring
+    complex data.  Like any magnitude method it cannot tell fat from water, so
+    PDFF is reported in [0, 0.5].
+
+    Before 2.2, both IP and OP were read from a single exponential fitted to
+    all echoes, so PDFF depended only on R2* and not on the fat signal.
 
     Parameters
     ----------
@@ -417,10 +430,10 @@ def fit_pdff_multiecho(
     fat_map   = np.zeros((x, y, z), np.float32)
     r2s_map   = np.zeros((x, y, z), np.float32)
 
-    fit = loglinear_r2star(data, te_s, mask_b)   # shared vectorised OLS on log S
+    fit = dixon_magnitude(data, te_s, mask_b)
     r2s = np.clip(fit.r2star, 0.0, 2000.0)
-    corr = np.exp(fit.log_s0[:, None] - r2s[:, None] * te_s[None, :3])
-    ip, op = corr[:, 0], corr[:, 1]
+    ip = fit.in_phase
+    op = fit.opposed_phase * np.exp(r2s * fit.te_opposed_s)
     keep = ip > 0
     idx, ip, op, r2s = fit.index[keep], ip[keep], op[keep], r2s[keep]
     pdff = np.clip((ip - op) / (2.0 * ip), _PDFF_MIN, _PDFF_MAX)
@@ -444,6 +457,255 @@ def fit_pdff_multiecho(
     return result
 
 
+# ── fit_pdff_magnitude_multipeak ─────────────────────────────────────────────
+
+def _fit_magnitude_multipeak_voxel(
+    te_s: np.ndarray, psi: np.ndarray, row: np.ndarray
+) -> tuple[float, float, float]:
+    """Fit |W + F·Ψ(TE)|·exp(−R2*·TE) to one voxel; ``row`` = signal + [W0, F0, R2*0]."""
+    from scipy.optimize import least_squares
+
+    sig, x0 = row[:-3], row[-3:]
+
+    def resid(q):
+        return np.abs(q[0] + q[1] * psi) * np.exp(-q[2] * te_s) - sig
+
+    try:
+        res = least_squares(resid, x0, bounds=([0.0, 0.0, 0.0], [np.inf, np.inf, 2000.0]))
+    except ValueError:
+        return 0.0, 0.0, 0.0
+    W, F, r2s = res.x
+    return float(W), float(F), float(r2s)
+
+
+def fit_pdff_magnitude_multipeak(
+    multi_echo_image: str | np.ndarray,
+    te_ms:     list[float] | np.ndarray,
+    b0_T:      float = 3.0,
+    fat_peaks: list[tuple[float, float]] | None = None,
+    mask:      np.ndarray | None = None,
+    outdir:    str = "",
+    n_jobs:    int | None = None,
+) -> PDFFResult:
+    """
+    Multi-peak magnitude PDFF: voxel-wise NLLS fit of the magnitude signal.
+
+    Fits
+
+        |S(TE_k)| = |W + F·Ψ(TE_k)| · exp(−R2*·TE_k)
+
+    where Ψ is the multi-peak fat phasor (Hamilton 2011 7-peak model by
+    default).  Free parameters: W ≥ 0, F ≥ 0, 0 ≤ R2* ≤ 2000 s⁻¹.  This is the
+    recommended method for **magnitude** data: the closed-form Dixon methods
+    (:func:`fit_pdff_3point`, :func:`fit_pdff_multiecho`) assume a single fat
+    peak and underestimate PDFF in real fat (by about 0.06 at 3 T on a
+    simulated liver).
+
+    The fit starts from :func:`fit_pdff_multiecho`'s closed-form estimate,
+    which assumes echoes alternate in-phase / opposed-phase starting in phase;
+    other echo trains still fit, from a rougher start.  Magnitude data cannot
+    tell fat from water, so the fit stays on the PDFF ≤ 0.5 branch; PDFF above
+    0.5 needs phase (:func:`fit_pdff_complex_multipeak`).
+
+    Parameters
+    ----------
+    multi_echo_image : array (x, y, z, n_echoes) or NIfTI path
+        Magnitude data, ≥ 3 echoes.
+    te_ms : array-like
+        Echo times in milliseconds.
+    b0_T : float
+        Main field strength in Tesla (scales the fat peak offsets).
+    fat_peaks : list of (amplitude, hz_offset_at_3T), optional
+        Fat spectrum; default :data:`FAT_PEAKS_7`.
+    mask : np.ndarray (x, y, z) bool, optional
+    outdir : str
+        Directory for NIfTI output.  Pass ``""`` to skip saving.
+    n_jobs : int or None
+        Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
+
+    Returns
+    -------
+    PDFFResult
+        ``pdff_map``, ``water_map``, ``fat_map``, ``r2star_map`` populated;
+        ``field_map_hz`` is zero (magnitude only).  Method tag
+        ``"magnitude_multipeak_nlls"``.
+    """
+    from mri_suite.core.parallel import map_voxels
+
+    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
+    data = np.abs(_load(multi_echo_image)).astype(np.float64)
+    _geom = image_geometry(multi_echo_image)
+    te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
+    if data.ndim == 3:
+        data = data[..., np.newaxis]
+    if data.shape[-1] < 3 or te_s.size < 3:
+        raise ValueError("fit_pdff_magnitude_multipeak requires at least 3 echoes.")
+
+    x, y, z = data.shape[:3]
+    mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
+    pdff_map  = np.zeros((x, y, z), np.float32)
+    water_map = np.zeros((x, y, z), np.float32)
+    fat_map   = np.zeros((x, y, z), np.float32)
+    r2s_map   = np.zeros((x, y, z), np.float32)
+
+    # starting values: closed-form R2*-corrected Dixon (low-fat branch)
+    init = dixon_magnitude(data, te_s, mask_b)
+    r2s0 = np.clip(init.r2star, 0.0, 2000.0)
+    ip = init.in_phase
+    op = init.opposed_phase * np.exp(r2s0 * init.te_opposed_s)
+    p0 = np.clip((ip - op) / (2.0 * np.maximum(ip, 1e-12)), 0.0, 0.5)
+    rows = np.column_stack(
+        [data.reshape(-1, te_s.size)[init.index], ip * (1 - p0), ip * p0, r2s0]
+    )
+
+    psi = _fat_phasor(te_s, peaks, b0_T)
+    fits = np.asarray(
+        map_voxels(_fit_magnitude_multipeak_voxel, rows, before=(te_s, psi),
+                   n_jobs=n_jobs, label="PDFF-magnitude"),
+        dtype=np.float64,
+    ).reshape(-1, 3)
+    W, F, r2s = fits.T
+    total = W + F
+    ok = total > 0
+    idx = init.index[ok]
+    pdff_map.flat[idx]  = np.clip(F[ok] / total[ok], _PDFF_MIN, _PDFF_MAX)
+    water_map.flat[idx] = W[ok]
+    fat_map.flat[idx]   = F[ok]
+    r2s_map.flat[idx]   = r2s[ok]
+
+    result = PDFFResult(
+        pdff_map    = pdff_map,
+        water_map   = water_map,
+        fat_map     = fat_map,
+        r2star_map  = r2s_map,
+        field_map_hz= np.zeros((x, y, z), np.float32),
+        method      = "magnitude_multipeak_nlls",
+        meta        = {"te_ms": list(te_ms), "b0_T": b0_T, "n_fat_peaks": len(peaks)},
+    )
+    _save(pdff_map, outdir, "pdff_magmp.nii.gz", geometry=_geom)
+    _save(r2s_map,  outdir, "r2star_magmp.nii.gz", geometry=_geom)
+    return result
+
+
+# ── complex-data field-map initialisation (shared by the complex fits) ──────
+
+_FIELD_STEP_HZ = 5.0
+_R2_GRID = np.arange(0.0, 1001.0, 50.0)
+
+
+def _complex_voxels(data: np.ndarray, mask_b: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Flat indices and complex signals of fittable voxels."""
+    flat = data.reshape(-1, data.shape[-1]).astype(np.complex128)
+    ok = mask_b.ravel() & np.all(np.isfinite(flat), axis=1) & (np.abs(flat).sum(axis=1) > 0)
+    idx = np.flatnonzero(ok)
+    return idx, flat[idx]
+
+
+def _field_cost(sig, te_s, psi, f_grid, r2_grid):
+    """
+    Residual of the best complex water/fat amplitudes (variable projection) for
+    every voxel and field offset, minimised over R2*: ``(n_vox, n_f)`` cost and
+    the index of the best R2* at each field.
+    """
+    dec = np.exp((-r2_grid[None, :, None] + 2j * np.pi * f_grid[:, None, None]) * te_s)
+    basis = np.stack([dec, dec * psi], axis=-1)  # (n_f, n_r2, n_e, 2)
+    q, _ = np.linalg.qr(basis)  # orthonormal columns
+    n_f, n_r, n_e, _ = q.shape
+    qm = q.conj().transpose(2, 0, 1, 3).reshape(n_e, n_f * n_r * 2)
+    n = sig.shape[0]
+    cost = np.empty((n, n_f))
+    r2_idx = np.empty((n, n_f), dtype=int)
+    chunk = max(1, int(4e6 // (n_f * n_r * 2)))
+    for a in range(0, n, chunk):
+        s = sig[a:a + chunk]
+        # Apple Accelerate can raise spurious FP warnings in complex matmul;
+        # the result is checked for finiteness below.
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            proj = s @ qm
+        p2 = (np.abs(proj) ** 2).reshape(len(s), n_f, n_r, 2).sum(axis=-1)
+        res = np.sum(np.abs(s) ** 2, axis=1)[:, None, None] - p2
+        r2_idx[a:a + chunk] = res.argmin(axis=-1)
+        cost[a:a + chunk] = res.min(axis=-1)
+    if not np.all(np.isfinite(cost)):
+        raise FloatingPointError("non-finite field-map cost; check the input data")
+    return cost, r2_idx
+
+
+def _smooth_field_choice(cost, f_grid, idx, shape, window, n_iter=5):
+    """
+    Pick, per voxel, the local minimum of ``cost`` (over field) nearest a
+    median-filtered field map, starting from each voxel's global minimum.
+
+    Fat-water swaps sit about one fat frequency (~430 Hz at 3 T) from the true
+    field, while real field maps vary smoothly, so the local median pulls swapped
+    voxels back to the right minimum.
+    """
+    from numpy.lib.stride_tricks import sliding_window_view
+
+    left = np.concatenate([np.full((len(cost), 1), np.inf), cost[:, :-1]], axis=1)
+    right = np.concatenate([cost[:, 1:], np.full((len(cost), 1), np.inf)], axis=1)
+    minima = (cost <= left) & (cost < right)
+    choice = cost.argmin(axis=1)
+    w = tuple(min(int(k), n) for k, n in zip(window, shape))
+    pad = [(k // 2, k - 1 - k // 2) for k in w]
+    coords = np.unravel_index(idx, shape)
+    for _ in range(n_iter):
+        fmap = np.full(shape, np.nan)
+        fmap.flat[idx] = f_grid[choice]
+        win = sliding_window_view(np.pad(fmap, pad, constant_values=np.nan), w)
+        local = np.nanmedian(win[coords].reshape(len(idx), -1), axis=1)
+        dist = np.where(minima, np.abs(f_grid[None, :] - local[:, None]), np.inf)
+        new = dist.argmin(axis=1)
+        if np.array_equal(new, choice):
+            break
+        choice = new
+    return choice
+
+
+def _initial_field_map(sig, idx, shape, te_s, psi, window):
+    """Starting field (Hz) and R2* (1/s) per voxel: grid search + smoothness."""
+    d_te = float(np.min(np.diff(np.sort(te_s))))
+    f_grid = np.arange(-0.5 / d_te, 0.5 / d_te, _FIELD_STEP_HZ)
+    cost, r2_idx = _field_cost(sig, te_s, psi, f_grid, _R2_GRID)
+    choice = _smooth_field_choice(cost, f_grid, idx, shape, window)
+    return f_grid[choice], _R2_GRID[r2_idx[np.arange(len(idx)), choice]]
+
+
+def _complex_amplitudes(sig, te_s, psi, f0, r2):
+    """Least-squares complex water and fat amplitudes at the given field and R2*."""
+    dec = np.exp((-r2[:, None] + 2j * np.pi * f0[:, None]) * te_s[None, :])
+    basis = np.stack([dec, dec * psi[None, :]], axis=-1)  # (N, n_e, 2)
+    bh = basis.conj().transpose(0, 2, 1)
+    return np.linalg.solve(bh @ basis, bh @ sig[..., None])[..., 0]  # (N, 2)
+
+
+def _fit_complex_voxel(te_s, psi, f_window, max_nfev, row):
+    """
+    Phase-constrained NLLS for one voxel:
+    S = e^{iφ}(W + F·Ψ)·exp((−R2* + i2πf)·TE), W, F ≥ 0.
+    ``row`` = complex signal followed by the start [W, F, φ, R2*, f] (real parts).
+    """
+    from scipy.optimize import least_squares
+
+    sig = row[:-5]
+    w0, f0w, ph0, r20, fb0 = row[-5:].real
+
+    def resid(q):
+        w, f, ph, r2, fb = q
+        d = np.exp(1j * ph) * (w + f * psi) * np.exp((-r2 + 2j * np.pi * fb) * te_s) - sig
+        return np.concatenate([d.real, d.imag])
+
+    lo = np.array([0.0, 0.0, -np.inf, 0.0, fb0 - f_window])
+    hi = np.array([np.inf, np.inf, np.inf, 2000.0, fb0 + f_window])
+    x0 = np.clip([w0, f0w, ph0, r20, fb0], lo + 1e-9, hi - 1e-9)
+    try:
+        r = least_squares(resid, x0, bounds=(lo, hi), max_nfev=int(max_nfev))
+    except ValueError:
+        return 0.0, 0.0, 0.0, 0.0, 0.0
+    return tuple(float(v) for v in r.x)
+
+
 # ── fit_pdff_complex_multipeak ────────────────────────────────────────────────
 
 def fit_pdff_complex_multipeak(
@@ -454,21 +716,41 @@ def fit_pdff_complex_multipeak(
     mask:      np.ndarray | None = None,
     max_iter:  int   = 300,
     outdir:    str   = "",
+    smooth_window: tuple[int, int, int] = (5, 5, 3),
+    n_jobs:    int | None = None,
 ) -> PDFFResult:
     """
-    Highest-accuracy PDFF: complex NLLS fit with multi-peak fat model.
+    Highest-accuracy PDFF: complex NLLS fit with a multi-peak fat model.
 
-    Minimises the complex residual of:
+    Model, per voxel:
 
-        S(TE_k) = (W + F·Ψ(TE_k)) · exp((−R2* + i·2π·f_B0)·TE_k)
+        S(TE_k) = e^{iφ} · (W + F·Ψ(TE_k)) · exp((−R2* + i·2π·f_B0)·TE_k)
 
-    where Ψ(TE_k) is the Hamilton 2011 7-peak fat phasor (or a custom
-    peak list supplied via *fat_peaks*).  Free parameters: W ≥ 0, F ≥ 0,
-    R2* ≥ 0, f_B0 (unconstrained).
+    where Ψ is the multi-peak fat phasor (Hamilton 2011 7-peak model, or
+    *fat_peaks*).  Free parameters: W ≥ 0, F ≥ 0, the receive phase φ,
+    0 ≤ R2* ≤ 2000 s⁻¹ and the field offset f_B0.  Because the phase is
+    resolved, PDFF over the full 0–1 range is recoverable.
+
+    Steps
+    -----
+    1. **Field-map search.**  For every voxel, the best complex water/fat
+       amplitudes are solved exactly on a grid of field offsets (5 Hz steps
+       over one echo-spacing period) × R2* (0–1000 s⁻¹), giving a cost curve
+       over field.
+    2. **Spatial smoothness.**  Each voxel takes the local minimum nearest a
+       median-filtered field map (window *smooth_window*), iterated.  A
+       fat-water swap shifts the field by about one fat frequency, so this
+       removes swaps that a voxel-by-voxel fit cannot tell apart.
+    3. **Refinement.**  Phase-constrained NLLS from that start, with the field
+       kept within ±50 Hz of it (parallel; *n_jobs*).
+
+    Before 2.2 every voxel started at f_B0 = 0 and the model had no receive
+    phase, so real complex data was usually fitted on the wrong solution.
 
     This method requires complex-valued input (magnitude + phase, or
-    real + imaginary channels stacked along the last axis as alternate
-    echoes).  It is the recommended method for quantitative studies.
+    real + imaginary channels combined into a complex array).  Real-valued
+    (magnitude) input is passed to :func:`fit_pdff_magnitude_multipeak` with
+    the same field and fat model.
 
     Parameters
     ----------
@@ -483,20 +765,23 @@ def fit_pdff_complex_multipeak(
         Each entry is (relative_amplitude, frequency_offset_Hz_at_3T).
     mask : np.ndarray (x, y, z) bool, optional
     max_iter : int
-        Maximum L-BFGS-B iterations per voxel.
+        Maximum function evaluations per voxel in the refinement.
     outdir : str
+    smooth_window : (int, int, int)
+        Voxels in the median filter used to keep the field map smooth.
+        Larger windows tolerate larger swapped regions.
+    n_jobs : int or None
+        Worker processes for the refinement (``None``: ``MRI_SUITE_N_JOBS``
+        or all cores; ``1``: serial).  Results do not depend on it.
 
     Returns
     -------
     PDFFResult
         All five maps populated: ``pdff_map``, ``water_map``, ``fat_map``,
         ``r2star_map``, ``field_map_hz``.
-
-    Notes
-    -----
-    Initialisation uses the magnitude 3-point Dixon estimate to warm-start
-    the NLLS optimiser, which improves convergence and speed considerably.
     """
+    from mri_suite.core.parallel import map_voxels
+
     peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
 
     data = _load(multi_echo_image)
@@ -504,80 +789,52 @@ def fit_pdff_complex_multipeak(
     if not np.iscomplexobj(data):
         logger.warning(
             "fit_pdff_complex_multipeak received real-valued data; "
-            "treating as magnitude and falling back to fit_pdff_multiecho."
+            "treating as magnitude and using fit_pdff_magnitude_multipeak."
         )
         # pass the original input (not the loaded array) so geometry is kept
-        return fit_pdff_multiecho(multi_echo_image, te_ms, mask=mask, outdir=outdir)
+        return fit_pdff_magnitude_multipeak(
+            multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir
+        )
 
     te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
     if data.ndim == 3:
         data = data[..., np.newaxis]
-    n_e = te_s.size
-
     x, y, z = data.shape[:3]
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
+    maps = {k: np.zeros((x, y, z), np.float32) for k in ("pdff", "W", "F", "r2", "f")}
 
-    pdff_map  = np.zeros((x, y, z), np.float32)
-    water_map = np.zeros((x, y, z), np.float32)
-    fat_map   = np.zeros((x, y, z), np.float32)
-    r2s_map   = np.zeros((x, y, z), np.float32)
-    fb0_map   = np.zeros((x, y, z), np.float32)
-
-    psi = _fat_phasor(te_s, peaks, b0_T)   # (n_echoes,) complex
-
-    def _model(te_s_, W, F, r2s, fb0):
-        decay = np.exp((-r2s + 1j * 2 * np.pi * fb0) * te_s_)
-        return (W + F * psi) * decay
-
-    def _cost(params, sig):
-        W, F, r2s, fb0 = params
-        diff = _model(te_s, W, F, r2s, fb0) - sig
-        return float(np.dot(diff.conj(), diff).real)
-
-    flat  = data.reshape(-1, n_e)
-    fmask = mask_b.ravel()
-
-    for idx in np.where(fmask)[0]:
-        sig = flat[idx]
-        if not np.all(np.isfinite(sig)):
-            continue
-        mag  = np.abs(sig)
-        m_mean = float(np.mean(mag))
-        # Warm-start: magnitude 3-point Dixon
-        ip0, op0 = float(mag[0]), float(mag[1]) if n_e > 1 else m_mean
-        f0_init  = max(0.0, (ip0 - op0) / (2 * max(ip0, 1e-9)))
-        x0 = [m_mean * (1 - f0_init), m_mean * f0_init, 50.0, 0.0]
-        bounds = [(0, None), (0, None), (0.0, 2000.0), (-500.0, 500.0)]
-        try:
-            res = minimize(_cost, x0, args=(sig,), method="L-BFGS-B",
-                           bounds=bounds,
-                           options={"maxiter": max_iter, "ftol": 1e-14})
-            W_f, F_f, r2s_f, fb0_f = res.x
-        except Exception:
-            continue
-
-        denom    = W_f + F_f
-        pdff_val = float(np.clip(F_f / denom, _PDFF_MIN, _PDFF_MAX)) if denom > 0 else 0.0
-        ii, jj, kk = np.unravel_index(idx, (x, y, z))
-        pdff_map[ii, jj, kk]  = pdff_val
-        water_map[ii, jj, kk] = float(W_f)
-        fat_map[ii, jj, kk]   = float(F_f)
-        r2s_map[ii, jj, kk]   = float(np.clip(r2s_f, 0, 2000))
-        fb0_map[ii, jj, kk]   = float(fb0_f)
+    psi = _fat_phasor(te_s, peaks, b0_T)
+    idx, sig = _complex_voxels(data, mask_b)
+    if idx.size:
+        f0, r20 = _initial_field_map(sig, idx, (x, y, z), te_s, psi, smooth_window)
+        amp = _complex_amplitudes(sig, te_s, psi, f0, r20)
+        w0, fat0 = np.abs(amp[:, 0]), np.abs(amp[:, 1])
+        ph0 = np.angle(np.where(w0 >= fat0, amp[:, 0], amp[:, 1]))
+        rows = np.column_stack([sig, w0, fat0, ph0, r20, f0]).astype(np.complex128)
+        fits = np.asarray(
+            map_voxels(_fit_complex_voxel, rows, before=(te_s, psi, 50.0, max_iter),
+                       n_jobs=n_jobs, label="PDFF-complex"),
+            dtype=np.float64,
+        ).reshape(-1, 5)
+        w, fat, _, r2, fb = fits.T
+        total = w + fat
+        maps["pdff"].flat[idx] = np.where(total > 0, fat / np.maximum(total, 1e-12), 0.0)
+        maps["W"].flat[idx], maps["F"].flat[idx] = w, fat
+        maps["r2"].flat[idx], maps["f"].flat[idx] = r2, fb
 
     result = PDFFResult(
-        pdff_map    = pdff_map,
-        water_map   = water_map,
-        fat_map     = fat_map,
-        r2star_map  = r2s_map,
-        field_map_hz= fb0_map,
+        pdff_map    = np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
+        water_map   = maps["W"],
+        fat_map     = maps["F"],
+        r2star_map  = maps["r2"],
+        field_map_hz= maps["f"],
         method      = "complex_multipeak_nlls",
-        meta        = {"te_ms": list(te_ms), "b0_T": b0_T,
-                       "n_fat_peaks": len(peaks)},
+        meta        = {"te_ms": list(te_ms), "b0_T": b0_T, "n_fat_peaks": len(peaks),
+                       "smooth_window": list(smooth_window), "max_iter": max_iter},
     )
-    for name, arr in [("pdff_cmpx.nii.gz", pdff_map),
-                      ("r2star_cmpx.nii.gz", r2s_map),
-                      ("field_map_cmpx.nii.gz", fb0_map)]:
+    for name, arr in [("pdff_cmpx.nii.gz", result.pdff_map),
+                      ("r2star_cmpx.nii.gz", result.r2star_map),
+                      ("field_map_cmpx.nii.gz", result.field_map_hz)]:
         _save(arr, outdir, name, geometry=_geom)
     return result
 
@@ -592,129 +849,113 @@ def fit_pdff_ideal(
     n_iterations:int   = 10,
     mask:        np.ndarray | None = None,
     outdir:      str   = "",
+    smooth_window: tuple[int, int, int] = (5, 5, 3),
 ) -> PDFFResult:
     """
-    Iterative field-map estimation for robust PDFF (simplified IDEAL).
+    IDEAL-T2* water-fat separation (Yu et al. 2007; Reeder et al. 2004).
 
-    Each iteration refines the B0 field map:
+    Model, per voxel, with complex water and fat amplitudes ρw, ρf and a
+    complex field ψ = f_B0 + i·R2*/(2π):
 
-    1. Given a current field-map estimate f_B0^(n), dephase each echo
-       to remove B0: S̃_k = S_k · exp(−i·2π·f_B0^(n)·TE_k).
-    2. Solve the linear system for W and F (least-squares with the
-       multi-peak fat matrix Ψ).
-    3. Compute the phase residual and update f_B0.
+        S(TE_k) = (ρw + ρf·Ψ(TE_k)) · exp(i·2π·ψ·TE_k)
 
-    This approach is more robust to off-resonance effects than single-step
-    NLLS and converges quickly (typically 5–10 iterations).
+    1. Start from the smooth field map and R2* of the shared grid search (the
+       same as :func:`fit_pdff_complex_multipeak`, steps 1–2).
+    2. Gauss–Newton iterations, all voxels at once: demodulate by the current
+       ψ, solve ρw, ρf by least squares, then solve the linearised system for
+       the update Δψ (and Δρ) and apply it, until Δψ < 0.01 Hz or
+       *n_iterations*.
+    3. PDFF = |ρf| / (|ρw| + |ρf|).
+
+    Before 2.2 this started every voxel at 0 Hz, left R2* out of the model and
+    updated the field from an average phase, so most voxels converged to the
+    fat-water swapped solution.
 
     Parameters
     ----------
     multi_echo_image : complex array (x, y, z, n_echoes) or NIfTI path
+        Real-valued input is passed to :func:`fit_pdff_magnitude_multipeak`.
     te_ms : array-like (ms)
     b0_T : float
-    fat_peaks : list of (amp, Hz), optional
+    fat_peaks : list of (amp, Hz at 3 T), optional
     n_iterations : int
-        Number of field-map refinement iterations (default 10).
+        Maximum Gauss–Newton iterations (default 10).
     mask : np.ndarray (x, y, z) bool, optional
     outdir : str
+    smooth_window : (int, int, int)
+        Median-filter window for the starting field map.
 
     Returns
     -------
     PDFFResult
-        Method tag: ``"ideal_iterative"``.
+        All five maps populated.  Method tag: ``"ideal_t2star"``.
     """
     peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
 
     data = _load(multi_echo_image)
     _geom = image_geometry(multi_echo_image)
     if not np.iscomplexobj(data):
-        logger.warning("fit_pdff_ideal received real data; falling back to "
-                       "fit_pdff_multiecho.")
+        logger.warning("fit_pdff_ideal received real data; using "
+                       "fit_pdff_magnitude_multipeak.")
         # pass the original input (not the loaded array) so geometry is kept
-        return fit_pdff_multiecho(multi_echo_image, te_ms, mask=mask, outdir=outdir)
+        return fit_pdff_magnitude_multipeak(
+            multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir
+        )
 
     te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
     if data.ndim == 3:
         data = data[..., np.newaxis]
-    n_e = te_s.size
-
     x, y, z = data.shape[:3]
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
+    maps = {k: np.zeros((x, y, z), np.float32) for k in ("pdff", "W", "F", "r2", "f")}
 
-    psi = _fat_phasor(te_s, peaks, b0_T)   # (n_e,) complex
-
-    # Signal matrix A: columns are [water_basis, fat_basis] at each TE
-    # A[:, 0] = exp(−R2*·TE) terms are absorbed into the iterative phase
-    # correction; we keep R2*=0 here and refine field map only.
-    A = np.column_stack([np.ones(n_e, dtype=np.complex128), psi])  # (n_e, 2)
-
-    pdff_map  = np.zeros((x, y, z), np.float32)
-    water_map = np.zeros((x, y, z), np.float32)
-    fat_map   = np.zeros((x, y, z), np.float32)
-    r2s_map   = np.zeros((x, y, z), np.float32)
-    fb0_map   = np.zeros((x, y, z), np.float32)
-
-    flat  = data.reshape(-1, n_e).astype(np.complex128)
-    fmask = mask_b.ravel()
-
-    for idx in np.where(fmask)[0]:
-        sig = flat[idx]
-        if not np.all(np.isfinite(sig)):
-            continue
-
-        fb0_est = 0.0   # initialise field map at 0 Hz
-        W_est = F_est = 0.0 + 0.0j
-
-        for _ in range(n_iterations):
-            # Phase-correct signal
-            phase_corr = np.exp(-1j * 2 * np.pi * fb0_est * te_s)
-            sig_corr   = sig * phase_corr
-
-            # Solve for [W, F] with least-squares
-            params, _, _, _ = np.linalg.lstsq(A, sig_corr, rcond=None)
-            W_est, F_est = params[0], params[1]
-
-            # Resynthesize and compute residual phase
-            pred       = A @ params / phase_corr
-            phase_res  = np.angle(sig * pred.conj())
-            # Update f_B0 from mean phase residual gradient
-            if n_e > 1:
-                d_fb0 = float(np.mean(phase_res / (2 * np.pi * te_s + 1e-15)))
-                fb0_est += d_fb0
-
-        W_abs = abs(W_est)
-        F_abs = abs(F_est)
-        denom = W_abs + F_abs
-        pdff_val = float(np.clip(F_abs / denom, _PDFF_MIN, _PDFF_MAX)) if denom > 0 else 0.0
-
-        # Rough R2* from magnitude decay
-        mag = np.abs(sig)
-        if np.all(mag > 0):
-            log_m = np.log(mag)
-            coeffs = np.polyfit(te_s, log_m, 1)
-            r2s_est = float(np.clip(-coeffs[0], 0.0, 2000.0))
-        else:
-            r2s_est = 0.0
-
-        ii, jj, kk = np.unravel_index(idx, (x, y, z))
-        pdff_map[ii, jj, kk]  = pdff_val
-        water_map[ii, jj, kk] = float(W_abs)
-        fat_map[ii, jj, kk]   = float(F_abs)
-        r2s_map[ii, jj, kk]   = r2s_est
-        fb0_map[ii, jj, kk]   = float(fb0_est)
+    psi_fat = _fat_phasor(te_s, peaks, b0_T)
+    idx, sig = _complex_voxels(data, mask_b)
+    if idx.size:
+        f0, r20 = _initial_field_map(sig, idx, (x, y, z), te_s, psi_fat, smooth_window)
+        field = f0 + 1j * r20 / (2 * np.pi)  # complex field ψ per voxel
+        a_mat = np.column_stack([np.ones_like(psi_fat), psi_fat])  # (n_e, 2)
+        a_pinv = np.linalg.pinv(a_mat)
+        t = te_s[None, :]
+        # Apple Accelerate can raise spurious FP warnings in complex matmul;
+        # voxels whose result is not finite are dropped below.
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+            for _ in range(int(n_iterations)):
+                demod = sig * np.exp(-2j * np.pi * field[:, None] * t)  # (N, n_e)
+                rho = demod @ a_pinv.T  # (N, 2)
+                resid = demod - rho @ a_mat.T
+                g = 2j * np.pi * t * (rho @ a_mat.T)  # d(model)/dψ, demodulated
+                jac = np.concatenate(
+                    [g[..., None], np.broadcast_to(a_mat, g.shape + (2,))], axis=-1
+                )
+                jh = jac.conj().transpose(0, 2, 1)
+                step = np.linalg.solve(jh @ jac, jh @ resid[..., None])[..., 0]  # (N, 3)
+                field = field + step[:, 0]
+                if np.max(np.abs(step[:, 0])) < 0.01:
+                    break
+            demod = sig * np.exp(-2j * np.pi * field[:, None] * t)
+            rho = demod @ a_pinv.T
+        good = np.isfinite(field) & np.all(np.isfinite(rho), axis=1)
+        idx, field, rho = idx[good], field[good], rho[good]
+        w, fat = np.abs(rho[:, 0]), np.abs(rho[:, 1])
+        total = w + fat
+        maps["pdff"].flat[idx] = np.where(total > 0, fat / np.maximum(total, 1e-12), 0.0)
+        maps["W"].flat[idx], maps["F"].flat[idx] = w, fat
+        maps["r2"].flat[idx] = np.clip(2 * np.pi * field.imag, 0.0, 2000.0)
+        maps["f"].flat[idx] = field.real
 
     result = PDFFResult(
-        pdff_map    = pdff_map,
-        water_map   = water_map,
-        fat_map     = fat_map,
-        r2star_map  = r2s_map,
-        field_map_hz= fb0_map,
-        method      = "ideal_iterative",
+        pdff_map    = np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
+        water_map   = maps["W"],
+        fat_map     = maps["F"],
+        r2star_map  = maps["r2"],
+        field_map_hz= maps["f"],
+        method      = "ideal_t2star",
         meta        = {"te_ms": list(te_ms), "b0_T": b0_T,
-                       "n_iterations": n_iterations},
+                       "n_iterations": n_iterations, "smooth_window": list(smooth_window)},
     )
-    _save(pdff_map, outdir, "pdff_ideal.nii.gz", geometry=_geom)
-    _save(fb0_map,  outdir, "field_map_ideal.nii.gz", geometry=_geom)
+    _save(result.pdff_map, outdir, "pdff_ideal.nii.gz", geometry=_geom)
+    _save(result.field_map_hz, outdir, "field_map_ideal.nii.gz", geometry=_geom)
     return result
 
 

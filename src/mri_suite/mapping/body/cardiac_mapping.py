@@ -225,6 +225,10 @@ def fit_molli_t1(
     ----------
     ir_image:
         Path to a 4-D NIfTI file *or* NumPy array, shape ``(x, y, z, n_ti)``.
+        The signal must be **signed** (phase-sensitive reconstruction or
+        polarity-restored): the model ``A - B*exp(-TI/T1*)`` is fitted without
+        a magnitude, so plain magnitude images give T1 = 0.  For magnitude
+        Look-Locker data use ``calculate_t1(..., model="ll")``.
     ti_ms:
         Inversion times in **milliseconds** (length ``n_ti``).
     mask:

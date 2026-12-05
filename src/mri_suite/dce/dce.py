@@ -208,12 +208,12 @@ def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
         Vascular input function curve, in units of [Gd]
     ct : np.array
         Tissue curve, in units of [Gd]
-    cp_baseline_index : int, optional
-        Index of baseline timepoint in cp. If not provided, it will be
-        determined from the cp array.
-    ct_baseline_index : int, optional
-        Index of baseline timepoint in ct. If not provided, it will be
-        determined from the ct array.
+    ti, tf : float
+        Start and end of the integration window, in seconds after contrast
+        arrival (default 0 to 90 s).
+    contrast_index : int, optional
+        Index of the contrast-arrival timepoint.  If not provided, it is
+        determined from the cp curve.
 
     Returns
     -------

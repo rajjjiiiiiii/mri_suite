@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uvx ruff check src tests
-      - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py
+      - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py tests/test_docs.py tests/regression
 
   test:
     runs-on: ${{ matrix.os }}
@@ -41,8 +41,25 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # the API pages show the version from git tags
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra docs --python 3.12
+      # strict: broken links, missing README sections or bad docstrings fail the build
+      - run: uv run mkdocs build --strict
+      - uses: actions/upload-pages-artifact@v3
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          path: site/
+
   build:
-    needs: [lint, test]
+    needs: [lint, test, docs]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,3 +77,19 @@ jobs:
         with:
           name: dist
           path: dist/
+
+  # Publish the docs for each release.  Needs Settings > Pages > Source:
+  # "GitHub Actions" in the repository.
+  deploy-docs:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

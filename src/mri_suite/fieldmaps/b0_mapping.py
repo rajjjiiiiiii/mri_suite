@@ -5,15 +5,15 @@ Generates B0 field maps from raw MRI data.  The maps are consumed by
 corrections_mri.correct_b0_distortion() and can be used for shimming
 quality assessment and off-resonance correction.
 
-Methods
--------
-  dual_echo_gre       Phase-difference method (two GRE echoes)
-  triple_echo         Three-echo phase unwrapping (more robust)
-  epi_based           Field estimation from reversed-PE EPI (topup output)
-  b0_stats            Summary statistics per ROI
+Methods:
+
+- `dual_echo_gre`: Phase-difference method (two GRE echoes)
+- `triple_echo`: Three-echo phase unwrapping (more robust)
+- `epi_based`: Field estimation from reversed-PE EPI (topup output)
+- `b0_stats`: Summary statistics per ROI
 
 Units
------
+
 All maps are returned in Hz unless otherwise specified.  To convert:
   Hz → rad/s : multiply by 2π
   Hz → ppm   : divide by Larmor frequency (e.g. 127.74 MHz at 3T)
