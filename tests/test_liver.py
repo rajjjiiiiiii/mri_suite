@@ -79,47 +79,100 @@ class TestFitR2Star:
 # ============================================================================
 
 class TestEstimateLIC:
+    """
+    Truth comes from the published calibrations, evaluated forwards:
 
-    def test_wood2005_known_lic(self):
-        """Wood 2005 formula: R2* → known LIC."""
-        from mri_suite.mapping.body.liver_mapping import estimate_lic
-        # Choose R2* such that LIC is a round number, e.g. LIC=5.0
-        # LIC = (R2* - 0.202) / 0.0254  →  R2* = LIC * 0.0254 + 0.202
-        target_lic = 5.0
-        r2s_val    = target_lic * 0.0254 + 0.202
-        r2s_map    = np.full((4, 4, 2), r2s_val, dtype=np.float32)
-        out        = estimate_lic(r2s_map, field_T=1.5, model="wood2005")
-        lic_mean   = float(np.mean(out["lic_map"]))
-        assert abs(lic_mean - target_lic) < 0.01
+    * Wood JC et al., Blood 2005;106:1460-5 (1.5 T GRE):
+      LIC [mg Fe/g dry wt] = 0.0254 * R2* [1/s] + 0.202
+    * St Pierre TG et al., Blood 2005;105:855-61 (1.5 T spin-echo R2):
+      R2 [1/s] = 6.88 + 26.06 * LIC^0.701 - 0.438 * LIC^1.402
 
-    def test_rydahl2018_3T_formula(self):
-        """Rydahl 2018 (3 T): R2* → known LIC."""
+    (Before 2.2 wood2005 applied the inverse of Wood's line, so every
+    realistic liver clipped to 40 mg/g; the old tests chose their inputs by
+    inverting that same wrong formula and so could not catch it.)
+    """
+
+    @pytest.mark.parametrize(
+        "r2star, lic_paper",
+        [
+            (40.0, 0.0254 * 40.0 + 0.202),     # 1.218
+            (100.0, 0.0254 * 100.0 + 0.202),   # 2.742
+            (250.0, 0.0254 * 250.0 + 0.202),   # 6.552
+            (600.0, 0.0254 * 600.0 + 0.202),   # 15.442
+        ],
+    )
+    def test_wood2005_matches_published_line(self, r2star, lic_paper):
         from mri_suite.mapping.body.liver_mapping import estimate_lic
-        # LIC = R2* * 0.0309 - 0.66  →  R2* = (LIC + 0.66) / 0.0309
-        target_lic = 3.0
-        r2s_val    = (target_lic + 0.66) / 0.0309
-        r2s_map    = np.full((4, 4, 2), r2s_val, dtype=np.float32)
-        out        = estimate_lic(r2s_map, field_T=3.0, model="rydahl2018")
-        lic_mean   = float(np.mean(out["lic_map"]))
-        assert abs(lic_mean - target_lic) < 0.05
+        out = estimate_lic(np.full((2, 2, 1), r2star), field_T=1.5, model="wood2005")
+        np.testing.assert_allclose(out["lic_map"], lic_paper, rtol=1e-5)
+
+    def test_wood2005_normal_liver_is_normal(self):
+        """Normal liver R2* at 1.5 T (~30-50 1/s) -> LIC ~1-1.5 mg/g, grade 0 (< 1.8)."""
+        from mri_suite.mapping.body.liver_mapping import estimate_lic, grade_iron_overload
+        r2s = np.linspace(30.0, 50.0, 8).reshape(2, 2, 2)
+        out = estimate_lic(r2s, field_T=1.5)              # default model
+        assert out["model_used"] == "wood2005"
+        assert 0.9 < out["lic_map"].min() and out["lic_map"].max() < 1.5
+        assert np.all(out["grade_map"] == 0)
+        assert grade_iron_overload(out["lic_map"], np.ones(r2s.shape, bool))["grade"] == 0
+
+    def test_wood2005_is_increasing_and_not_saturated(self):
+        """Distinct clinical R2* values must give distinct, increasing LIC (no clip at 40)."""
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        r2s = np.array([30.0, 100.0, 300.0, 800.0]).reshape(4, 1, 1)
+        lic = estimate_lic(r2s)["lic_map"].ravel()
+        assert np.all(np.diff(lic) > 0)
+        assert lic.max() < 40.0
 
     def test_grade_assignment(self):
-        """LIC = 5.0 mg/g → grade 2 (3.2–7.0)."""
+        """R2* = 190 1/s -> LIC = 5.03 mg/g (Wood) -> grade 2 (3.2-7.0)."""
         from mri_suite.mapping.body.liver_mapping import estimate_lic
-        r2s_val = 5.0 * 0.0254 + 0.202   # maps to LIC=5.0 via wood2005
-        r2s_map = np.full((4, 4, 2), r2s_val, dtype=np.float32)
-        out     = estimate_lic(r2s_map, field_T=1.5, model="wood2005")
-        # LIC ≈ 5.0 → grade 2
-        unique_grades = np.unique(out["grade_map"])
-        assert 2 in unique_grades
+        out = estimate_lic(np.full((4, 4, 2), 190.0), field_T=1.5, model="wood2005")
+        assert np.all(out["grade_map"] == 2)
 
-    def test_zero_r2star_returns_grade_0(self):
-        """Zero R2* → negative/zero LIC → clipped to 0 → grade 0."""
+    def test_zero_r2star_gives_intercept_grade_0(self):
+        """R2* = 0 -> Wood's intercept 0.202 mg/g -> grade 0."""
         from mri_suite.mapping.body.liver_mapping import estimate_lic
-        r2s_map = np.zeros((4, 4, 2), dtype=np.float32)
-        out     = estimate_lic(r2s_map, field_T=1.5, model="wood2005")
+        out = estimate_lic(np.zeros((4, 4, 2)), field_T=1.5, model="wood2005")
         assert int(np.max(out["grade_map"])) == 0
-        assert float(np.max(out["lic_map"])) == pytest.approx(0.0, abs=1e-5)
+        np.testing.assert_allclose(out["lic_map"], 0.202, rtol=1e-5)
+
+    def test_mask_zeroes_outside(self):
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        mask = np.zeros((2, 2, 1), bool)
+        mask[0, 0, 0] = True
+        out = estimate_lic(np.full((2, 2, 1), 100.0), mask=mask)
+        assert out["lic_map"][0, 0, 0] > 0
+        assert np.all(out["lic_map"][~mask] == 0)
+
+    @pytest.mark.parametrize("lic_true", [0.5, 1.0, 3.2, 7.0, 15.0, 30.0])
+    def test_st_pierre2005_inverts_published_r2_curve(self, lic_true):
+        """R2 from St Pierre's published forward curve -> the LIC it came from."""
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        r2 = 6.88 + 26.06 * lic_true**0.701 - 0.438 * lic_true**1.402
+        with pytest.warns(UserWarning, match="R2"):
+            out = estimate_lic(np.full((2, 2, 1), r2), model="st_pierre2005")
+        np.testing.assert_allclose(out["lic_map"], lic_true, rtol=1e-4)
+
+    def test_st_pierre2005_is_not_the_r2star_formula(self):
+        """The R2 curve differs from Wood's R2* line (it used to be identical)."""
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        r = np.full((1, 1, 1), 100.0)
+        with pytest.warns(UserWarning):
+            sp = float(estimate_lic(r, model="st_pierre2005")["lic_map"].ravel()[0])
+        wood = float(estimate_lic(r, model="wood2005")["lic_map"].ravel()[0])
+        assert abs(sp - wood) > 1.0
+
+    def test_rydahl2018_coefficients_unchanged(self):
+        """rydahl2018 keeps its (unverified) coefficients: LIC = 0.0309 R2* - 0.66."""
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        out = estimate_lic(np.full((2, 2, 1), 100.0), field_T=3.0, model="rydahl2018")
+        np.testing.assert_allclose(out["lic_map"], 0.0309 * 100.0 - 0.66, rtol=1e-5)
+
+    def test_unknown_model_raises(self):
+        from mri_suite.mapping.body.liver_mapping import estimate_lic
+        with pytest.raises(ValueError):
+            estimate_lic(np.ones((1, 1, 1)), model="nope")
 
 
 # ============================================================================
@@ -143,7 +196,7 @@ class TestComputePDFFDixon:
         from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         W, F  = 800.0, 200.0
         vol   = self._make_3echo_magnitude(W, F)
-        te_ms = [2.4, 4.8, 7.2]
+        te_ms = [2.3, 3.45, 4.6]
         out   = compute_pdff_dixon(vol, te_ms, b0_T=3.0, outdir="")
         pdff_mean = float(np.mean(out["pdff_map"]))
         expected  = F / (W + F)          # 0.20
@@ -158,7 +211,7 @@ class TestComputePDFFDixon:
         ip   = (W + F).astype(np.float32)
         op   = np.abs(W - F).astype(np.float32)
         vol  = np.stack([ip, op, ip], axis=-1)
-        out  = compute_pdff_dixon(vol, [2.4, 4.8, 7.2], b0_T=3.0, outdir="")
+        out  = compute_pdff_dixon(vol, [2.3, 3.45, 4.6], b0_T=3.0, outdir="")
         assert float(np.min(out["pdff_map"])) >= 0.0
         assert float(np.max(out["pdff_map"])) <= 1.0 + 1e-6
 
@@ -166,7 +219,7 @@ class TestComputePDFFDixon:
         """Return dict must contain all five expected keys."""
         from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         vol = self._make_3echo_magnitude(700.0, 100.0)
-        out = compute_pdff_dixon(vol, [2.4, 4.8, 7.2], b0_T=3.0, outdir="")
+        out = compute_pdff_dixon(vol, [2.3, 3.45, 4.6], b0_T=3.0, outdir="")
         for key in ("pdff_map", "water_map", "fat_map", "r2star_map", "field_map_hz"):
             assert key in out, f"Missing key: {key}"
 
@@ -174,7 +227,7 @@ class TestComputePDFFDixon:
         """Pure water signal (F=0) → PDFF ≈ 0."""
         from mri_suite.mapping.body.liver_mapping import compute_pdff_dixon
         vol = self._make_3echo_magnitude(W=1000.0, F=0.0)
-        out = compute_pdff_dixon(vol, [2.4, 4.8, 7.2], b0_T=3.0, outdir="")
+        out = compute_pdff_dixon(vol, [2.3, 3.45, 4.6], b0_T=3.0, outdir="")
         pdff_mean = float(np.mean(out["pdff_map"]))
         assert pdff_mean == pytest.approx(0.0, abs=0.02)
 

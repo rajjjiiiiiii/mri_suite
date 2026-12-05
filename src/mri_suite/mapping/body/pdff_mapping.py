@@ -110,7 +110,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mri_suite.core.fitting import dixon_magnitude
+from mri_suite.core.fitting import check_dixon_echo_order, dixon_magnitude
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -314,6 +314,13 @@ def fit_pdff_3point(
     prefer :func:`fit_pdff_multiecho` or :func:`fit_pdff_complex_multipeak`
     for quantitative results.
 
+    With the opposite order (echo 1 opposed phase) the formula gives PDFF = 0
+    in every voxel.  The field strength is not an argument here, so the echo
+    times cannot be checked; instead a ``UserWarning`` is issued when the data
+    show that order (echo 2 brighter than the decay through echoes 1 and 3 in
+    most fat-containing voxels; see
+    :func:`mri_suite.core.fitting.check_dixon_echo_order`).
+
     Parameters
     ----------
     multi_echo_image : array (x, y, z, ≥3) or NIfTI path
@@ -333,7 +340,7 @@ def fit_pdff_3point(
     """
     data = _load(multi_echo_image)
     _geom = image_geometry(multi_echo_image)
-    np.asarray(te_ms, dtype=np.float64) / 1000.0
+    te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
     if data.ndim == 3:
         data = data[..., np.newaxis]
     if data.shape[-1] < 3:
@@ -341,6 +348,7 @@ def fit_pdff_3point(
 
     x, y, z = data.shape[:3]
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
+    check_dixon_echo_order(data, te_s, mask_b)
 
     pdff_map  = np.zeros((x, y, z), np.float32)
     water_map = np.zeros((x, y, z), np.float32)
@@ -381,7 +389,9 @@ def fit_pdff_multiecho(
     R2*-corrected multi-echo Dixon PDFF (magnitude only, ≥ 3 echoes).
 
     Echoes must alternate in-phase / opposed-phase, starting in phase (as for
-    :func:`fit_pdff_3point`).
+    :func:`fit_pdff_3point`); data that look like the opposite order, which
+    would give PDFF = 0, raise a ``UserWarning``
+    (:func:`mri_suite.core.fitting.check_dixon_echo_order`).
 
     Algorithm
     ---------
@@ -430,6 +440,7 @@ def fit_pdff_multiecho(
     fat_map   = np.zeros((x, y, z), np.float32)
     r2s_map   = np.zeros((x, y, z), np.float32)
 
+    check_dixon_echo_order(data, te_s, mask_b)
     fit = dixon_magnitude(data, te_s, mask_b)
     r2s = np.clip(fit.r2star, 0.0, 2000.0)
     ip = fit.in_phase

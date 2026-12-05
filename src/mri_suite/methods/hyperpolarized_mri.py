@@ -15,17 +15,38 @@ monitored in vivo.  The governing ODEs (simplified Bloch-McConnell) are:
 where P = pyruvate signal, L = lactate signal, R1P = 1/T1_pyr, R1L = 1/T1_lac,
 and kPL is the forward exchange rate constant (s⁻¹).
 
-Discrete-time (forward Euler) solution over one TR:
+No RF (flip-angle) consumption is modelled: signals are the longitudinal
+magnetisations sampled at t = 0, TR, 2·TR, …
+
+Exact discrete-time solution of the ODEs over one TR (no approximation):
 
     P(t+TR) = P(t) * exp(-(R1P + kPL) * TR)
     L(t+TR) = L(t) * exp(-R1L * TR)
-              + kPL * P(t) * (1 - exp(-(R1L - R1P - kPL) * TR))
+              + kPL * P(t) * (exp(-(R1P + kPL) * TR) - exp(-R1L * TR))
                 / (R1L - R1P - kPL)
 
-When the denominator |R1L - R1P - kPL| < ε a numerically stable fallback is
-used:
+Writing d = R1L - R1P - kPL, the exchange term equals
+kPL * P(t) * exp(-R1L * TR) * TR * exprel(d * TR) with
+exprel(x) = (exp(x) - 1) / x, which is evaluated with
+``scipy.special.exprel`` so the degenerate case d → 0 (limit
+kPL * P(t) * TR * exp(-R1L * TR)) is handled continuously.
 
-    L(t+TR) ≈ L(t) * exp(-R1L * TR) + kPL * P(t) * TR * exp(-R1L * TR)
+The same per-TR update is used by :func:`simulate_hp_exchange` and by the
+"inputless" lactate model of :func:`fit_kPL`, in which the measured pyruvate
+P(t) drives the lactate prediction (Larson et al. 2018).
+
+References
+----------
+Zierhut ML et al. (2010). Kinetic modeling of hyperpolarized 13C1-pyruvate
+metabolism in normal rats and TRAMP mice. J Magn Reson 202(1):85-92.
+
+Larson PEZ et al. (2018). Investigation of analysis methods for
+hyperpolarized 13C-pyruvate metabolic MRI prior to clinical trials.
+NMR Biomed 31(11):e3997.
+
+Hill DK et al. (2013). Model free approach to kinetic analysis of
+real-time hyperpolarized 13C magnetic resonance spectroscopy data.
+PLoS One 8(9):e71996.
 
 Quick start
 -----------
@@ -50,6 +71,7 @@ from typing import Any
 
 import numpy as np
 from scipy.optimize import curve_fit
+from scipy.special import exprel
 
 from mri_suite.core.io import image_geometry, save_nifti
 
@@ -66,8 +88,35 @@ __all__ = [
     "HPResult",
 ]
 
-# Numerical threshold for denominator near-zero fallback
+# Retained for backward compatibility; no longer used (the degenerate
+# R1L - R1P - kPL → 0 case is handled continuously via scipy.special.exprel).
 _DENOM_EPS = 1e-9
+
+
+def _exchange_step_factors(
+    kPL: float, r1p: float, r1l: float, tr_s: float,
+) -> tuple[float, float, float]:
+    """Exact one-TR propagators of the two-site P → L exchange ODEs.
+
+    For dP/dt = -(R1P + kPL)·P and dL/dt = kPL·P - R1L·L, the solution
+    over one interval TR is
+
+        P(t+TR) = decay_p · P(t)
+        L(t+TR) = decay_l · L(t) + gain · P(t)
+
+    with decay_p = exp(-(R1P + kPL)·TR), decay_l = exp(-R1L·TR) and
+
+        gain = kPL · (exp(-(R1P + kPL)·TR) - exp(-R1L·TR)) / (R1L - R1P - kPL)
+             = kPL · exp(-R1L·TR) · TR · exprel((R1L - R1P - kPL)·TR),
+
+    which is smooth (and exact) through R1L - R1P - kPL = 0
+    (Zierhut et al. 2010, J Magn Reson 202:85).
+    """
+    d = r1l - r1p - kPL
+    decay_p = float(np.exp(-(r1p + kPL) * tr_s))
+    decay_l = float(np.exp(-r1l * tr_s))
+    gain = float(kPL * decay_l * tr_s * exprel(d * tr_s))
+    return decay_p, decay_l, gain
 
 
 # ============================================================================
@@ -129,7 +178,8 @@ def simulate_hp_exchange(
 ) -> dict:
     """Simulate forward Bloch-McConnell exchange for HP 13C pyruvate → lactate.
 
-    Uses the discrete-time analytic solution over each TR interval.
+    Uses the exact analytic solution of the two-site exchange ODEs over
+    each TR interval (no RF consumption; see module docstring).
 
     Parameters
     ----------
@@ -171,29 +221,12 @@ def simulate_hp_exchange(
     pyr[0] = float(m0_pyr)
     lac[0] = float(m0_lac)
 
-    # Pre-compute decay factors for efficiency
-    decay_p = np.exp(-(r1p + kPL) * tr_s)
-    decay_l = np.exp(-r1l * tr_s)
-
-    denom = r1l - r1p - kPL
+    # Exact per-TR propagators (shared with the fit model)
+    decay_p, decay_l, gain = _exchange_step_factors(kPL, r1p, r1l, tr_s)
 
     for t in range(n_timepoints - 1):
-        p_now = pyr[t]
-        l_now = lac[t]
-
-        p_next = p_now * decay_p
-
-        if abs(denom) < _DENOM_EPS:
-            # Numerically stable fallback (L'Hopital / Taylor)
-            l_next = l_now * decay_l + kPL * p_now * tr_s * decay_l
-        else:
-            l_next = (
-                l_now * decay_l
-                + kPL * p_now * (1.0 - np.exp(-denom * tr_s)) / denom
-            )
-
-        pyr[t + 1] = p_next
-        lac[t + 1] = l_next
+        pyr[t + 1] = pyr[t] * decay_p
+        lac[t + 1] = lac[t] * decay_l + gain * pyr[t]
 
     logger.info(
         "simulate_hp_exchange: kPL=%.4f, n=%d, TR=%.2f s",
@@ -212,22 +245,22 @@ def simulate_hp_exchange(
 # ============================================================================
 
 def _build_lactate_model(tr_s: float, t1_pyr_s: float, t1_lac_s: float):
-    """Return a callable ``model(pyruvate_signal, kPL) -> lactate_signal``."""
+    """Return a callable ``model(pyruvate_signal, kPL) -> lactate_signal``.
+
+    Inputless model (Larson et al. 2018): the measured pyruvate P(t) drives
+    lactate through the exact per-TR propagator of
+    :func:`_exchange_step_factors`, with L(0) = 0.
+    """
+    r1p = 1.0 / t1_pyr_s
+    r1l = 1.0 / t1_lac_s
+
     def _lactate_from_kPL(pyr_signal: np.ndarray, kPL: float) -> np.ndarray:
         n = len(pyr_signal)
-        r1l = 1.0 / t1_lac_s
-        denom = (1.0 / t1_lac_s) - (1.0 / t1_pyr_s) - kPL
-        decay_l = np.exp(-r1l * tr_s)
+        _, decay_l, gain = _exchange_step_factors(float(kPL), r1p, r1l, tr_s)
 
         lac = np.zeros(n, dtype=np.float64)
         for t in range(n - 1):
-            if abs(denom) < _DENOM_EPS:
-                lac[t + 1] = lac[t] * decay_l + kPL * pyr_signal[t] * tr_s * decay_l
-            else:
-                lac[t + 1] = (
-                    lac[t] * decay_l
-                    + kPL * pyr_signal[t] * (1.0 - np.exp(-denom * tr_s)) / denom
-                )
+            lac[t + 1] = lac[t] * decay_l + gain * pyr_signal[t]
         return lac
 
     return _lactate_from_kPL

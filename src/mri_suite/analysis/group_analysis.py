@@ -9,7 +9,8 @@ MRI parameter maps across subject groups, including:
   - Non-parametric permutation testing with max-T FWER control
   - Multiple-comparison correction: Benjamini-Hochberg FDR and Bonferroni
   - Threshold-free cluster enhancement (TFCE) for spatial inference
-  - ROI-level mixed-effects modelling (Welch t-test on per-subject means)
+  - ROI-level group comparison: Welch t-test on per-subject (session-
+    averaged) means (``roi_mixed_effects``; not a mixed-effects model)
   - Longitudinal paired-change maps with voxelwise significance
 
 Quick start
@@ -38,9 +39,11 @@ Notes
 -----
 - All voxelwise functions operate only inside the provided boolean mask;
   voxels outside the mask are set to 0.0 (t-maps) or 1.0 (p-maps).
-- Permutation testing uses the max-T method: the null distribution is the
-  maximum t-statistic across all in-mask voxels per permutation, providing
-  strong FWER control.
+- Permutation testing uses the max-T method (Nichols & Holmes 2002): the
+  null distribution is the maximum |t| (two-sided; t or −t for one-sided
+  alternatives) across all in-mask voxels per permutation, giving
+  FWER-corrected p = (1 + #{max_null ≥ t_obs}) / (1 + n_perms) with strong
+  FWER control.
 - TFCE scoring follows Smith & Nichols (2009): only positive t-values are
   scored; the function can be called on −t_map to test the negative tail.
 - GroupAnalysis.write_results() requires ANTs (antspyx) for NIfTI output and
@@ -205,9 +208,23 @@ def permutation_test(
     n_perms: int = 5000,
     seed: int = 42,
     stat: str = "t",
+    alternative: str = "two-sided",
+    alpha: float = 0.05,
 ) -> dict[str, Any]:
     """
     Non-parametric permutation test with max-T FWER control.
+
+    Implements the single-step max-statistic method of Nichols & Holmes
+    (2002, Hum Brain Mapp 15:1–25, §"Multiple comparisons"): group labels are
+    permuted, and for each permutation the maximum of the (tail-transformed)
+    statistic over all in-mask voxels is recorded.  The FWER-corrected p-value
+    of voxel v is
+
+        p_FWER(v) = (1 + #{perms: max_null ≥ T_obs(v)}) / (1 + n_perms)
+
+    (the +1 counts the observed labelling, so p is never 0).  For
+    ``alternative="two-sided"`` (default) T = |t|; for ``"greater"`` T = t
+    (A > B); for ``"less"`` T = −t.
 
     Parameters
     ----------
@@ -215,26 +232,43 @@ def permutation_test(
     group_b : np.ndarray, shape (x, y, z, N_b)
     mask    : np.ndarray, shape (x, y, z), bool
     n_perms : int
-        Number of label permutations.
+        Number of random label permutations.
     seed : int
         Random seed for reproducibility.
     stat : str
         ``"t"`` to use the t-statistic, ``"mean_diff"`` to use the raw mean
         difference as the test statistic.
+    alternative : str
+        ``"two-sided"`` (default), ``"greater"`` or ``"less"``.
+    alpha : float
+        FWER level for ``significant_mask`` (default 0.05).
 
     Returns
     -------
     dict with keys:
 
     t_obs : np.ndarray (x, y, z)
-        Observed t-statistic (or mean-difference) map; 0.0 outside mask.
+        Observed (signed) t-statistic (or mean-difference) map; 0.0 outside
+        mask.
     p_perm : np.ndarray (x, y, z)
-        Permutation p-value map; 1.0 outside mask.
+        FWER-corrected max-T permutation p-value map; 1.0 outside mask.
+        (Before this fix it was an uncorrected, one-sided p without the +1.)
+    p_fwer : np.ndarray (x, y, z)
+        Same values as ``p_perm`` (explicitly named).
+    p_uncorrected : np.ndarray (x, y, z)
+        Per-voxel uncorrected permutation p-value,
+        (1 + #{T_perm(v) ≥ T_obs(v)}) / (1 + n_perms); 1.0 outside mask.
     significant_mask : np.ndarray (x, y, z) bool
-        Voxels with p_perm < 0.05.
+        Voxels with FWER-corrected p < ``alpha``.
     max_null_distribution : np.ndarray (n_perms,)
-        Maximum statistic across in-mask voxels for each permutation.
+        Maximum tail-transformed statistic (max |t| for two-sided) across
+        in-mask voxels for each permutation.
     """
+    if alternative not in ("two-sided", "greater", "less"):
+        raise ValueError(
+            "alternative must be 'two-sided', 'greater' or 'less'; "
+            f"got {alternative!r}"
+        )
     group_a = np.asarray(group_a, dtype=float)
     group_b = np.asarray(group_b, dtype=float)
     mask = np.asarray(mask, dtype=bool)
@@ -250,13 +284,16 @@ def permutation_test(
     in_idx = np.where(mask_flat)[0]
 
     t_obs_map = np.zeros(spatial, dtype=float)
-    p_perm_map = np.ones(spatial, dtype=float)
+    p_fwer_map = np.ones(spatial, dtype=float)
+    p_unc_map = np.ones(spatial, dtype=float)
     max_null = np.zeros(n_perms, dtype=float)
 
     if in_idx.size == 0:
         return {
             "t_obs": t_obs_map,
-            "p_perm": p_perm_map,
+            "p_perm": p_fwer_map,
+            "p_fwer": p_fwer_map.copy(),
+            "p_uncorrected": p_unc_map,
             "significant_mask": np.zeros(spatial, dtype=bool),
             "max_null_distribution": max_null,
         }
@@ -282,9 +319,15 @@ def permutation_test(
         pooled_se = np.where(pooled_se == 0.0, 1.0, pooled_se)
         return (ma - mb) / pooled_se
 
+    def _tail(x: np.ndarray) -> np.ndarray:
+        if alternative == "two-sided":
+            return np.abs(x)
+        return x if alternative == "greater" else -x
+
     # Observed statistic
     t_obs_vals = _stat_from_split(a_in, b_in)
     t_obs_map.ravel()[in_idx] = t_obs_vals
+    obs_tail = _tail(t_obs_vals)
 
     # Permutation loop
     rng = np.random.default_rng(seed)
@@ -294,18 +337,24 @@ def permutation_test(
         perm = rng.permutation(n_total)
         perm_a = combined[:, perm[:na]]
         perm_b = combined[:, perm[na:]]
-        perm_stat = _stat_from_split(perm_a, perm_b)
-        max_null[i] = float(np.max(perm_stat))
-        exceed_count += (perm_stat >= t_obs_vals).astype(float)
+        perm_tail = _tail(_stat_from_split(perm_a, perm_b))
+        max_null[i] = float(np.max(perm_tail))
+        exceed_count += perm_tail >= obs_tail
 
-    p_vals_in = exceed_count / n_perms
-    p_perm_map.ravel()[in_idx] = p_vals_in
+    # FWER-corrected p from the max-statistic null (+1 for the observed labels)
+    sorted_null = np.sort(max_null)
+    n_ge = n_perms - np.searchsorted(sorted_null, obs_tail, side="left")
+    p_fwer_map.ravel()[in_idx] = (1.0 + n_ge) / (1.0 + n_perms)
+    p_unc_map.ravel()[in_idx] = (1.0 + exceed_count) / (1.0 + n_perms)
 
-    significant_mask = p_perm_map < 0.05
+    significant_mask = np.zeros(spatial, dtype=bool)
+    significant_mask.ravel()[in_idx] = p_fwer_map.ravel()[in_idx] < alpha
 
     return {
         "t_obs": t_obs_map,
-        "p_perm": p_perm_map,
+        "p_perm": p_fwer_map,
+        "p_fwer": p_fwer_map.copy(),
+        "p_uncorrected": p_unc_map,
         "significant_mask": significant_mask,
         "max_null_distribution": max_null,
     }
@@ -503,11 +552,15 @@ def roi_mixed_effects(
     session_col: str = "session_id",
 ) -> dict[str, Any]:
     """
-    ROI-level group comparison using per-subject means across sessions.
+    Welch two-sample t-test on per-subject means (averaged over sessions); not a mixed-effects model.
 
     Computes a per-subject mean from ``{param}_mean`` across all sessions,
-    then performs a Welch two-sample t-test between the two groups found in
-    ``group_col``.
+    then performs a Welch two-sample t-test (``scipy.stats.ttest_ind`` with
+    ``equal_var=False``) between the two groups found in ``group_col``.
+    Despite the name, no random-effects / mixed model is fitted: averaging
+    sessions per subject first is the "summary statistics" approach, which
+    discards session-count weighting and within-subject variance.  The name
+    is kept for backward compatibility.
 
     Parameters
     ----------

@@ -920,9 +920,53 @@ class Tractogram:
                 kept.append(sl.astype(np.float32))
         return Tractogram(kept, metadata=dict(self.metadata))
 
-    def to_trk(self, outfile: str, affine: np.ndarray | None = None) -> None:
+    @staticmethod
+    def _resolve_affine_and_voxel_size(
+        affine: np.ndarray | None,
+        voxel_size: tuple | None,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Return (voxel->RAS+ affine, voxel size) following :meth:`to_trk` rules."""
+        if affine is None:
+            vs = np.ones(3) if voxel_size is None else np.asarray(voxel_size, dtype=np.float64)
+            affine = np.diag([*vs, 1.0])
+        else:
+            affine = np.asarray(affine, dtype=np.float64)
+            if affine.shape != (4, 4):
+                raise ValueError(f"affine must be 4x4, got shape {affine.shape}.")
+            if voxel_size is None:
+                vs = np.linalg.norm(affine[:3, :3], axis=0)
+            else:
+                vs = np.asarray(voxel_size, dtype=np.float64)
+        if vs.shape != (3,) or np.any(vs <= 0):
+            raise ValueError(f"voxel_size must be 3 positive values, got {vs}.")
+        return affine, vs
+
+    def to_trk(
+        self,
+        outfile: str,
+        affine: np.ndarray | None = None,
+        *,
+        voxel_size: tuple | None = None,
+        reference_shape: tuple | None = None,
+    ) -> None:
         """
-        Save the tractogram as a .trk file using nibabel.streamlines.
+        Save the tractogram as a TrackVis ``.trk`` file using nibabel.
+
+        Coordinate spaces
+        -----------------
+        Streamlines in this module are in **voxel-mm** space: a point ``p``
+        lies at continuous voxel index ``p / voxel_size`` of the image the
+        tracking ran on (voxel centres at ``index * voxel_size``, no origin
+        or rotation).  On saving, points are mapped to RAS+ world mm with::
+
+            ras = affine @ [p / voxel_size, 1]
+
+        and handed to nibabel as ``nib.streamlines.Tractogram(streamlines,
+        affine_to_rasmm=affine @ diag(1/voxel_size, 1))``.  The file header
+        stores *affine* as ``voxel_to_rasmm`` so that ``nib.streamlines.load``
+        returns streamlines in RAS+ mm aligned with the reference image (and
+        TrackVis / DIPY / MRtrix display them on that image).  Use
+        :meth:`from_trk` to read them back into voxel-mm coordinates.
 
         If nibabel.streamlines is not available, a warning is emitted and the
         method returns without writing.
@@ -932,10 +976,26 @@ class Tractogram:
         outfile : str
             Output file path (should end in .trk).
         affine : np.ndarray or None
-            4x4 affine matrix mapping voxel to mm space.  Defaults to identity.
+            4x4 voxel → RAS+ mm affine of the reference image (e.g. the
+            NIfTI affine of the FA map).  Default: ``diag(voxel_size, 1)``,
+            i.e. world mm == voxel-mm.
+        voxel_size : tuple of 3 floats or None
+            Voxel size used during tracking.  Default: the column norms of
+            *affine* (1 mm if *affine* is also None).
+        reference_shape : tuple of 3 ints or None
+            Reference image dimensions for the header (default: bounding box
+            of the streamlines in voxels).
+
+        References
+        ----------
+        nibabel.streamlines documentation, "Streamlines API" (``Tractogram``,
+        ``affine_to_rasmm``, ``TrkFile``); TrackVis file format,
+        http://trackvis.org/docs/?subsect=fileformat
         """
         try:
             from nibabel.streamlines import ArraySequence, TrkFile
+            from nibabel.streamlines import Tractogram as NibTractogram
+            from nibabel.streamlines.header import Field
         except ImportError:
             warnings.warn(
                 "nibabel.streamlines not available; cannot write .trk file.  "
@@ -945,17 +1005,62 @@ class Tractogram:
             )
             return
 
-        if affine is None:
-            affine = np.eye(4, dtype=np.float32)
-        else:
-            affine = np.asarray(affine, dtype=np.float32)
+        affine, vs = self._resolve_affine_and_voxel_size(affine, voxel_size)
+        affine_to_rasmm = affine @ np.diag([*(1.0 / vs), 1.0])
 
         streamlines_seq = ArraySequence(
-            [sl.astype(np.float32) for sl in self._streamlines]
+            [np.asarray(sl, dtype=np.float32) for sl in self._streamlines]
         )
+        if reference_shape is None:
+            if len(streamlines_seq) > 0:
+                max_vox = np.max(streamlines_seq.get_data() / vs, axis=0)
+                reference_shape = tuple(int(np.ceil(m)) + 1 for m in np.maximum(max_vox, 0))
+            else:
+                reference_shape = (1, 1, 1)
+
+        nib_tractogram = NibTractogram(streamlines_seq, affine_to_rasmm=affine_to_rasmm)
         header = {
-            "voxel_to_rasmm": affine,
+            Field.VOXEL_TO_RASMM: affine.astype(np.float32),
+            Field.VOXEL_SIZES: vs.astype(np.float32),
+            Field.DIMENSIONS: np.asarray(reference_shape, dtype=np.int16),
         }
-        trk_obj = TrkFile(streamlines_seq, header=header)
-        trk_obj.save(outfile)
+        TrkFile(nib_tractogram, header=header).save(outfile)
         logger.info(f"[Tractogram] Saved {self.n_streamlines} streamlines to '{outfile}'.")
+
+    @classmethod
+    def from_trk(
+        cls,
+        infile: str,
+        voxel_size: tuple | None = None,
+    ) -> Tractogram:
+        """
+        Load a ``.trk`` file into voxel-mm coordinates (inverse of :meth:`to_trk`).
+
+        nibabel returns RAS+ mm; points are mapped back with
+        ``p = voxel_size * (inv(voxel_to_rasmm) @ ras)``.
+
+        Parameters
+        ----------
+        infile : str
+            Path to a ``.trk`` file.
+        voxel_size : tuple of 3 floats or None
+            Voxel size of the tracking grid.  Default: the header's voxel size.
+
+        Returns
+        -------
+        Tractogram
+            With ``metadata["affine"]`` set to the header's voxel → RAS+ affine.
+        """
+        import nibabel as nib
+
+        trk = nib.streamlines.load(infile)
+        affine = np.asarray(trk.header["voxel_to_rasmm"], dtype=np.float64)
+        vs = (np.asarray(trk.header["voxel_sizes"], dtype=np.float64)
+              if voxel_size is None else np.asarray(voxel_size, dtype=np.float64))
+        ras_to_voxmm = np.diag([*vs, 1.0]) @ np.linalg.inv(affine)
+        streamlines = [
+            (np.asarray(sl, dtype=np.float64) @ ras_to_voxmm[:3, :3].T
+             + ras_to_voxmm[:3, 3]).astype(np.float32)
+            for sl in trk.streamlines
+        ]
+        return cls(streamlines, metadata={"affine": affine, "voxel_size": tuple(vs)})

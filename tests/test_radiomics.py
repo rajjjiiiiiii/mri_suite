@@ -219,6 +219,57 @@ class TestShapeFeatures:
         assert 0.0 <= feats["elongation"] <= 1.0 + 1e-9
         assert 0.0 <= feats["flatness"]   <= 1.0 + 1e-9
 
+    # --- IBSI elongation / flatness against independent truth ---
+    # For an a×b×c voxel box the variance of voxel-centre coordinates along an
+    # axis with n voxels of spacing s is exactly s²(n²−1)/12, so IBSI's
+    # covariance-eigenvalue definitions have closed-form values.
+    @staticmethod
+    def _box_truth(dims, spacing=(1.0, 1.0, 1.0)):
+        var = sorted(((s * s) * (n * n - 1) / 12.0 for n, s in zip(dims, spacing)),
+                     reverse=True)
+        return np.sqrt(var[1] / var[0]), np.sqrt(var[2] / var[0])
+
+    @pytest.mark.parametrize(
+        "dims, spacing",
+        [
+            ((60, 4, 4), (1.0, 1.0, 1.0)),     # rod      → elongation ≈ 0.065
+            ((4, 60, 4), (1.0, 1.0, 1.0)),     # rod on another axis
+            ((40, 40, 2), (1.0, 1.0, 1.0)),    # disc     → flatness ≈ 0.043
+            ((30, 20, 10), (1.0, 1.0, 1.0)),   # general cuboid
+            ((20, 20, 10), (1.0, 1.0, 2.0)),   # anisotropic voxels: ~cube in mm
+        ],
+    )
+    def test_box_elongation_flatness_match_ibsi(self, dims, spacing):
+        mask = np.zeros(tuple(d + 4 for d in dims), dtype=bool)
+        mask[2:2 + dims[0], 2:2 + dims[1], 2:2 + dims[2]] = True
+        elong_true, flat_true = self._box_truth(dims, spacing)
+        feats = shape_features(mask, spacing=spacing)
+        assert feats["elongation"] == pytest.approx(elong_true, rel=1e-9)
+        assert feats["flatness"] == pytest.approx(flat_true, rel=1e-9)
+
+    def test_sphere_rod_disc_ordering(self):
+        """Sphere ≈ (1, 1); rod: elongation ≈ 0.09 (was 1.0); disc: flatness
+        ≈ 0.04, elongation ≈ 1 (flatness was 0.71)."""
+        n = 64
+        z, y, x = np.mgrid[:n, :n, :n] - 31.5
+        sphere = x ** 2 + y ** 2 + z ** 2 <= 20 ** 2
+        rod = (np.abs(z) <= 30) & (y ** 2 + x ** 2 <= 3 ** 2)
+        disc = (np.abs(z) <= 1) & (y ** 2 + x ** 2 <= 25 ** 2)
+
+        fs = shape_features(sphere)
+        assert fs["elongation"] == pytest.approx(1.0, abs=0.01)
+        assert fs["flatness"] == pytest.approx(1.0, abs=0.01)
+
+        # Continuous-solid truth: cylinder of radius r, length L has axial
+        # variance L²/12 and radial variance r²/4 → sqrt(3 r² / L²).
+        fr = shape_features(rod)
+        assert fr["elongation"] == pytest.approx(np.sqrt(3 * 3.0 ** 2 / 61.0 ** 2), abs=0.02)
+        assert fr["flatness"] == pytest.approx(fr["elongation"], abs=0.01)
+
+        fd = shape_features(disc)
+        assert fd["elongation"] == pytest.approx(1.0, abs=0.01)
+        assert fd["flatness"] < 0.06
+
     # --- 5. Anisotropic spacing scales volume correctly ---
     def test_anisotropic_spacing_volume(self):
         mask = np.ones((4, 4, 4), dtype=bool)
@@ -246,10 +297,53 @@ class TestWaveletFeatures:
         feats = wavelet_features(arr, mask, wavelet="haar")
 
         # All detail subband means should be close to zero
-        detail_subbands = [k for k in feats if not k.startswith("wavelet_aaa")]
+        assert feats, "expected wavelet features"
+        detail_subbands = [k for k in feats if "_aaa_" not in k]
         for key in detail_subbands:
             if "mean" in key:
                 assert abs(feats[key]) < 1e-4, f"{key} = {feats[key]}"
+
+    def test_level_honoured_and_in_keys(self):
+        pytest.importorskip("pywt")
+        rng = np.random.default_rng(0)
+        arr = rng.standard_normal((16, 16, 16))
+        f1 = wavelet_features(arr, wavelet="haar", level=1)
+        f2 = wavelet_features(arr, wavelet="haar", level=2)
+        subbands = lambda f: {k.split("_")[1] + "_" + k.split("_")[2] for k in f}  # noqa: E731
+        assert subbands(f1) == {"L1_aaa"} | {f"L1_{s}" for s in
+                                             ("aad", "ada", "add", "daa", "dad", "dda", "ddd")}
+        # level 2: 7 details at each level + approximation at the coarsest
+        assert len(subbands(f2)) == 15
+        assert "L2_aaa" in subbands(f2) and "L1_aaa" not in subbands(f2)
+
+    def test_multilevel_matches_repeated_haar_on_approximation(self):
+        """Level-2 subbands equal a hand-rolled orthonormal Haar transform
+        applied twice (independent of pywt): the 3-D Haar approximation is
+        the 2×2×2 block mean × 2^(3/2), and the ``ddd`` detail is the signed
+        block sum / 2^(3/2)."""
+        pytest.importorskip("pywt")
+        rng = np.random.default_rng(1)
+        arr = rng.standard_normal((8, 8, 8))
+
+        def haar(a):
+            b = a.reshape(a.shape[0] // 2, 2, a.shape[1] // 2, 2, a.shape[2] // 2, 2)
+            sign = np.array([1, -1])
+            approx = b.sum(axis=(1, 3, 5)) / 2 ** 1.5
+            ddd = np.einsum("iajbkc,a,b,c->ijk", b, sign, sign, sign) / 2 ** 1.5
+            return approx, ddd
+
+        a1, d1 = haar(arr)
+        a2, d2 = haar(a1)
+        feats = wavelet_features(arr, wavelet="haar", level=2)
+        assert feats["wavelet_L2_aaa_mean"] == pytest.approx(a2.mean(), rel=1e-9)
+        assert feats["wavelet_L2_ddd_mean"] == pytest.approx(d2.mean(), abs=1e-12)
+        assert feats["wavelet_L1_ddd_mean"] == pytest.approx(d1.mean(), abs=1e-12)
+        assert feats["wavelet_L2_aaa_std"] == pytest.approx(a2.std(ddof=1), rel=1e-6)
+
+    def test_level_below_one_raises(self):
+        pytest.importorskip("pywt")
+        with pytest.raises(ValueError):
+            wavelet_features(np.zeros((8, 8, 8)), level=0)
 
     # --- 2. Output is a dict (possibly empty if pywt absent) ---
     def test_output_is_dict(self):

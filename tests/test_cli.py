@@ -478,3 +478,26 @@ def test_no_subcommand_raises(parser):
 def test_unknown_subcommand_raises(parser):
     with pytest.raises(SystemExit):
         parser.parse_args(["noddi", "scan.nii.gz"])
+
+
+# ---------------------------------------------------------------------------
+# qc subcommand prints every report section
+# ---------------------------------------------------------------------------
+
+def test_qc_prints_report_values(tmp_path, capsys):
+    """The qc handler reads the report's real keys (PIU was silently skipped)."""
+    import numpy as np
+
+    from mri_suite.__main__ import main
+    from mri_suite.core.io import ImageGeometry, save_nifti
+
+    rng = np.random.default_rng(0)
+    yy, xx = np.mgrid[:256, :256]
+    disc = ((yy - 128) ** 2 + (xx - 128) ** 2 <= 95**2).astype(float) * 1000
+    noisy = np.abs(disc + rng.normal(0, 5, disc.shape) + 1j * rng.normal(0, 5, disc.shape))
+    path = save_nifti(noisy[..., None], tmp_path / "phantom.nii.gz",
+                      geometry=ImageGeometry((1.0, 1.0, 5.0)), provenance=False)
+    main(["qc", str(path), "--outdir", str(tmp_path / "qc")])
+    out = capsys.readouterr().out
+    for label in ("SNR:", "PIU (%):"):
+        assert label in out, f"{label!r} missing from qc output:\n{out}"

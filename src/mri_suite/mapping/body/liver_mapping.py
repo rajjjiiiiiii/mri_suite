@@ -42,13 +42,13 @@ R2* and Liver Iron Concentration (LIC)
 
   which is fast and valid when SNR > ~3.
 
-  LIC calibration models:
-    Wood 2005  (1.5 T, ferritin/hemosiderin):
-        LIC = (R2* − 0.202) / 0.0254   [mg Fe / g dry weight]
-    Rydahl 2018 (3 T):
+  LIC calibration models (see :func:`estimate_lic`):
+    Wood 2005  (1.5 T, GRE R2*, biopsy-calibrated):
+        LIC = 0.0254 · R2* + 0.202     [mg Fe / g dry weight]
+    "rydahl2018" (3 T, GRE R2*; coefficients from an unverified source):
         LIC = R2* × 0.0309 − 0.66
-    St Pierre 2005 (1.5 T):
-        algebraically equivalent to Wood 2005 for this inversion
+    St Pierre 2005 (1.5 T, spin-echo R2 — not R2*):
+        R2 = 6.88 + 26.06 · LIC^0.701 − 0.438 · LIC^1.402, inverted for LIC
 
 Grading thresholds
   Steatosis (PDFF %, Kleiner 2005):
@@ -68,7 +68,7 @@ References
 ----------
   Reeder SB et al. (2011) J Magn Reson Imaging 34:729–749.
   Wood JC et al. (2005) Blood 106:1460–1465.
-  Rydahl C et al. (2018) PLOS ONE 13:e0200836.
+  St Pierre TG et al. (2005) Blood 105:855–861.
   Kleiner DE et al. (2005) Hepatology 41:1313–1321.
 
 Quick Start
@@ -83,8 +83,8 @@ Quick Start
     # LIC from R2*
     lic   = estimate_lic(r2["r2star_map"], field_T=1.5, model="wood2005")
 
-    # PDFF from 3-echo magnitude Dixon
-    pdff  = compute_pdff_dixon("liver_3echo.nii.gz", [2.4, 4.8, 7.2], b0_T=3.0)
+    # PDFF from 3-echo magnitude Dixon (IP, OP, IP at 3 T)
+    pdff  = compute_pdff_dixon("liver_3echo.nii.gz", [2.3, 3.45, 4.6], b0_T=3.0)
 
     # Clinical grading
     mask  = r2["s0_map"] > 50
@@ -97,12 +97,13 @@ Quick Start
 from __future__ import annotations
 
 import logging
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
 
-from mri_suite.core.fitting import dixon_magnitude, loglinear_r2star
+from mri_suite.core.fitting import check_dixon_echo_timing, dixon_magnitude, loglinear_r2star
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -170,6 +171,34 @@ _R2STAR_MAX = 2000.0
 # LIC hard limits (mg/g)
 _LIC_MIN = 0.0
 _LIC_MAX = 40.0
+
+# Wood JC et al. (2005) Blood 106:1460-1465, 1.5 T GRE:
+#   LIC [mg Fe/g dry wt] = 0.0254 * R2* [s^-1] + 0.202
+_WOOD2005_SLOPE = 0.0254
+_WOOD2005_INTERCEPT = 0.202
+
+# St Pierre TG et al. (2005) Blood 105:855-861, 1.5 T spin-echo R2:
+#   R2 [s^-1] = 6.88 + 26.06 * LIC^0.701 - 0.438 * LIC^1.402
+_SP_R0, _SP_A, _SP_B, _SP_P = 6.88, 26.06, 0.438, 0.701
+
+
+def _st_pierre2005_lic_from_r2(r2: np.ndarray) -> np.ndarray:
+    """
+    LIC (mg/g dry wt) from spin-echo R2 (s⁻¹) by inverting St Pierre 2005.
+
+    With u = LIC^0.701 the calibration is the quadratic
+    0.438·u² − 26.06·u + (R2 − 6.88) = 0; the physical branch is the smaller
+    root (R2 increasing in LIC).  R2 ≤ 6.88 s⁻¹ gives 0; R2 past the
+    curve's maximum (≈ 395 s⁻¹, far beyond the calibrated 0.3–42.7 mg/g)
+    gives the clip value.
+    """
+    r2 = np.asarray(r2, dtype=np.float64)
+    disc = _SP_A**2 - 4.0 * _SP_B * (r2 - _SP_R0)
+    with np.errstate(invalid="ignore"):
+        u = (_SP_A - np.sqrt(np.maximum(disc, 0.0))) / (2.0 * _SP_B)
+        lic = np.power(np.maximum(u, 0.0), 1.0 / _SP_P)
+    lic = np.where(disc < 0, _LIC_MAX, lic)
+    return np.where(np.isfinite(r2), lic, np.nan)
 
 
 # ============================================================================
@@ -325,26 +354,40 @@ def estimate_lic(
     model: str = "wood2005",
     mask: np.ndarray | None = None,
 ) -> dict:
-    """Convert an R2* map to liver iron concentration (LIC).
+    """Convert a relaxation-rate map to liver iron concentration (LIC).
 
     Parameters
     ----------
     r2star_map:
-        R2* values in **s⁻¹**, shape ``(x, y, z)``.
+        Relaxation rate in **s⁻¹**, shape ``(x, y, z)``: GRE R2* for
+        ``"wood2005"`` and ``"rydahl2018"``, spin-echo **R2** for
+        ``"st_pierre2005"`` (see below).
     field_T:
-        Main field strength in Tesla (informational; used to select a
-        default model recommendation, but the *model* argument is
-        authoritative).
+        Main field strength in Tesla (informational; the *model* argument is
+        authoritative).  A warning is logged when it does not match the field
+        the model was calibrated at.
     model:
         Calibration model.  One of:
 
-        ``"wood2005"``     — Wood 2005 (1.5 T):
-                             LIC = (R2* − 0.202) / 0.0254
-        ``"rydahl2018"``   — Rydahl 2018 (3 T):
-                             LIC = R2* × 0.0309 − 0.66
-        ``"st_pierre2005"``— St Pierre 2005 (1.5 T):
-                             algebraically equivalent to wood2005 for
-                             the mono-exponential inversion.
+        ``"wood2005"``     — Wood JC et al., Blood 2005;106:1460–1465,
+                             GRE R2* at 1.5 T (liver biopsy calibration):
+                             LIC = 0.0254 · R2* + 0.202
+                             (R2* in s⁻¹, LIC in mg Fe / g dry weight).
+                             Normal liver (R2* ≈ 30–50 s⁻¹) → LIC ≈ 1–1.5.
+        ``"rydahl2018"``   — 3 T linear map  LIC = 0.0309 · R2* − 0.66.
+                             **Unverified**: the citation previously given
+                             for these coefficients (PLOS ONE
+                             13:e0200836) is an unrelated paper and no
+                             published source for them has been found.
+                             Prefer ``"wood2005"`` on 1.5 T data.
+        ``"st_pierre2005"``— St Pierre TG et al., Blood 2005;105:855–861
+                             (FerriScan), spin-echo **R2** at 1.5 T:
+                             R2 = 6.88 + 26.06 · LIC^0.701 − 0.438 · LIC^1.402,
+                             inverted for LIC (calibrated 0.3–42.7 mg/g).
+                             This is an R2 calibration: it does not apply to
+                             GRE R2*, so a ``UserWarning`` is issued and the
+                             input is treated as R2.  Before 2.2 this model
+                             was (wrongly) the R2* formula of ``"wood2005"``.
     mask:
         Binary mask; if *None* the whole volume is processed.
 
@@ -355,6 +398,12 @@ def estimate_lic(
         ``grade_map`` — Integer grade map (0–4) using IRON_GRADES_LIC.
         ``model_used``— String name of the applied model.
         ``field_T``   — Field strength passed to this function.
+
+    Notes
+    -----
+    Before 2.2, ``"wood2005"`` applied the *inverse* of Wood's calibration,
+    LIC = (R2* − 0.202) / 0.0254, so every liver with R2* ≳ 1.2 s⁻¹ read
+    above 40 mg/g and was clipped to the maximum (grade 4, "massive").
     """
     r2 = np.asarray(r2star_map, dtype=np.float64)
 
@@ -362,10 +411,27 @@ def estimate_lic(
     if model not in _MODELS:
         raise ValueError(f"model must be one of {sorted(_MODELS)}, got {model!r}.")
 
-    if model in ("wood2005", "st_pierre2005"):
-        lic = (r2 - 0.202) / 0.0254
+    calib_T = 3.0 if model == "rydahl2018" else 1.5
+    if abs(field_T - calib_T) > 0.1:
+        logger.warning(
+            "LIC model %r is calibrated at %.1f T but field_T=%.2f T; relaxation "
+            "rates scale with field strength, so the LIC will be biased.",
+            model, calib_T, field_T,
+        )
+
+    if model == "wood2005":
+        lic = _WOOD2005_SLOPE * r2 + _WOOD2005_INTERCEPT
     elif model == "rydahl2018":
         lic = r2 * 0.0309 - 0.66
+    else:
+        warnings.warn(
+            "estimate_lic(model='st_pierre2005') applies the St Pierre 2005 "
+            "spin-echo R2 calibration: pass an R2 map (s⁻¹), not GRE R2*.  For "
+            "R2* use model='wood2005'.",
+            UserWarning,
+            stacklevel=2,
+        )
+        lic = _st_pierre2005_lic_from_r2(r2)
 
     lic = np.clip(lic, _LIC_MIN, _LIC_MAX).astype(np.float32)
 
@@ -422,12 +488,16 @@ def compute_pdff_dixon(
         The echo that is closest to an in-phase condition (|W+F|) and
         out-of-phase condition (|W−F|) is inferred from Δf and the TE
         values:  fat and water are in-phase when 2π·|Δf|·TE = 2πn, i.e.
-        TE = n / |Δf|.  For simplicity the first echo is treated as
-        nominally in-phase and the second as out-of-phase.
+        TE = n / |Δf|.  The first echo is treated as in-phase and the
+        second as out-of-phase, and the echo times are checked against that
+        at ``b0_T`` (fat main peak −3.4 ppm): an echo nearer the opposite
+        condition raises ``ValueError`` (before 2.2 that order silently gave
+        PDFF = 0), one more than 0.1 cycle off its condition warns.  See
+        :func:`mri_suite.core.fitting.check_dixon_echo_timing`.
 
     **Magnitude / real input, n_echoes > 3**:
         R2*-corrected magnitude Dixon (echoes alternate in-phase /
-        opposed-phase, starting in phase): R2* is fitted to the in-phase
+        opposed-phase, starting in phase; checked as above): R2* is fitted to the in-phase
         echoes, IP is that fit at TE = 0, and OP is the measured second echo
         corrected for decay; then PDFF = (IP − OP) / (2 · IP).  Before 2.2
         both were read from a single exponential fitted to all echoes, so PDFF
@@ -504,6 +574,10 @@ def compute_pdff_dixon(
             pdff_map, water_map, fat_map, r2star_map, field_map,
         )
     else:
+        # Closed-form magnitude Dixon assumes IP, OP, IP, ... echoes; with b0_T
+        # known the echo times can be checked (raises on the wrong order,
+        # which would otherwise give PDFF = 0 everywhere).
+        check_dixon_echo_timing(te_s, b0_T)
         _fill_pdff_magnitude(
             data, te_s, mask,
             pdff_map, water_map, fat_map, r2star_map,
