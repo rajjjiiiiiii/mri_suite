@@ -13,6 +13,7 @@ Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
 
 - [Quick start](#quick-start)
 - [Module overview](#module-overview)
+- [Cohort pipelines and parallel fitting](#cohort-pipelines-and-parallel-fitting)
 - [Installation](#installation)
 - [Modules in detail](#modules-in-detail)
   - [T1 / T2 / T1ρ / T2ρ relaxometry](#t1--t2--t1ρ--t2ρ-relaxometry)
@@ -61,7 +62,7 @@ Optional extras:
 
 ```bash
 uv sync --extra dl      # ANTsPyNet deep-learning segmentation (TensorFlow)
-uv sync --extra accel   # Numba JIT + joblib parallel backend (NODDI speedup)
+uv sync --extra accel   # Numba JIT (NODDI speedup)
 uv sync --extra notebook  # JupyterLab
 uv sync --extra dev     # pytest, ruff, mypy
 ```
@@ -74,7 +75,8 @@ uv sync --extra dev     # pytest, ruff, mypy
 
 ```
 mri_suite/
-  core/          io (load/save with geometry + provenance), provenance, fitting
+  core/          io (load/save with geometry + provenance), provenance, fitting, parallel
+  pipeline       YAML cohort pipelines (`mri-suite run`)
   mapping/
     relaxometry/     t1_t2_mapping
     diffusion/       dwi_mapping, noddi_mapping
@@ -128,6 +130,71 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `longitudinal.py` | % change, Z-score, annualised rate, Jacobian determinant, ROI summary | Change maps, Z maps, fold/expansion masks, ROI table |
 | `dicom_bridge.py` | DICOM series reading, tag extraction, rescale, echo-time grouping, NIfTI write | Pixel stacks, acq-param dicts, TE-sorted volumes, NIfTI files |
 | `__main__.py` | `python -m mri_suite` CLI batch dispatcher (11 subcommands) | Runs any module from the command line with NIfTI I/O |
+
+---
+
+## Cohort pipelines and parallel fitting
+
+### Running a study: `mri-suite run`
+
+Describe the steps once in a YAML file and run them for every subject and
+session of a BIDS dataset ([`examples/pipeline.yaml`](examples/pipeline.yaml)):
+
+```yaml
+name: relaxometry
+root: /data/study                     # BIDS dataset: sub-*/[ses-*/]...
+steps:
+  - name: t1
+    function: mapping.relaxometry.t1_t2_mapping.calculate_t1
+    inputs:  {input_image: "{subject_dir}/anat/{prefix}_*IRT1.nii.gz"}
+    params:  {model: ir4, acq_params: {ti: [100, 300, 600, 1000, 2000, 3000]}}
+  - name: adc
+    function: mapping.diffusion.dwi_mapping.calculate_adc
+    inputs:  {input_image: "{subject_dir}/dwi/{prefix}_dwi.nii.gz"}
+    params:  {b_vals: [0, 500, 1000]}
+```
+
+```bash
+mri-suite run pipeline.yaml --dry-run            # check functions, arguments and input files
+mri-suite run pipeline.yaml --jobs 4             # 4 subjects at a time
+mri-suite run pipeline.yaml --participant 01 07  # just these subjects
+mri-suite run pipeline.yaml --force              # rerun finished steps too
+```
+
+- **Checked before anything runs:** unknown functions, misspelled or missing
+  arguments, and unknown `{placeholders}` stop the run with a list of problems.
+- **Outputs** go to `<root>/derivatives/mri-suite/<subject>[/<session>]/<step>/`,
+  with a BIDS `dataset_description.json`, a copy of the pipeline file, and a
+  per-subject `pipeline.log`.
+- **Provenance and resume:** each finished step writes `provenance.json`
+  (version, git commit, parameters, input SHA-256s).  A rerun skips steps whose
+  function, settings and input files are unchanged, so an interrupted cohort
+  run picks up where it stopped.
+- **Missing scans** mark that step `missing` for that subject; other steps and
+  subjects carry on.  A failing fit is recorded as `failed` with its error.
+- **Summary:** `pipeline_summary.tsv` lists every subject × step with its status,
+  run time and output folder.
+
+The same from Python: `Pipeline.from_yaml("pipeline.yaml").run(jobs=4)` returns
+the summary as a DataFrame (`from mri_suite.pipeline import Pipeline`).
+
+### Parallel voxel-wise fits
+
+The per-voxel curve fits (T1/T2/T1ρ/T2ρ, MOLLI, ADC, IVIM) run on all CPU cores
+through `mri_suite.core.parallel.map_voxels`.  Results are identical to a
+serial run.  On an 18-core machine (8,192 voxels):
+
+| Fit | Before | After |
+|---|---|---|
+| MOLLI T1 | 27.9 s | 2.3 s |
+| T1 (IR, 4-parameter) | 8.9 s | 1.6 s |
+| IVIM | 5.0 s | 0.46 s |
+| ADC | 3.8 s | 0.36 s |
+
+Control the number of worker processes with the `n_jobs=` argument of those
+functions or the `MRI_SUITE_N_JOBS` environment variable (`1` = serial).
+Volumes under 2,000 voxels always run serially.  During `mri-suite run --jobs N`
+each subject's fits share the remaining cores.
 
 ---
 
@@ -966,13 +1033,16 @@ Test categories:
 | `lmfit >= 1.2` | Tofts / Patlak model fitting with confidence intervals |
 | `matplotlib >= 3.8` | QC plots and diagnostic figures |
 | `tqdm >= 4.66` | Progress bars for per-voxel loops |
+| `joblib >= 1.4` | Parallel voxel-wise fits and cohort runs |
+| `pyyaml >= 6.0` | Pipeline files |
+| `nibabel`, `pydicom`, `pandas` | Header/DICOM I/O, cohort summaries |
 
 ### Optional extras
 
 | Extra | Packages | Enables |
 |-------|---------|---------|
 | `dl` | `tensorflow >= 2.12` (+ antspynet manually) | All 14 ANTsPyNet segmentation models |
-| `accel` | `numba >= 0.60`, `joblib >= 1.4` | NODDI 3–5× speedup, parallel voxel loops |
+| `accel` | `numba >= 0.60` | NODDI 3–5× speedup |
 | `notebook` | `jupyterlab >= 4.2`, `ipykernel`, `ipywidgets` | Jupyter notebook environment |
 | `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy` | Testing and linting |
 
