@@ -42,6 +42,18 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   block (cardiac, liver, PDFF, thermometry, hyperpolarized and MRSI maps had none).
 - `tests/test_geometry.py` (oblique-input checks for every writer family) and
   `tests/test_compat.py` (old import paths).
+- **Cohort pipelines** (`mri_suite.pipeline`, `mri-suite run PIPELINE.yaml`):
+  YAML-defined steps run for every subject/session of a BIDS dataset, with an
+  up-front check of functions, arguments and input files (`--dry-run`),
+  subject-level parallelism (`--jobs`), per-step `provenance.json`, resume
+  (unchanged steps are skipped; `--force` reruns), BIDS derivative
+  `dataset_description.json` and a `pipeline_summary.tsv`.  Example in
+  `examples/pipeline.yaml`.
+- `mri_suite.core.parallel.map_voxels`: runs a per-voxel fit on all cores
+  (joblib/loky), in voxel order, with results identical to a serial run.
+  Worker count: `n_jobs=` argument > `MRI_SUITE_N_JOBS` > all cores.
+- `n_jobs=` keyword on `calculate_t1`, `calculate_t2` (and their wrappers),
+  `calculate_adc`, `calculate_ivim` and `fit_molli_t1`.
 
 ### Changed
 - `import mri_suite` is lazy (PEP 562): top-level names still work
@@ -60,6 +72,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - `matplotlib.pyplot` is imported only inside plotting functions, and the mapping
   modules no longer import ANTs at load time (ANTs itself loads pyplot):
   importing `t1_t2_mapping` or `dwi_mapping` takes ~160 ms instead of ~670 ms.
+
+- **Voxel-wise fits run in parallel by default**: MOLLI T1 12×, IVIM 11×,
+  ADC 11×, T1/T2 curve fits 5× faster on 18 cores.  Outputs are bit-identical to
+  the serial code (checked on all maps).
+- `joblib` and `pyyaml` are now core dependencies (`joblib` was in `accel`).
 
 ### Deprecated
 - The flat paths `mri_suite.mapping.<module>` (e.g. `mri_suite.mapping.t1_t2_mapping`)

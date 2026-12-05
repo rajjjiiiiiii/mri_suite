@@ -495,6 +495,34 @@ def _add_tractography(sub, parent):
 # Public parser builder (exposed for tests)
 # ---------------------------------------------------------------------------
 
+def _add_run(sub):
+    p = sub.add_parser(
+        "run",
+        help="Run a YAML pipeline over a cohort (BIDS dataset or subject list).",
+        description=(
+            "Run every step of a pipeline file for every subject/session.\n"
+            "Finished steps are skipped on rerun unless their inputs or settings\n"
+            "changed.  See `mri_suite.pipeline` for the file format."
+        ),
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    p.add_argument("config", metavar="PIPELINE.yaml", help="Pipeline file.")
+    p.add_argument(
+        "--participant", nargs="+", metavar="LABEL",
+        help="Only these subjects (with or without the 'sub-' prefix).",
+    )
+    p.add_argument(
+        "-j", "--jobs", type=int, default=1,
+        help="Subjects to process at a time (-1: one per core; default %(default)s).",
+    )
+    p.add_argument(
+        "--dry-run", action="store_true",
+        help="Check the pipeline and list what would run, without running it.",
+    )
+    p.add_argument("--force", action="store_true", help="Rerun finished steps.")
+    p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
+
+
 def build_parser() -> argparse.ArgumentParser:
     """Build and return the top-level argument parser."""
     parent = _make_parent_parser()
@@ -526,6 +554,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_qc(sub, parent)
     _add_thermometry(sub, parent)
     _add_tractography(sub, parent)
+    _add_run(sub)
 
     return parser
 
@@ -849,6 +878,31 @@ def _run_tractography(args: argparse.Namespace) -> None:
 # Dispatch table
 # ---------------------------------------------------------------------------
 
+def _run_pipeline(args: argparse.Namespace) -> None:
+    import logging
+
+    from mri_suite.pipeline import Pipeline, PipelineError, format_plan
+
+    logging.basicConfig(
+        level=logging.DEBUG if args.verbose else logging.INFO,
+        format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
+    )
+    pipe = Pipeline.from_yaml(args.config)
+    if args.dry_run:
+        plans = pipe.plan(args.participant)
+        print(format_plan(plans))
+        n_missing = sum(p.status == "missing" for p in plans)
+        print(f"\n{len(plans)} step runs planned, {n_missing} with missing inputs "
+              f"-> output: {pipe.output}")
+        return
+    summary = pipe.run(args.participant, jobs=args.jobs, force=args.force)
+    counts = summary["status"].value_counts().to_dict()
+    print(f"\n{pipe.name}: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
+    print(f"  summary: {pipe.output / 'pipeline_summary.tsv'}")
+    if counts.get("failed"):
+        raise PipelineError(f"{counts['failed']} step run(s) failed; see the summary")
+
+
 _HANDLERS = {
     "t1":           _run_t1,
     "t2":           _run_t2,
@@ -861,6 +915,7 @@ _HANDLERS = {
     "qc":           _run_qc,
     "thermometry":  _run_thermometry,
     "tractography": _run_tractography,
+    "run":          _run_pipeline,
 }
 
 
@@ -910,7 +965,8 @@ def main(argv: list[str] | None = None) -> None:
 
     try:
         handler(args)
-        _write_run_provenance(args)
+        if args.subcommand != "run":  # pipelines write provenance per step
+            _write_run_provenance(args)
     except KeyboardInterrupt:
         print("\n[mri_suite] Interrupted.", file=sys.stderr)
         sys.exit(130)
