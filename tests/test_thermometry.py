@@ -288,12 +288,9 @@ class TestComputeThermalDose:
 
     def test_zero_temperature_series_gives_zero_cem43(self):
         """
-        At T = 0 °C the CEM43 contribution is 0.5^43 per step, which is
-        negligibly small but not mathematically zero.  However, a 37 °C
-        baseline (physiological normal) with dt_s = 0 is not valid, so we
-        test T = 37 °C: CEM43 per step = 0.5^(43-37) = 0.5^6 ≈ 0.0156 min.
-
-        For a truly near-zero test: T = 0 °C, R=0.5, exponent=43 → 0.5^43 ≈ 1e-13.
+        At T = 0 °C the CEM43 contribution is 0.25^43 ≈ 1e-26 min per
+        minute (Sapareto & Dewey 1984: R = 0.25 below 43 °C), i.e.
+        negligibly small but not mathematically zero.
         """
         temp = np.zeros((2, 2, 2, 1))  # 0 °C — effectively zero dose
         out = compute_thermal_dose(temp, dt_s=1.0)
@@ -302,12 +299,11 @@ class TestComputeThermalDose:
 
     def test_known_temperature_gives_known_cem43(self):
         """
-        Single voxel, T = 45 °C, dt_s = 60 s, n_steps = 1:
-            R = 0.25  (T >= 43)
-            exponent = 43 - 45 = -2
-            CEM43 = 0.25^(-2) * 60/60 = 16 * 1 = 16 min
+        Single voxel, T = 45 °C, dt_s = 60 s, n_steps = 1
+        (Sapareto & Dewey 1984: R = 0.5 for T >= 43 °C):
+            CEM43 = 0.5^(43 - 45) * 1 min = 4 min
         """
-        expected_cem43 = 16.0  # min (exact)
+        expected_cem43 = 4.0  # min (exact)
 
         temp = np.full((1, 1, 1, 1), 45.0)
         out = compute_thermal_dose(temp, dt_s=60.0)
@@ -316,8 +312,34 @@ class TestComputeThermalDose:
             float(out["cem43"][0, 0, 0]),
             expected_cem43,
             rtol=1e-6,
-            err_msg="CEM43 at 45 °C for 1 minute must equal 16 min.",
+            err_msg="CEM43 at 45 °C for 1 minute must equal 4 min.",
         )
+
+    @pytest.mark.parametrize(
+        ("temp_c", "minutes", "expected_cem43"),
+        [
+            (43.0, 10.0, 10.0),   # reference temperature: 1:1
+            (44.0, 1.0, 2.0),     # R = 0.5 at/above 43 °C
+            (42.0, 4.0, 1.0),     # R = 0.25 below 43 °C
+            (41.0, 16.0, 1.0),
+            (46.0, 1.0, 8.0),
+        ],
+    )
+    def test_sapareto_dewey_equivalences(self, temp_c, minutes, expected_cem43):
+        """Constant-temperature equivalences from Sapareto & Dewey (1984),
+        Int J Radiat Oncol Biol Phys 10:787 (R = 0.5 for T >= 43 °C,
+        R = 0.25 below), split into 1-s frames."""
+        n = int(minutes * 60)
+        temp = np.full((1, 1, 1, n), temp_c)
+        out = compute_thermal_dose(temp, dt_s=1.0)
+        assert out["max_cem43"] == pytest.approx(expected_cem43, rel=1e-5)
+
+    def test_mixed_history_sums_segments(self):
+        """Piecewise history: 2 min at 42 °C + 1 min at 45 °C
+        = 2*0.25 + 1*4 = 4.5 min."""
+        temp = np.array([42.0, 42.0, 45.0]).reshape(1, 1, 1, 3)
+        out = compute_thermal_dose(temp, dt_s=60.0)
+        assert out["max_cem43"] == pytest.approx(4.5, rel=1e-6)
 
     def test_lethal_mask_only_where_cem43_above_240(self):
         """
@@ -326,8 +348,8 @@ class TestComputeThermalDose:
         does not.
         """
         # Voxel A: T=50 °C for 1 step of dt_s = 3600 s (1 h)
-        # R=0.25, exp = 43-50=-7 => 0.25^(-7) = 4^7 = 16384 → *60 min = 16384 min
-        # Voxel B: T=37 °C for same step => 0.5^6 * 60 ≈ 0.9375 min << 240
+        # R=0.5, 0.5^(43-50) = 2^7 = 128 → *60 min = 7680 min
+        # Voxel B: T=37 °C for same step => 0.25^6 * 60 ≈ 0.0146 min << 240
 
         temp = np.zeros((2, 1, 1, 1))
         temp[0, 0, 0, 0] = 50.0   # voxel A — very hot

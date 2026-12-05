@@ -279,25 +279,62 @@ class TestCorrectFrequencyReference:
         spec = np.exp(-((ppm - water_ppm) ** 2) / (2 * 0.05 ** 2))
         return spec, ppm
 
-    def test_water_peak_shifted_to_4_7(self):
-        """
-        After correction the peak index in the shifted spectrum should coincide
-        with the ppm value nearest to 4.7 on the *original* ppm axis.
+    @staticmethod
+    def _fid_spectrum(drift_hz: float, n: int = 1024, dwell: float = 5e-4,
+                      carrier_mhz: float = 127.7):
+        """Complex spectrum from an FID whose water (4.7 ppm) and NAA
+        (2.01 ppm) resonances are both offset by a known B0 drift.
 
-        np.roll moves the sample with maximum energy to the target index;
-        we verify that the argmax of the shifted spectrum maps to ~4.7 ppm
-        when read against the original (un-rolled) ppm axis.
+        drift_hz is an integer multiple of the bin width SW/N so the
+        expected corrected position is exactly representable.
         """
-        spec, ppm = self._make_spec_with_water_at(4.85)
-        shifted_spec, _ = correct_frequency_reference(spec, ppm)
-        peak_idx = int(np.argmax(shifted_spec))
-        # The original ppm value at the target index should be ~4.7
-        target_idx = int(np.argmin(np.abs(ppm - 4.7)))
-        bin_size = float(ppm[1] - ppm[0])
-        assert abs(peak_idx - target_idx) <= 2, (
-            f"Peak landed at index {peak_idx} (ppm={ppm[peak_idx]:.3f}), "
-            f"expected near index {target_idx} (ppm=4.7); bin={bin_size:.4f}"
+        t = np.arange(n) * dwell
+        f_water = 0.0 + drift_hz                      # 4.7 ppm == 0 Hz
+        f_naa = (2.01 - 4.7) * carrier_mhz + drift_hz
+        fid = (5.0 * np.exp(2j * np.pi * f_water * t)
+               + 1.0 * np.exp(2j * np.pi * f_naa * t)) * np.exp(-t / 0.08)
+        spec, freq = fid_to_spectrum(fid, dwell_time_s=dwell)
+        return spec, hz_to_ppm(freq, carrier_mhz), carrier_mhz, 1.0 / (n * dwell)
+
+    @pytest.mark.parametrize("drift_bins", [-12, -6, 0, 7, 13])  # within water window
+    def test_known_drift_is_removed(self, drift_bins):
+        """Peaks offset by a known drift return to their true ppm on the
+        returned (fixed, monotonic) axis; independent truth is the FID
+        built without drift."""
+        spec_true, ppm_true, carrier, bin_hz = self._fid_spectrum(0.0)
+        spec_drift, ppm, _, _ = self._fid_spectrum(drift_bins * bin_hz)
+
+        corr, ppm_out = correct_frequency_reference(spec_drift, ppm)
+
+        # Axis unchanged and monotonic (previously it was rolled).
+        np.testing.assert_array_equal(ppm_out, ppm)
+        assert np.all(np.diff(ppm_out) > 0)
+        # Water at 4.7 ppm on the returned axis
+        assert ppm_out[np.argmax(np.abs(corr))] == pytest.approx(4.7, abs=bin_hz / carrier)
+        # Whole spectrum (incl. NAA) equals the drift-free spectrum
+        np.testing.assert_allclose(corr, spec_true, atol=1e-9 * np.abs(spec_true).max())
+        naa = (ppm_out > 1.8) & (ppm_out < 2.2)
+        naa_ppm = ppm_out[naa][np.argmax(np.abs(corr[naa]))]
+        assert naa_ppm == pytest.approx(
+            ppm_true[naa][np.argmax(np.abs(spec_true[naa]))], abs=1e-12,
         )
+
+    def test_water_peak_shifted_to_4_7(self):
+        """Water placed at 4.85 ppm is read at ~4.7 ppm on the returned axis."""
+        spec, ppm = self._make_spec_with_water_at(4.85)
+        shifted_spec, out_ppm = correct_frequency_reference(spec, ppm)
+        bin_size = float(ppm[1] - ppm[0])
+        assert out_ppm[int(np.argmax(shifted_spec))] == pytest.approx(4.7, abs=bin_size)
+        assert np.all(np.diff(out_ppm) > 0), "ppm axis must stay monotonic"
+
+    def test_multivoxel_and_custom_reference(self):
+        """Shift applied to every voxel; reference_ppm is honoured."""
+        spec, ppm = self._make_spec_with_water_at(4.6)
+        spec3 = np.tile(spec, (2, 3, 1))
+        out, out_ppm = correct_frequency_reference(spec3, ppm, reference_ppm=4.8)
+        bin_size = float(ppm[1] - ppm[0])
+        for v in out.reshape(-1, out.shape[-1]):
+            assert out_ppm[int(np.argmax(v))] == pytest.approx(4.8, abs=bin_size)
 
     def test_no_shift_when_water_already_at_4_7(self):
         """If the water peak is already at 4.7 ppm, the spectrum should not change."""
@@ -384,6 +421,33 @@ class TestComputeMetaboliteMaps:
                 reference="water",
                 outdir="",
             )
+
+    def test_complex_input_integrated_in_magnitude(self):
+        """A complex (phase-rotated) spectrum must give the same maps as its
+        magnitude, matching the analytic Lorentzian area.  Previously the
+        imaginary part was silently dropped (a 90°-phased peak gave 0)."""
+        ppm = np.linspace(0.0, 5.0, 20001)
+        hw = 0.02  # Lorentzian half-width (ppm)
+
+        def lor(x0, amp):
+            return amp * hw ** 2 / ((ppm - x0) ** 2 + hw ** 2)
+
+        def area(x0, amp, lo, hi):  # analytic integral over [lo, hi]
+            return amp * hw * (np.arctan((hi - x0) / hw) - np.arctan((lo - x0) / hw))
+
+        mag = lor(2.0, 2.0) + lor(3.0, 1.0)
+        spec = np.zeros((2, 1, 1, ppm.size), dtype=np.complex128)
+        spec[0, 0, 0] = mag * np.exp(1j * np.pi / 2)   # purely imaginary
+        spec[1, 0, 0] = mag * np.exp(1j * 0.7)
+        mets = {"NAA": (1.8, 2.2), "Cr": (2.8, 3.2)}
+        out = compute_metabolite_maps(spec, ppm, metabolites=mets, reference="Cr")
+        naa_true = area(2.0, 2.0, 1.8, 2.2) + area(3.0, 1.0, 1.8, 2.2)
+        cr_true = area(3.0, 1.0, 2.8, 3.2) + area(2.0, 2.0, 2.8, 3.2)
+        np.testing.assert_allclose(out["NAA_map"].ravel(), naa_true, rtol=1e-4)
+        np.testing.assert_allclose(out["Cr_map"].ravel(), cr_true, rtol=1e-4)
+        np.testing.assert_allclose(
+            out["NAA_Cr_ratio"].ravel(), naa_true / cr_true, rtol=1e-4,
+        )
 
     def test_ppm_axis_echoed_in_result(self, mrsi_data):
         """Result dict must include the 'ppm_axis' key."""

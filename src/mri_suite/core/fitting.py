@@ -91,7 +91,10 @@ def dixon_magnitude(
     In-phase and opposed-phase amplitudes for magnitude Dixon fat fraction.
 
     Echoes must alternate in-phase / opposed-phase, starting in phase (echo 1
-    in phase, echo 2 opposed, echo 3 in phase, ...).
+    in phase, echo 2 opposed, echo 3 in phase, ...).  With the opposite order
+    the result is PDFF = 0, silently; callers should run
+    :func:`check_dixon_echo_timing` (field strength known) or
+    :func:`check_dixon_echo_order` (from the data) first.
 
     * R2* comes from a log-linear fit to the **in-phase** echoes only, where
       fat and water add without interference; fitting all echoes would let the
@@ -129,3 +132,144 @@ def dixon_magnitude(
         te_opposed_s=float(te_s[1]),
         r2star=ip_fit.r2star[ok],
     )
+
+
+# ── echo-order checks for closed-form magnitude Dixon ─────────────────────────
+#
+# Closed-form magnitude Dixon reads echoes 0, 2, 4, ... (0-based) as in phase
+# and echo 1 as opposed phase.  With the opposite order it computes
+# PDFF = (OP - IP) / (2 OP) < 0 in fat-containing voxels, which callers clip to
+# 0, so the result is silently PDFF = 0 everywhere.  These checks make that
+# failure loud.
+
+GAMMA_HZ_PER_T = 42.577478e6  # proton gyromagnetic ratio / 2π
+FAT_MAIN_PEAK_PPM = -3.4  # methylene (CH2) peak relative to water
+
+# Echo-phase error (cycles of the fat-water beat) tolerated without a warning.
+# A phase error δ makes the opposed-phase echo |W - F·e^{i2πδ}| instead of
+# |W - F|; at PDFF = 0.2 that biases PDFF by about -0.006 for δ = 0.05 and
+# -0.025 for δ = 0.1.  Past 0.25 cycles an echo is closer to the *other*
+# condition, i.e. the echo order is wrong, and that is an error.
+DIXON_TIMING_WARN_CYCLES = 0.1
+DIXON_TIMING_ERROR_CYCLES = 0.25
+
+
+def fat_water_shift_hz(b0_T: float, ppm: float = FAT_MAIN_PEAK_PPM) -> float:
+    """Fat main-peak frequency relative to water, in Hz (negative)."""
+    return ppm * 1e-6 * GAMMA_HZ_PER_T * float(b0_T)
+
+
+def check_dixon_echo_timing(
+    te_s: np.ndarray,
+    b0_T: float,
+    *,
+    warn_cycles: float = DIXON_TIMING_WARN_CYCLES,
+) -> None:
+    """
+    Check echo times against in-phase / opposed-phase timing for closed-form
+    magnitude Dixon (echo 0 in phase, echo 1 opposed, alternating).
+
+    Fat (main peak at -3.4 ppm) and water are in phase when ``|Δf|·TE`` is an
+    integer and opposed when it is a half-integer (Dixon WT, Radiology
+    1984;153:189-194; Hamilton G et al., NMR Biomed 2011;24:784-790 for the
+    fat spectrum).  The echoes the closed-form estimate uses (0, 2, 4, ... as
+    in phase and 1 as opposed phase) are checked:
+
+    * an echo more than 0.25 cycle from its assumed condition (i.e. nearer the
+      opposite one): ``ValueError`` — the order is wrong (or ``b0_T`` is), and
+      the closed form would silently return PDFF ≈ 0;
+    * more than ``warn_cycles`` (default 0.1 cycle = 36°) off: ``UserWarning``
+      — timing only approximately right, PDFF biased low by > ~0.02.
+    """
+    import warnings
+
+    te_s = np.asarray(te_s, dtype=np.float64)
+    df = abs(fat_water_shift_hz(b0_T))
+    cycles = df * te_s
+    used = sorted(set(range(0, te_s.size, 2)) | ({1} if te_s.size > 1 else set()))
+    target = np.array([0.0 if k % 2 == 0 else 0.5 for k in used])
+    frac = np.mod(cycles[used] - target, 1.0)
+    err = np.minimum(frac, 1.0 - frac)  # cycles from the assumed condition
+    if not np.any(err > min(warn_cycles, DIXON_TIMING_ERROR_CYCLES)):
+        return
+
+    def _desc(k, c):
+        nearest = "in phase" if abs(c - np.round(c)) < 0.25 else "opposed phase"
+        role = "in phase" if k % 2 == 0 else "opposed phase"
+        return f"echo {k} (TE={te_s[k] * 1e3:.2f} ms): {c:.2f} cycles, nearest {nearest}, used as {role}"
+
+    table = "; ".join(_desc(k, cycles[k]) for k in used)
+    period_ms = 1e3 / df
+    if np.any(err > DIXON_TIMING_ERROR_CYCLES):
+        raise ValueError(
+            "closed-form magnitude Dixon needs echoes alternating in phase / opposed "
+            f"phase starting in phase; at b0_T={b0_T:g} T (fat-water period "
+            f"{period_ms:.2f} ms, in phase at n·{period_ms:.2f} ms) the echo times do "
+            f"not match: {table}.  With the wrong order PDFF comes out as 0.  Reorder "
+            "the echoes, check b0_T, or use fit_pdff_magnitude_multipeak / "
+            "fit_pdff_complex_multipeak, which accept any echo times."
+        )
+    warnings.warn(
+        f"magnitude Dixon echo times are only approximately in/opposed phase at "
+        f"b0_T={b0_T:g} T (fat-water period {period_ms:.2f} ms; up to "
+        f"{float(err.max()):.2f} cycle off): {table}.  PDFF will be biased low; "
+        "fit_pdff_magnitude_multipeak models the actual echo times.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def check_dixon_echo_order(
+    data: np.ndarray,
+    te_s: np.ndarray,
+    mask: np.ndarray | None = None,
+    *,
+    tol: float = 0.05,
+) -> None:
+    """
+    Warn when magnitude data look like opposed phase / in phase order.
+
+    Without the field strength the timing cannot be checked, but the data
+    show it: with the assumed order echo 1 (opposed phase, |W - F|) is darker
+    than the decay curve through echoes 0 and 2 (in phase, W + F) wherever
+    there is fat, and with the reversed order it is brighter.  Echo 1 is
+    compared with the linear interpolation of echoes 0 and 2 at its TE;
+    voxels within ``tol`` of it (no fat, or noise) do not count.  If brighter
+    voxels outnumber darker ones more than 2:1, are at least 1 % of the
+    fittable voxels, and the excess is beyond noise (sign test at 3 sigma, so
+    at least 10 voxels), a ``UserWarning`` is issued.
+    """
+    import warnings
+
+    te_s = np.asarray(te_s, dtype=np.float64)
+    if te_s.size < 3:
+        return
+    flat = np.asarray(data).reshape(-1, np.asarray(data).shape[-1])[:, :3].astype(np.float64)
+    if mask is not None:
+        flat = flat[np.asarray(mask, bool).ravel()]
+    ok = np.all(np.isfinite(flat), axis=1) & np.all(flat > 0, axis=1)
+    s = flat[ok]
+    if s.shape[0] == 0 or te_s[2] == te_s[0]:
+        return
+    w = (te_s[1] - te_s[0]) / (te_s[2] - te_s[0])
+    # linear (chord) interpolation: for a convex decay it lies above the curve,
+    # so noise and decay push echo 1 towards "darker", never "brighter"
+    expected = (1.0 - w) * s[:, 0] + w * s[:, 2]
+    n_bright = int(np.sum(s[:, 1] > expected * (1.0 + tol)))
+    n_dark = int(np.sum(s[:, 1] < expected * (1.0 - tol)))
+    # 2:1 majority, at least 1 % of voxels, and beyond noise: a sign test
+    # (bright vs dark equally likely without fat) at 3 sigma
+    if (
+        n_bright > 2 * n_dark
+        and n_bright >= 0.01 * s.shape[0]
+        and n_bright - n_dark > 3.0 * np.sqrt(n_bright + n_dark)
+    ):
+        warnings.warn(
+            f"echo 1 is brighter than the in-phase decay through echoes 0 and 2 in "
+            f"{n_bright} voxels and darker in {n_dark}: the echoes look like "
+            "opposed phase / in phase order, but closed-form magnitude Dixon assumes "
+            "echo 0 in phase, echo 1 opposed phase.  With that order PDFF comes out "
+            "as 0.  Reorder the echoes or use fit_pdff_magnitude_multipeak.",
+            UserWarning,
+            stacklevel=3,
+        )
