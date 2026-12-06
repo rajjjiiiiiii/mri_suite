@@ -92,9 +92,9 @@ mri_suite/
 ```
 
 e.g. `from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1`.
-Top-level names (`from mri_suite import calculate_t1`) and the pre-2.1 flat
-paths (`mri_suite.mapping.t1_t2_mapping`, with a `DeprecationWarning` until 3.0)
-still work.
+Top-level names (`from mri_suite import calculate_t1`) also work.  The pre-2.1
+flat paths (`mri_suite.mapping.t1_t2_mapping`) have been removed; see
+"Upgrading from 2.0" in the docs for the new path of each module.
 
 **Image geometry.** Every map is written in the physical space of its input:
 spacing, origin *and* orientation.  Functions that take only NumPy arrays
