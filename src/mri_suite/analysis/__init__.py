@@ -1,5 +1,6 @@
 """
-mri_suite.analysis — Neuroimaging statistical analysis (fMRI, group, longitudinal, physiological noise).
+mri_suite.analysis — Neuroimaging statistical analysis (fMRI, group, longitudinal, physiological noise,
+radiomics, tractography, uncertainty).
 """
 
 from __future__ import annotations
@@ -9,4 +10,7 @@ __all__ = [
     "group_analysis",
     "longitudinal",
     "physiological_noise",
+    "radiomics",
+    "tractography",
+    "uncertainty",
 ]

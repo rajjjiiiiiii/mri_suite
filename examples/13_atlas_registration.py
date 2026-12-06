@@ -62,7 +62,7 @@ Supported atlases
 
 Download guidance is available from AtlasManager:
 
-    from mri_suite.io.atlas_registration import AtlasManager
+    from mri_suite.registration.atlas_registration import AtlasManager
     AtlasManager().print_download_guide()
 """
 
@@ -70,7 +70,7 @@ import os
 import numpy as np
 import ants
 
-from mri_suite.io.atlas_registration import (
+from mri_suite.registration.atlas_registration import (
     AtlasRegistration,
     AtlasManager,
     extract_roi_table,

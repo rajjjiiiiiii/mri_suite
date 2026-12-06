@@ -16,25 +16,25 @@ class TestB0Mapping:
 
     def test_hz_to_ppm_at_3T(self):
         """1 Hz at 3T = 1/(¹H Larmor) * 1e6 ppm."""
-        from mri_suite.fieldmaps.b0_mapping import hz_to_ppm
+        from mri_suite.mapping.fieldmaps.b0_mapping import hz_to_ppm
         larmor = 127.74e6
         result = hz_to_ppm(1.0, larmor)
         assert result == pytest.approx(1.0 / larmor * 1e6, rel=1e-6)
 
     def test_hz_to_rad_s(self):
         """1 Hz = 2π rad/s."""
-        from mri_suite.fieldmaps.b0_mapping import hz_to_rad_s
+        from mri_suite.mapping.fieldmaps.b0_mapping import hz_to_rad_s
         assert hz_to_rad_s(1.0) == pytest.approx(2 * np.pi, rel=1e-6)
 
     def test_hz_to_rad_s_array(self):
         """Vectorised: array input."""
-        from mri_suite.fieldmaps.b0_mapping import hz_to_rad_s
+        from mri_suite.mapping.fieldmaps.b0_mapping import hz_to_rad_s
         arr = np.array([1.0, 2.0, 0.5])
         np.testing.assert_allclose(hz_to_rad_s(arr), arr * 2 * np.pi)
 
     def test_laplacian_unwrap_shape(self):
         """unwrap_phase returns same shape as input."""
-        from mri_suite.fieldmaps.b0_mapping import _laplacian_unwrap
+        from mri_suite.mapping.fieldmaps.b0_mapping import _laplacian_unwrap
         ph   = np.random.default_rng(0).uniform(-np.pi, np.pi, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         unw  = _laplacian_unwrap(ph, mask)
@@ -42,7 +42,7 @@ class TestB0Mapping:
 
     def test_laplacian_unwrap_zero_outside_mask(self):
         """Voxels outside the mask must be zero after unwrapping."""
-        from mri_suite.fieldmaps.b0_mapping import _laplacian_unwrap
+        from mri_suite.mapping.fieldmaps.b0_mapping import _laplacian_unwrap
         ph   = np.ones((8, 8, 4), np.float32)
         mask = np.zeros((8, 8, 4), bool)
         mask[2:6, 2:6, :] = True
@@ -51,7 +51,7 @@ class TestB0Mapping:
 
     def test_b0_stats_keys(self):
         """b0_stats returns all expected keys."""
-        from mri_suite.fieldmaps.b0_mapping import b0_stats
+        from mri_suite.mapping.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(1).normal(0, 25, (8, 8, 4)).astype(np.float32)
         mask = np.ones((8, 8, 4), bool)
         s    = b0_stats(b0, mask)
@@ -60,7 +60,7 @@ class TestB0Mapping:
 
     def test_b0_stats_std_positive(self):
         """Std must be positive for a non-constant B0 field."""
-        from mri_suite.fieldmaps.b0_mapping import b0_stats
+        from mri_suite.mapping.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(2).normal(0, 30, (12, 12, 6)).astype(np.float32)
         mask = np.ones((12, 12, 6), bool)
         s    = b0_stats(b0, mask)
@@ -68,7 +68,7 @@ class TestB0Mapping:
 
     def test_b0_stats_roi(self):
         """Per-ROI stats are computed when rois dict is provided."""
-        from mri_suite.fieldmaps.b0_mapping import b0_stats
+        from mri_suite.mapping.fieldmaps.b0_mapping import b0_stats
         b0   = np.ones((8, 8, 4), np.float32) * 10.0
         mask = np.ones((8, 8, 4), bool)
         roi  = {'frontal': mask.copy(), 'parietal': mask.copy()}
@@ -79,7 +79,7 @@ class TestB0Mapping:
 
     def test_b0_stats_n_voxels(self):
         """n_voxels matches mask count."""
-        from mri_suite.fieldmaps.b0_mapping import b0_stats
+        from mri_suite.mapping.fieldmaps.b0_mapping import b0_stats
         b0   = np.random.default_rng(3).normal(0, 20, (6, 6, 3)).astype(np.float32)
         mask = np.zeros((6, 6, 3), bool); mask[:3, :, :] = True
         s    = b0_stats(b0, mask)
@@ -89,7 +89,7 @@ class TestB0Mapping:
         """dual_echo_gre raises ValueError when TE2 ≤ TE1."""
         import ants
 
-        from mri_suite.fieldmaps.b0_mapping import dual_echo_gre
+        from mri_suite.mapping.fieldmaps.b0_mapping import dual_echo_gre
         arr  = np.random.default_rng(4).uniform(-np.pi, np.pi, (4,4,2)).astype(np.float32)
         p1 = str(tmp_path / "ph1.nii.gz"); p2 = str(tmp_path / "ph2.nii.gz")
         ants.from_numpy(arr).to_file(p1); ants.from_numpy(arr).to_file(p2)
@@ -105,21 +105,21 @@ class TestB1Mapping:
 
     def test_apply_b1_to_fa_uniform(self):
         """apply_b1_to_fa: uniform B1=0.9 × FA=10 → 9.0."""
-        from mri_suite.fieldmaps.b1_mapping import apply_b1_to_fa
+        from mri_suite.mapping.fieldmaps.b1_mapping import apply_b1_to_fa
         b1  = np.full((4, 4, 2), 0.9, np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out, 9.0, rtol=1e-5)
 
     def test_apply_b1_to_fa_spatial_variation(self):
         """apply_b1_to_fa preserves spatial variation."""
-        from mri_suite.fieldmaps.b1_mapping import apply_b1_to_fa
+        from mri_suite.mapping.fieldmaps.b1_mapping import apply_b1_to_fa
         b1 = np.array([[[0.8, 1.0, 1.2]]]).astype(np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out.ravel(), [8.0, 10.0, 12.0], rtol=1e-5)
 
     def test_b1_stats_mean_at_unity(self):
         """Perfect B1 map (all ones) → mean=1.0, std≈0."""
-        from mri_suite.fieldmaps.b1_mapping import b1_stats
+        from mri_suite.mapping.fieldmaps.b1_mapping import b1_stats
         b1   = np.ones((8, 8, 4), np.float32)
         mask = np.ones((8, 8, 4), bool)
         s    = b1_stats(b1, mask)
@@ -128,7 +128,7 @@ class TestB1Mapping:
 
     def test_b1_stats_cov(self):
         """CoV = std/mean * 100."""
-        from mri_suite.fieldmaps.b1_mapping import b1_stats
+        from mri_suite.mapping.fieldmaps.b1_mapping import b1_stats
         rng  = np.random.default_rng(5)
         b1   = rng.normal(1.0, 0.08, (12, 12, 6)).astype(np.float32)
         mask = np.ones((12, 12, 6), bool)

@@ -13,6 +13,26 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Changed
+- **Modules regrouped so every package says what it holds.**  The catch-all
+  packages `fieldmaps/`, `methods/` and `processing/` are gone:
+  - `mapping/` gains `fieldmaps/` (B0, B1), `hyperpolarized/` and `thermometry/`;
+  - `analysis/` gains `radiomics`, `tractography` and `uncertainty`;
+  - new packages `preprocessing/` (corrections), `segmentation/`,
+    `simulation/` (synthetic MRI), `qc/` (phantom QC) and `registration/`
+    (registration and atlas registration, moved out of `io/`);
+  - `species_params` moved to `core/`.
+
+  File names and functions are unchanged; numerical results are unchanged.
+  The API reference pages follow the new packages.
+
+### Deprecated
+- The 3.0 paths of the moved modules (e.g. `mri_suite.processing.radiomics`)
+  still import, with a `DeprecationWarning` naming the new path, until 4.0.
+  There are no files at the old paths: one import hook (`mri_suite._moved`)
+  redirects them, so old pickles and `mock.patch` targets keep working.
+  Table in "Upgrading" in the docs.  Top-level imports are unaffected.
+
 ## [3.0.0] - 2026-12-05
 
 Removes the deprecated pre-2.1 import paths, adds reference phantoms with

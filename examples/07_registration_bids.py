@@ -61,7 +61,7 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 
-from mri_suite.io.registration import (
+from mri_suite.registration.registration import (
     register_to_template,
     register_longitudinal,
     apply_transform,

@@ -22,7 +22,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from mri_suite.methods.uncertainty import (
+from mri_suite.analysis.uncertainty import (
     UncertaintyResult,
     bootstrap_parameter_ci,
     monte_carlo_parameter_ci,

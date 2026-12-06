@@ -420,7 +420,7 @@ class TestAddUncertainty:
         return float(np.polyfit(x, y, 1)[0])
 
     def test_real_voxelwise_bootstrap(self):
-        from mri_suite.methods.uncertainty import voxelwise_bootstrap_ci
+        from mri_suite.analysis.uncertainty import voxelwise_bootstrap_ci
         rng = np.random.default_rng(12)
         x = np.arange(6, dtype=float)
         shape = (3, 3, 1)
@@ -437,7 +437,7 @@ class TestAddUncertainty:
         assert row["parameter"] == "slope"
 
     def test_real_scalar_bootstrap(self):
-        from mri_suite.methods.uncertainty import bootstrap_parameter_ci
+        from mri_suite.analysis.uncertainty import bootstrap_parameter_ci
         x = np.arange(8, dtype=float)
         y = 2 * x + np.random.default_rng(13).normal(0, 0.2, 8)
         out = bootstrap_parameter_ci(self._fit, y, x, n_bootstrap=50)
@@ -450,7 +450,7 @@ class TestAddUncertainty:
         assert row["ci_level"] == out["ci_level"]
 
     def test_uncertainty_result_dataclass(self):
-        from mri_suite.methods.uncertainty import UncertaintyResult
+        from mri_suite.analysis.uncertainty import UncertaintyResult
         rng = np.random.default_rng(14)
         est = rng.uniform(900, 1100, SHAPE)
         res = UncertaintyResult(estimate_map=est, ci_lower_map=est - 50,
@@ -480,7 +480,7 @@ class TestAddUncertainty:
 class TestAddTractography:
 
     def test_real_bundle_statistics(self):
-        from mri_suite.methods.tractography import bundle_statistics
+        from mri_suite.analysis.tractography import bundle_statistics
         fa = np.random.default_rng(15).uniform(0.3, 0.7, (10, 10, 10))
         sls = [np.array([[1., 1., 1.], [2., 2., 2.], [3., 3., 2.]]),
                np.array([[5., 5., 5.], [5., 6., 5.]])]
@@ -519,7 +519,7 @@ class TestAddTractography:
 class TestAddThermometry:
 
     def test_real_prf_series_and_dose(self):
-        from mri_suite.methods.mri_thermometry import (
+        from mri_suite.mapping.thermometry.mri_thermometry import (
             compute_prf_temperature,
             compute_thermal_dose,
         )
@@ -545,7 +545,7 @@ class TestAddThermometry:
             qs.add_thermometry(prf, subject_id="s", frame=5)
 
     def test_thermometry_result_dataclass(self):
-        from mri_suite.methods.mri_thermometry import ThermometryResult
+        from mri_suite.mapping.thermometry.mri_thermometry import ThermometryResult
         dT = np.random.default_rng(18).uniform(1, 10, SHAPE)
         res = ThermometryResult(delta_temperature=dT, method="t1", b0_T=1.5)
         qs = QuantSummary()
@@ -573,7 +573,7 @@ class TestAddThermometry:
 class TestAddHpMri:
 
     def test_real_fit_kpl_and_aer(self):
-        from mri_suite.methods.hyperpolarized_mri import (
+        from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import (
             compute_apparent_exchange_rate,
             fit_kPL,
             simulate_hp_exchange,
@@ -596,7 +596,7 @@ class TestAddHpMri:
         assert row["kPL_units"] == "1/s" and row["aer_units"] == "1/s"
 
     def test_hp_result_dataclass(self):
-        from mri_suite.methods.hyperpolarized_mri import HPResult
+        from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import HPResult
         k = np.random.default_rng(19).uniform(0.01, 0.1, SHAPE)
         res = HPResult(kPL_map=k, kPL_std_map=k / 10)
         qs = QuantSummary()
@@ -686,7 +686,7 @@ class TestAddPhantomQc:
         return np.abs(img + np.random.default_rng(21).normal(0, 5, (n, n)))
 
     def test_real_acr_report_and_dataclass(self):
-        from mri_suite.processing.phantom_qc import PhantomQCResult, acr_phantom_report
+        from mri_suite.qc.phantom_qc import PhantomQCResult, acr_phantom_report
         rep = acr_phantom_report(self._phantom(), voxel_size_mm=2.0)
         qs = QuantSummary()
         qs.add_phantom_qc(rep, subject_id="scanner", session_id="d1")
@@ -709,7 +709,7 @@ class TestAddPhantomQc:
         assert r0["piu_percent_units"] == "%"
 
     def test_real_nist_compare(self):
-        from mri_suite.processing.phantom_qc import compare_nist_spheres
+        from mri_suite.qc.phantom_qc import compare_nist_spheres
         nist = compare_nist_spheres({1: 1800.0, 2: 1200.0, 3: 800.0})
         qs = QuantSummary()
         qs.add_phantom_qc(nist, subject_id="scanner")
@@ -732,7 +732,7 @@ class TestAddPhantomQc:
 class TestAddRadiomics:
 
     def test_real_roi_radiomics(self):
-        from mri_suite.processing.radiomics import RoiRadiomics
+        from mri_suite.analysis.radiomics import RoiRadiomics
         rng = np.random.default_rng(22)
         arr = rng.uniform(500, 1500, (8, 8, 4))
         mask = np.zeros(arr.shape, bool)

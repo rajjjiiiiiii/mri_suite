@@ -24,7 +24,7 @@ All output files follow BIDS derivative naming conventions:
 
 Quick start
 -----------
-    from mri_suite.io.registration import register_to_template, extract_atlas_rois
+    from mri_suite.registration.registration import register_to_template, extract_atlas_rois
 
     # Normalise a T1w image (the warp is then reused for parameter maps)
     result = register_to_template(
@@ -35,7 +35,7 @@ Quick start
     )
 
     # Apply the warp to a Ktrans map
-    from mri_suite.io.registration import apply_transform
+    from mri_suite.registration.registration import apply_transform
     apply_transform(
         image     = "sub01_Kt.nii.gz",
         transform = result["composite_transform"],

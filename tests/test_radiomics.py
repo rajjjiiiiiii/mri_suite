@@ -14,7 +14,7 @@ from unittest import mock
 import numpy as np
 import pytest
 
-from mri_suite.processing.radiomics import (
+from mri_suite.analysis.radiomics import (
     RoiRadiomics,
     first_order_features,
     glcm_features,

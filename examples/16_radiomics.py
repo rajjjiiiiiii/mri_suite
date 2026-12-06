@@ -91,7 +91,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from mri_suite.processing.radiomics import (
+from mri_suite.analysis.radiomics import (
     FEATURE_GROUPS,
     # First-order statistics
     first_order_features,

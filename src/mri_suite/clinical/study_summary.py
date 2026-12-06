@@ -931,7 +931,7 @@ class QuantSummary:
     ) -> None:
         """
         Add a row from ``dual_echo_gre()``, ``triple_echo_gre()`` or
-        ``epi_based()`` (``mri_suite.fieldmaps.b0_mapping``).
+        ``epi_based()`` (``mri_suite.mapping.fieldmaps.b0_mapping``).
 
         Columns: b0_hz.
 
@@ -953,7 +953,7 @@ class QuantSummary:
     ) -> None:
         """
         Add a row from ``double_angle()``, ``afi()`` or ``dream()``
-        (``mri_suite.fieldmaps.b1_mapping``).
+        (``mri_suite.mapping.fieldmaps.b1_mapping``).
 
         Columns: b1_ratio, actual_fa_deg.
 
@@ -1421,7 +1421,7 @@ class QuantSummary:
         extra_cols:  dict | None       = None,
     ) -> None:
         """
-        Add a row from ``mri_suite.methods.tractography`` output.
+        Add a row from ``mri_suite.analysis.tractography`` output.
 
         Accepts two result shapes:
 
@@ -1487,7 +1487,7 @@ class QuantSummary:
         extra_cols:  dict | None = None,
     ) -> None:
         """
-        Add a row from ``mri_suite.processing.radiomics`` output.
+        Add a row from ``mri_suite.analysis.radiomics`` output.
 
         Radiomics features are per-ROI scalars (not 3-D maps), so no spatial
         statistics are computed.  Each feature value is stored directly as the
@@ -1558,7 +1558,7 @@ class QuantSummary:
         frame:       int               = -1,
     ) -> None:
         """
-        Add a row from ``mri_suite.methods.mri_thermometry`` output.
+        Add a row from ``mri_suite.mapping.thermometry.mri_thermometry`` output.
 
         Accepts a ``ThermometryResult``, the dicts returned by
         ``compute_prf_temperature()``, ``compute_t1_temperature()``,
@@ -1620,7 +1620,7 @@ class QuantSummary:
         extra_cols:  dict | None       = None,
     ) -> None:
         """
-        Add a row from ``mri_suite.methods.hyperpolarized_mri`` output.
+        Add a row from ``mri_suite.mapping.hyperpolarized.hyperpolarized_mri`` output.
 
         Accepts an ``HPResult``, the dict returned by ``fit_kPL()``, or a
         hand-built dict.  Scalars (e.g. from
@@ -1785,7 +1785,7 @@ class QuantSummary:
         extra_cols:  dict | None = None,
     ) -> None:
         """
-        Add a row from ``mri_suite.processing.phantom_qc`` output.
+        Add a row from ``mri_suite.qc.phantom_qc`` output.
 
         Phantom QC metrics are whole-phantom scalars (not spatial maps), so
         no ROI mask is accepted.  Each metric is stored directly as the
@@ -1847,7 +1847,7 @@ class QuantSummary:
         extra_cols:  dict | None       = None,
     ) -> None:
         """
-        Add a row from ``mri_suite.methods.uncertainty`` output.
+        Add a row from ``mri_suite.analysis.uncertainty`` output.
 
         Accepts an ``UncertaintyResult``, the dict returned by
         ``voxelwise_bootstrap_ci()`` (maps), the dicts returned by

@@ -59,7 +59,7 @@ Glover GH et al. (2000). Image‐based method for retrospective correction of
 
 Quick start
 -----------
-    from mri_suite.processing.corrections_mri import (
+    from mri_suite.preprocessing.corrections_mri import (
         correct_bias_field,
         correct_gibbs_ringing,
         correct_rician_bias,

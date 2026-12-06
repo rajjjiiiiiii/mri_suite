@@ -3,17 +3,20 @@ mri_suite — Unified MRI quantitative mapping suite.
 
 Subpackages
 -----------
-mri_suite.mapping      — T1/T2/DWI/ASL/MT/QSM/DSC/MRS/CEST/cardiac/liver/PDFF/MRSI
-mri_suite.analysis     — fMRI, group stats, longitudinal, physiological noise
-mri_suite.io           — DICOM bridge, BIDS output, registration
-mri_suite.processing   — corrections, synthetic MRI, segmentation, radiomics,
-                          phantom QC, species params
-mri_suite.methods      — tractography, thermometry, hyperpolarized ¹³C,
-                          uncertainty quantification
-mri_suite.clinical     — ARIA, intracranial tumour, study summary
-mri_suite.fieldmaps    — B0 / B1 field mapping
-mri_suite.dce          — DCE-MRI pharmacokinetics (formerly pydce)
-mri_suite.core         — shared I/O, provenance and versioning helpers
+mri_suite.core           — shared I/O, provenance, parallel fitting, species constants
+mri_suite.io             — DICOM bridge, BIDS output
+mri_suite.registration   — template / atlas registration, atlas ROI extraction
+mri_suite.preprocessing  — image corrections (bias field, Gibbs, Rician, distortion, ...)
+mri_suite.mapping        — quantitative maps: relaxometry, diffusion, perfusion,
+                            exchange, spectroscopy, body, susceptibility, field maps,
+                            hyperpolarized ¹³C, thermometry
+mri_suite.dce            — DCE-MRI pharmacokinetics (formerly pydce)
+mri_suite.segmentation   — brain, tissue, lesion and tumour segmentation
+mri_suite.simulation     — synthetic MRI
+mri_suite.analysis       — fMRI, group stats, longitudinal, physiological noise,
+                            radiomics, tractography, uncertainty
+mri_suite.qc             — phantom quality control
+mri_suite.clinical       — ARIA, intracranial tumour, study summary
 
 Top-level convenience names
 ---------------------------
@@ -33,7 +36,10 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
+from mri_suite import _moved
 from mri_suite._version import __version__, get_git_commit
+
+_moved.install()  # old module paths (moved in 3.1) keep importing until 4.0
 
 # Public name -> (module, attribute).  Entries are either "name" (same name in
 # the source module) or ("public_name", "source_name") for renamed exports.
@@ -83,16 +89,16 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
     "mri_suite.clinical.study_summary": [
         "QuantSummary",
     ],
-    "mri_suite.fieldmaps.b0_mapping": [
+    "mri_suite.mapping.fieldmaps.b0_mapping": [
         ("b0_hz_to_ppm", "hz_to_ppm"),
         "b0_stats",
         "hz_to_rad_s",
     ],
-    "mri_suite.fieldmaps.b1_mapping": [
+    "mri_suite.mapping.fieldmaps.b1_mapping": [
         "apply_b1_to_fa",
         "b1_stats",
     ],
-    "mri_suite.io.atlas_registration": [
+    "mri_suite.registration.atlas_registration": [
         "AtlasManager",
         "AtlasRegistration",
         "warp_atlas_to_subject",
@@ -108,7 +114,7 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "read_dicom_series",
         "write_nifti_from_dicom",
     ],
-    "mri_suite.io.registration": [
+    "mri_suite.registration.registration": [
         "apply_transform",
         "register_to_template",
     ],
@@ -194,40 +200,40 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "calculate_t1rho",
         "calculate_t2",
     ],
-    "mri_suite.methods.hyperpolarized_mri": [
+    "mri_suite.mapping.hyperpolarized.hyperpolarized_mri": [
         "HPResult",
         "compute_apparent_exchange_rate",
         "correct_t1_relaxation",
         "fit_kPL",
         "simulate_hp_exchange",
     ],
-    "mri_suite.methods.mri_thermometry": [
+    "mri_suite.mapping.thermometry.mri_thermometry": [
         "ThermometryResult",
         "apply_referenceless_correction",
         "compute_prf_temperature",
         "compute_thermal_dose",
     ],
-    "mri_suite.methods.tractography": [
+    "mri_suite.analysis.tractography": [
         "Tractogram",
         "bundle_statistics",
         "extract_primary_eigenvector",
         "generate_streamlines",
         "track_streamline_fact",
     ],
-    "mri_suite.methods.uncertainty": [
+    "mri_suite.analysis.uncertainty": [
         "UncertaintyResult",
         "bootstrap_parameter_ci",
         "monte_carlo_parameter_ci",
         "propagate_uncertainty",
         "voxelwise_bootstrap_ci",
     ],
-    "mri_suite.processing.corrections_mri": [
+    "mri_suite.preprocessing.corrections_mri": [
         "correct_bias_field",
         "correct_dixon",
         "correct_gibbs_ringing",
         "correct_rician_bias",
     ],
-    "mri_suite.processing.phantom_qc": [
+    "mri_suite.qc.phantom_qc": [
         "NIST_T1_REFERENCE_3T_MS",
         "NIST_T2_REFERENCE_3T_MS",
         "compare_nist_spheres",
@@ -236,25 +242,25 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "measure_image_uniformity",
         "measure_snr",
     ],
-    "mri_suite.processing.radiomics": [
+    "mri_suite.analysis.radiomics": [
         "RoiRadiomics",
         "first_order_features",
         "glcm_features",
         "shape_features",
     ],
-    "mri_suite.processing.segmentation_ml": [
+    "mri_suite.segmentation.segmentation_ml": [
         "classify_mri_modality",
         "segment_t1_lesions",
         "standardise_t1w",
     ],
-    "mri_suite.processing.species_params": [
+    "mri_suite.core.species_params": [
         "N4_PARAMS",
         "NODDI_CONSTANTS",
         "get_asl_constants",
         "get_species_params",
         "get_tissue_relaxation",
     ],
-    "mri_suite.processing.synthetic_mri": [
+    "mri_suite.simulation.synthetic_mri": [
         "SyntheticMRI",
     ],
 }
@@ -267,8 +273,8 @@ for _mod, _names in _EXPORTS.items():
 del _mod, _names, _entry, _public, _attr
 
 _SUBPACKAGES = frozenset({
-    "analysis", "clinical", "core", "dce", "fieldmaps",
-    "io", "mapping", "methods", "processing",
+    "analysis", "clinical", "core", "dce", "io", "mapping", "preprocessing",
+    "qc", "registration", "segmentation", "simulation",
 })
 
 

@@ -78,8 +78,12 @@ uv sync --extra dev     # pytest, ruff, mypy
 
 ```
 mri_suite/
-  core/          io (load/save with geometry + provenance), provenance, fitting, parallel
-  pipeline       YAML cohort pipelines (`mri-suite run`)
+  core/            io (load/save with geometry + provenance), provenance, fitting,
+                   parallel, species_params
+  pipeline         YAML cohort pipelines (`mri-suite run`)
+  io/              dicom_bridge, bids_output
+  registration/    registration, atlas_registration
+  preprocessing/   corrections_mri
   mapping/
     relaxometry/     t1_t2_mapping
     diffusion/       dwi_mapping, noddi_mapping
@@ -88,13 +92,24 @@ mri_suite/
     spectroscopy/    mrs_mapping, mrsi_mapping
     body/            liver_mapping, pdff_mapping, cardiac_mapping
     susceptibility/  qsm_mapping
-  fieldmaps/  processing/  analysis/  methods/  clinical/  io/  dce/
+    fieldmaps/       b0_mapping, b1_mapping
+    hyperpolarized/  hyperpolarized_mri
+    thermometry/     mri_thermometry
+  dce/             DCE-MRI pharmacokinetics
+  segmentation/    segmentation_ml
+  simulation/      synthetic_mri
+  analysis/        fmri_analysis, group_analysis, longitudinal, physiological_noise,
+                   radiomics, tractography, uncertainty
+  qc/              phantom_qc
+  clinical/        aria_analysis, intracranial_tumor, study_summary
 ```
 
 e.g. `from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1`.
 Top-level names (`from mri_suite import calculate_t1`) also work.  The pre-2.1
-flat paths (`mri_suite.mapping.t1_t2_mapping`) have been removed; see
-"Upgrading from 2.0" in the docs for the new path of each module.
+flat paths (`mri_suite.mapping.t1_t2_mapping`) have been removed.  Modules
+that moved in 3.1 (`fieldmaps/`, `methods/` and `processing/` were split up;
+registration left `io/`) still import from their old paths, with a
+`DeprecationWarning`, until 4.0.  See "Upgrading" in the docs for every move.
 
 **Image geometry.** Every map is written in the physical space of its input:
 spacing, origin *and* orientation.  Functions that take only NumPy arrays
@@ -106,7 +121,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `t1_t2_mapping.py` | T1, T2, T1ρ, T2ρ relaxometry (10 models) | T1/T2 maps (ms), MWF, IEWF |
 | `dwi_mapping.py` | ADC, IVIM, DTI, DKI, FWE-DTI | MD, FA, AD, RD, ficvf, ODI, K |
 | `noddi_mapping.py` | NODDI AMICo-style dictionary fitting | ficvf, ODI, fiso |
-| `pydce/` | Full DCE-MRI pharmacokinetic pipeline | Ktrans, ve, kep, vp, IAUGCBN |
+| `dce/` | Full DCE-MRI pharmacokinetic pipeline | Ktrans, ve, kep, vp, IAUGCBN |
 | `asl_mapping.py` | pCASL, PASL, multi-TI CBF mapping | CBF map (mL/100g/min), ATT |
 | `mt_mapping.py` | MTR, ihMTR, qMT two-pool fitting | MTR (%), F, kf, T2f |
 | `mrs_mapping.py` | LCModel-style MRS basis fitting | NAA, Cr, Cho concentrations and ratios |

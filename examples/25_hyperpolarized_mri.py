@@ -87,7 +87,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.stats import pearsonr
 
-from mri_suite.methods.hyperpolarized_mri import (
+from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import (
     simulate_hp_exchange,
     fit_kPL,
     compute_apparent_exchange_rate,
