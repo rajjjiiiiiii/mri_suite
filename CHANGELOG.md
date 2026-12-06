@@ -13,13 +13,23 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-05
+
+Removes the deprecated pre-2.1 import paths, adds reference phantoms with
+regression data and a documentation site, and fixes PDFF and clinical-module
+results.  **Upgrade notes:**
+
+- `mri_suite.mapping.<module>` flat paths no longer import; use the grouped
+  paths (table in "Upgrading from 2.0").  Top-level imports are unaffected.
+- Several fixes change numerical outputs (PDFF, liver LIC, CEM43, kPL,
+  permutation-test p-values, phantom QC, radiomics shape features); see *Fixed*.
+
 ### Removed
 - **Breaking:** the deprecated flat paths `mri_suite.mapping.<module>` (e.g.
   `mri_suite.mapping.t1_t2_mapping`) and the `mri_suite._compat` alias layer.
   Import from the grouped paths instead (`mri_suite.mapping.relaxometry.t1_t2_mapping`;
   table in "Upgrading from 2.0").  Top-level imports are unaffected.  Objects
-  pickled under the old paths no longer load without remapping.  Because this
-  removes public import paths, the next release is 3.0.0.
+  pickled under the old paths no longer load without remapping.
 
 ### Added
 - **Reference phantoms and regression data** (`tests/regression/`): 20 synthetic
@@ -297,6 +307,7 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/rajjjiiiiiii/mri_suite/releases/tag/v2.0.0
