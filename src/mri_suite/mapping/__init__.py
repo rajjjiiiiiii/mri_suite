@@ -8,6 +8,9 @@ exchange        — mt_mapping (MTR, ihMTR, qMT), cest_mapping
 spectroscopy    — mrs_mapping, mrsi_mapping
 body            — liver_mapping, pdff_mapping, cardiac_mapping
 susceptibility  — qsm_mapping
+fieldmaps       — b0_mapping, b1_mapping
+hyperpolarized  — hyperpolarized_mri (13C kPL)
+thermometry     — mri_thermometry (PRF / T1 temperature, thermal dose)
 """
 
 from __future__ import annotations
@@ -20,4 +23,7 @@ __all__ = [
     "spectroscopy",
     "body",
     "susceptibility",
+    "fieldmaps",
+    "hyperpolarized",
+    "thermometry",
 ]

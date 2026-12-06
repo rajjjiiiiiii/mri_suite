@@ -1,6 +1,6 @@
-# Core: I/O, provenance, fitting, parallel
+# Core: I/O, provenance, fitting, parallel, species constants
 
-Shared building blocks: geometry-preserving NIfTI I/O, provenance records, vectorised fits and the parallel voxel map.
+Shared building blocks: geometry-preserving NIfTI I/O, provenance records, vectorised fits, the parallel voxel map and per-species constants.
 
 ::: mri_suite.core.fitting
 
@@ -9,3 +9,5 @@ Shared building blocks: geometry-preserving NIfTI I/O, provenance records, vecto
 ::: mri_suite.core.parallel
 
 ::: mri_suite.core.provenance
+
+::: mri_suite.core.species_params

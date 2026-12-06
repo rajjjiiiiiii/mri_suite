@@ -323,7 +323,7 @@ def calculate_qsm(
         brain = mask_arr.astype(bool)
     elif mag_image is not None:
         _, mag_arr, _, _, _ = _load(mag_image)
-        from mri_suite.fieldmaps.b0_mapping import _make_mask as _b0_mask
+        from mri_suite.mapping.fieldmaps.b0_mapping import _make_mask as _b0_mask
         brain = _b0_mask(mag_arr)
     else:
         brain = ph_arr != 0

@@ -21,7 +21,7 @@ Feature Groups
 Quick start
 -----------
     import numpy as np
-    from mri_suite.processing.radiomics import RoiRadiomics
+    from mri_suite.analysis.radiomics import RoiRadiomics
 
     rng = np.random.default_rng(0)
     arr  = rng.standard_normal((32, 32, 32)).astype(np.float32)

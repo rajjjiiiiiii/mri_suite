@@ -98,7 +98,7 @@ import matplotlib
 matplotlib.use("Agg")   # headless — no display required
 import matplotlib.pyplot as plt
 
-from mri_suite.methods.tractography import (
+from mri_suite.analysis.tractography import (
     # PEV extraction
     extract_primary_eigenvector,
     # Propagation algorithms

@@ -78,7 +78,7 @@ import matplotlib
 matplotlib.use("Agg")   # headless — no display required
 import matplotlib.pyplot as plt
 
-from mri_suite.methods.mri_thermometry import (
+from mri_suite.mapping.thermometry.mri_thermometry import (
     compute_prf_temperature,
     compute_t1_temperature,
     apply_referenceless_correction,

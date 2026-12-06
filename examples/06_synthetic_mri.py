@@ -69,7 +69,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 
-from mri_suite.processing.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+from mri_suite.simulation.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths

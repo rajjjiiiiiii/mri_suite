@@ -44,13 +44,24 @@ def test_readme_sections_used_by_docs_exist():
             )
 
 
-def test_migration_table_points_at_real_modules():
+def _migration_rows(heading: str) -> list[tuple[str, str]]:
+    text = (DOCS / "guide" / "migration.md").read_text()
+    section = text.split(f"## {heading}", 1)[1].split("\n## ", 1)[0]
+    return re.findall(r"^\| `(mri_suite\.[\w.]+)` \| `(mri_suite\.[\w.]+)` \|$", section, re.M)
+
+
+def test_migration_table_2_0_paths_are_gone():
     """Every 2.0 path in the upgrade table is gone; every new path exists."""
     import importlib.util
 
-    text = (DOCS / "guide" / "migration.md").read_text()
-    rows = re.findall(r"^\| `(mri_suite\.[\w.]+)` \| `(mri_suite\.[\w.]+)` \|$", text, re.M)
+    rows = _migration_rows("From 2.0: import paths")
     assert len(rows) == 13
     for old, new in rows:
         assert importlib.util.find_spec(old) is None, f"{old} should no longer import"
         assert importlib.util.find_spec(new) is not None, f"{new} does not exist"
+
+
+def test_migration_table_lists_every_3_1_move():
+    from mri_suite._moved import MOVED_MODULES
+
+    assert dict(_migration_rows("From 3.0: modules regrouped (3.1)")) == MOVED_MODULES

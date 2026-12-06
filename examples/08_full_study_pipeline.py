@@ -84,8 +84,8 @@ from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1, calculate_
 from mri_suite.mapping.diffusion.dwi_mapping import calculate_adc, calculate_dti
 from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
 from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
-from mri_suite.processing.synthetic_mri import SyntheticMRI
-from mri_suite.io.registration import register_to_template, apply_transform, extract_atlas_rois
+from mri_suite.simulation.synthetic_mri import SyntheticMRI
+from mri_suite.registration.registration import register_to_template, apply_transform, extract_atlas_rois
 from mri_suite.io.bids_output import BIDSWriter
 
 from mri_suite.dce import DCE, init_params, get_relaxivity, StudySummary

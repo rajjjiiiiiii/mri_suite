@@ -43,7 +43,7 @@ Tustison NJ et al. (2024). ANTsX neuroimaging-derived structural phenotypes
 
 Quick start
 -----------
-    from mri_suite.processing.segmentation_ml import (
+    from mri_suite.segmentation.segmentation_ml import (
         segment_brain,
         segment_tissues,
         segment_wmh,

@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from scipy.integrate import solve_ivp
 
-from mri_suite.methods.hyperpolarized_mri import (
+from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import (
     HPResult,
     compute_apparent_exchange_rate,
     correct_t1_relaxation,

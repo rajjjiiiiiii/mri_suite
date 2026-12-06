@@ -3,6 +3,9 @@ mri_suite.core — shared infrastructure used by every other subpackage.
 
 core.io          — load/save NIfTI images and JSON sidecars (with provenance)
 core.provenance  — version, git commit, inputs and parameters behind each output
+core.fitting     — shared vectorised fits (log-linear R2*, Dixon helpers)
+core.parallel    — map_voxels: per-voxel fits on all cores
+core.species_params — per-species constants (relaxation, ASL, NODDI, templates)
 """
 
 from __future__ import annotations

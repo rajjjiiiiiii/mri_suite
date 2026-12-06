@@ -101,7 +101,7 @@ __all__ = [
 # stay in sync with the central constant table.
 # Override for NHP (1.5e-3) or rodent (1.2e-3) via NODDIModel(d_par=...).
 from mri_suite.core.io import load_ants, save_nifti
-from mri_suite.processing.species_params import NODDI_CONSTANTS as _NODDI_CONSTANTS
+from mri_suite.core.species_params import NODDI_CONSTANTS as _NODDI_CONSTANTS
 
 logger = logging.getLogger(__name__)
 
@@ -296,7 +296,7 @@ class NODDIModel:
 
     Override when working with non-human data:
 
-        from mri_suite.processing.species_params import NODDI_CONSTANTS
+        from mri_suite.core.species_params import NODDI_CONSTANTS
         model = NODDIModel(d_par=NODDI_CONSTANTS["nhp"]["d_par"])
         model.build(b_vals, b_vecs)
 
