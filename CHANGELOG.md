@@ -13,6 +13,14 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Removed
+- **Breaking:** the deprecated flat paths `mri_suite.mapping.<module>` (e.g.
+  `mri_suite.mapping.t1_t2_mapping`) and the `mri_suite._compat` alias layer.
+  Import from the grouped paths instead (`mri_suite.mapping.relaxometry.t1_t2_mapping`;
+  table in "Upgrading from 2.0").  Top-level imports are unaffected.  Objects
+  pickled under the old paths no longer load without remapping.  Because this
+  removes public import paths, the next release is 3.0.0.
+
 ### Added
 - **Reference phantoms and regression data** (`tests/regression/`): 20 synthetic
   phantoms with known parameter maps (T1 IR/VFA, T2, T2\*, ADC, IVIM, DKI, DTI,

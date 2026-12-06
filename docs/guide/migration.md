@@ -2,9 +2,10 @@
 
 ## Import paths
 
-In 2.1 the mapping modules are grouped by technique.  The old flat paths still
-import, with a `DeprecationWarning`, and will be removed in 3.0.  Top-level
-imports (`from mri_suite import calculate_t1`) are unchanged.
+In 2.1 the mapping modules are grouped by technique.  2.1 kept the old flat
+paths as deprecated aliases; they have since been removed, so importing one
+now raises `ModuleNotFoundError`.  Change the import to the new path below.
+Top-level imports (`from mri_suite import calculate_t1`) are unchanged.
 
 | 2.0 path | 2.1 path |
 |---|---|
@@ -22,8 +23,9 @@ imports (`from mri_suite import calculate_t1`) are unchanged.
 | `mri_suite.mapping.qsm_mapping` | `mri_suite.mapping.susceptibility.qsm_mapping` |
 | `mri_suite.mapping.t1_t2_mapping` | `mri_suite.mapping.relaxometry.t1_t2_mapping` |
 
-Pickled objects saved under the old paths still load, and `mock.patch` targets
-using the old paths still work, until 3.0.
+Objects pickled under an old path no longer load as they are; unpickle them
+with 2.1, or map the module name when loading (`pickle.Unpickler.find_class`).
+Update `mock.patch` targets to the new paths too.
 
 ## Output geometry
 
