@@ -13,6 +13,12 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-05
+
+Modules regrouped so every package says what it holds.  No breaking changes:
+the 3.0 paths of moved modules still import, with a `DeprecationWarning`,
+until 4.0.  Numerical results are unchanged.
+
 ### Changed
 - **Modules regrouped so every package says what it holds.**  The catch-all
   packages `fieldmaps/`, `methods/` and `processing/` are gone:
@@ -327,7 +333,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...HEAD
+[3.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/rajjjiiiiiii/mri_suite/releases/tag/v2.0.0
