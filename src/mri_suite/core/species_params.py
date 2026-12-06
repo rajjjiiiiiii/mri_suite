@@ -19,7 +19,7 @@ Supported field strengths
 
 Usage
 -----
-    from mri_suite.processing.species_params import get_species_params, TISSUE_RELAXATION, SPECIES_TEMPLATES
+    from mri_suite.core.species_params import get_species_params, TISSUE_RELAXATION, SPECIES_TEMPLATES
 
     # Get full parameter set for macaque at 3T
     params = get_species_params("nhp", field_T=3.0)
@@ -63,8 +63,6 @@ Templates:
   Calabrese E et al. (2015). NeuroImage 112:188-196. (DSURQE mouse)
   Papp EA et al. (2014). NeuroImage 97:374-386. (Waxholm rat)
 """
-
-
 
 from __future__ import annotations
 
@@ -129,9 +127,9 @@ ASL_CONSTANTS: dict[str, dict] = {
 
 
 def get_asl_constants(
-    species:  str,
-    field_T:  float,
-    model:    str = "pcasl",
+    species: str,
+    field_T: float,
+    model: str = "pcasl",
 ) -> dict:
     """
     Return ASL physical constants appropriate for a species and field strength.
@@ -159,9 +157,7 @@ def get_asl_constants(
         'notes'    : str     Provenance comment
     """
     if species not in ASL_CONSTANTS:
-        raise ValueError(
-            f"Unknown species '{species}'. Choose from: {list(ASL_CONSTANTS.keys())}"
-        )
+        raise ValueError(f"Unknown species '{species}'. Choose from: {list(ASL_CONSTANTS.keys())}")
     c = ASL_CONSTANTS[species]
 
     # Interpolate T1_BLOOD_S
@@ -176,12 +172,12 @@ def get_asl_constants(
         alpha = float(alpha_raw)
 
     return {
-        "t1b_s":   t1b,
+        "t1b_s": t1b,
         "lambda_": float(c["LAMBDA"]),
-        "alpha":   alpha,
+        "alpha": alpha,
         "cbf_max": float(c["CBF_MAX"]),
-        "att_s":   float(c["ATT_TYPICAL_S"]),
-        "notes":   (
+        "att_s": float(c["ATT_TYPICAL_S"]),
+        "notes": (
             f"Species={species}, B0={field_T}T, model={model}. "
             "See species_params.ASL_CONSTANTS for references."
         ),
@@ -196,73 +192,70 @@ def get_asl_constants(
 # Values in milliseconds.
 
 TISSUE_RELAXATION: dict[str, dict[float, dict[str, dict]]] = {
-
     "human": {
         1.5: {
-            "WM":   {"T1_ms": 840,  "T2_ms": 72,  "T2s_ms": 53},
-            "GM":   {"T1_ms": 1200, "T2_ms": 95,  "T2s_ms": 66},
-            "CSF":  {"T1_ms": 4200, "T2_ms": 1700,"T2s_ms": 1500},
-            "Fat":  {"T1_ms": 288,  "T2_ms": 165, "T2s_ms": 50},
+            "WM": {"T1_ms": 840, "T2_ms": 72, "T2s_ms": 53},
+            "GM": {"T1_ms": 1200, "T2_ms": 95, "T2s_ms": 66},
+            "CSF": {"T1_ms": 4200, "T2_ms": 1700, "T2s_ms": 1500},
+            "Fat": {"T1_ms": 288, "T2_ms": 165, "T2s_ms": 50},
         },
         3.0: {
-            "WM":   {"T1_ms": 1000, "T2_ms": 80,  "T2s_ms": 55},
-            "GM":   {"T1_ms": 1400, "T2_ms": 80,  "T2s_ms": 40},
-            "CSF":  {"T1_ms": 4500, "T2_ms": 2200,"T2s_ms": 2000},
-            "Fat":  {"T1_ms": 400,  "T2_ms": 100, "T2s_ms": 35},
-            "Blood":{"T1_ms": 1650, "T2_ms": 250, "T2s_ms": 50},
+            "WM": {"T1_ms": 1000, "T2_ms": 80, "T2s_ms": 55},
+            "GM": {"T1_ms": 1400, "T2_ms": 80, "T2s_ms": 40},
+            "CSF": {"T1_ms": 4500, "T2_ms": 2200, "T2s_ms": 2000},
+            "Fat": {"T1_ms": 400, "T2_ms": 100, "T2s_ms": 35},
+            "Blood": {"T1_ms": 1650, "T2_ms": 250, "T2s_ms": 50},
         },
         7.0: {
-            "WM":   {"T1_ms": 1220, "T2_ms": 55,  "T2s_ms": 28},
-            "GM":   {"T1_ms": 2130, "T2_ms": 45,  "T2s_ms": 22},
-            "CSF":  {"T1_ms": 4425, "T2_ms": 2200,"T2s_ms": 1800},
-            "Fat":  {"T1_ms": 430,  "T2_ms": 45,  "T2s_ms": 15},
+            "WM": {"T1_ms": 1220, "T2_ms": 55, "T2s_ms": 28},
+            "GM": {"T1_ms": 2130, "T2_ms": 45, "T2s_ms": 22},
+            "CSF": {"T1_ms": 4425, "T2_ms": 2200, "T2s_ms": 1800},
+            "Fat": {"T1_ms": 430, "T2_ms": 45, "T2s_ms": 15},
         },
     },
-
     "nhp": {
         # Macaque values — primarily at 3T (Dobre et al. 2007)
         # 7T values are extrapolated from field-strength scaling trends
         3.0: {
-            "WM":   {"T1_ms": 850,  "T2_ms": 75,  "T2s_ms": 40},
-            "GM":   {"T1_ms": 1300, "T2_ms": 85,  "T2s_ms": 35},
-            "CSF":  {"T1_ms": 3800, "T2_ms": 1900,"T2s_ms": 1700},
-            "Fat":  {"T1_ms": 380,  "T2_ms": 90,  "T2s_ms": 30},
+            "WM": {"T1_ms": 850, "T2_ms": 75, "T2s_ms": 40},
+            "GM": {"T1_ms": 1300, "T2_ms": 85, "T2s_ms": 35},
+            "CSF": {"T1_ms": 3800, "T2_ms": 1900, "T2s_ms": 1700},
+            "Fat": {"T1_ms": 380, "T2_ms": 90, "T2s_ms": 30},
         },
         7.0: {
-            "WM":   {"T1_ms": 1050, "T2_ms": 50,  "T2s_ms": 25},
-            "GM":   {"T1_ms": 1800, "T2_ms": 40,  "T2s_ms": 20},
-            "CSF":  {"T1_ms": 4200, "T2_ms": 2000,"T2s_ms": 1800},
-            "Fat":  {"T1_ms": 400,  "T2_ms": 45,  "T2s_ms": 15},
+            "WM": {"T1_ms": 1050, "T2_ms": 50, "T2s_ms": 25},
+            "GM": {"T1_ms": 1800, "T2_ms": 40, "T2s_ms": 20},
+            "CSF": {"T1_ms": 4200, "T2_ms": 2000, "T2s_ms": 1800},
+            "Fat": {"T1_ms": 400, "T2_ms": 45, "T2s_ms": 15},
         },
     },
-
     "rodent": {
         # Rat values at 7T (Reese et al. 1995; Denic et al. 2011 for mouse)
         # Mouse values are similar but slightly shorter T2 at very high field
         4.7: {
-            "WM":   {"T1_ms": 700,  "T2_ms": 55,  "T2s_ms": 30},
-            "GM":   {"T1_ms": 1500, "T2_ms": 60,  "T2s_ms": 28},
-            "CSF":  {"T1_ms": 3500, "T2_ms": 1800,"T2s_ms": 1600},
+            "WM": {"T1_ms": 700, "T2_ms": 55, "T2s_ms": 30},
+            "GM": {"T1_ms": 1500, "T2_ms": 60, "T2s_ms": 28},
+            "CSF": {"T1_ms": 3500, "T2_ms": 1800, "T2s_ms": 1600},
         },
         7.0: {
-            "WM":   {"T1_ms": 650,  "T2_ms": 45,  "T2s_ms": 22},
-            "GM":   {"T1_ms": 1700, "T2_ms": 55,  "T2s_ms": 25},
-            "CSF":  {"T1_ms": 3500, "T2_ms": 1800,"T2s_ms": 1600},
+            "WM": {"T1_ms": 650, "T2_ms": 45, "T2s_ms": 22},
+            "GM": {"T1_ms": 1700, "T2_ms": 55, "T2s_ms": 25},
+            "CSF": {"T1_ms": 3500, "T2_ms": 1800, "T2s_ms": 1600},
         },
         9.4: {
-            "WM":   {"T1_ms": 600,  "T2_ms": 38,  "T2s_ms": 18},
-            "GM":   {"T1_ms": 1700, "T2_ms": 48,  "T2s_ms": 20},
-            "CSF":  {"T1_ms": 3200, "T2_ms": 1600,"T2s_ms": 1400},
+            "WM": {"T1_ms": 600, "T2_ms": 38, "T2s_ms": 18},
+            "GM": {"T1_ms": 1700, "T2_ms": 48, "T2s_ms": 20},
+            "CSF": {"T1_ms": 3200, "T2_ms": 1600, "T2s_ms": 1400},
         },
         11.7: {
-            "WM":   {"T1_ms": 580,  "T2_ms": 32,  "T2s_ms": 14},
-            "GM":   {"T1_ms": 1800, "T2_ms": 42,  "T2s_ms": 18},
-            "CSF":  {"T1_ms": 3000, "T2_ms": 1500,"T2s_ms": 1300},
+            "WM": {"T1_ms": 580, "T2_ms": 32, "T2s_ms": 14},
+            "GM": {"T1_ms": 1800, "T2_ms": 42, "T2s_ms": 18},
+            "CSF": {"T1_ms": 3000, "T2_ms": 1500, "T2s_ms": 1300},
         },
         14.0: {
-            "WM":   {"T1_ms": 560,  "T2_ms": 28,  "T2s_ms": 12},
-            "GM":   {"T1_ms": 1900, "T2_ms": 38,  "T2s_ms": 16},
-            "CSF":  {"T1_ms": 2800, "T2_ms": 1400,"T2s_ms": 1200},
+            "WM": {"T1_ms": 560, "T2_ms": 28, "T2s_ms": 12},
+            "GM": {"T1_ms": 1900, "T2_ms": 38, "T2s_ms": 16},
+            "CSF": {"T1_ms": 2800, "T2_ms": 1400, "T2s_ms": 1200},
         },
     },
 }
@@ -271,7 +264,7 @@ TISSUE_RELAXATION: dict[str, dict[float, dict[str, dict]]] = {
 def get_tissue_relaxation(
     species: str,
     field_T: float,
-    tissue:  str,
+    tissue: str,
 ) -> dict:
     """
     Return T1, T2, and T2* values for a tissue at a given field strength.
@@ -301,16 +294,13 @@ def get_tissue_relaxation(
         # Linear interpolation between bracketing field strengths
         for lo, hi in zip(fields[:-1], fields[1:]):
             if lo <= field_T <= hi:
-                t   = (field_T - lo) / (hi - lo)
+                t = (field_T - lo) / (hi - lo)
                 t_lo = species_table[lo].get(tissue)
                 t_hi = species_table[hi].get(tissue)
                 if t_lo is None or t_hi is None:
                     table = species_table[lo if t_lo else hi]
                     break
-                return {
-                    k: round(t_lo[k] + t * (t_hi[k] - t_lo[k]), 1)
-                    for k in t_lo
-                }
+                return {k: round(t_lo[k] + t * (t_hi[k] - t_lo[k]), 1) for k in t_lo}
         table = species_table[fields[-1]]
 
     if tissue not in table:
@@ -328,24 +318,24 @@ def get_tissue_relaxation(
 NODDI_CONSTANTS: dict[str, dict] = {
     "human": {
         # Zhang et al. 2012; Grussu et al. 2017
-        "d_par":  1.7e-3,   # mm²/s  parallel diffusivity in axons
-        "d_iso":  3.0e-3,   # mm²/s  free water (CSF) at 37 °C
-        "notes":  "Standard human WM values (Zhang et al. 2012)",
+        "d_par": 1.7e-3,  # mm²/s  parallel diffusivity in axons
+        "d_iso": 3.0e-3,  # mm²/s  free water (CSF) at 37 °C
+        "notes": "Standard human WM values (Zhang et al. 2012)",
     },
     "nhp": {
         # Jbabdi et al. 2015 — macaque at 3T
         # d_par slightly lower than human, reflecting different axon packing
-        "d_par":  1.5e-3,
-        "d_iso":  3.0e-3,
-        "notes":  "Macaque WM values (Jbabdi et al. 2015, 3T)",
+        "d_par": 1.5e-3,
+        "d_iso": 3.0e-3,
+        "notes": "Macaque WM values (Jbabdi et al. 2015, 3T)",
     },
     "rodent": {
         # Jelescu et al. 2016 — rat/mouse at 9.4T
         # d_par is lower at high field due to reduced diffusion time in short-TR EPI
         # and genuine difference in axon diameter distribution
-        "d_par":  1.2e-3,
-        "d_iso":  2.8e-3,   # slightly lower free-water diffusivity at very high B0
-        "notes":  "Rodent WM values (Jelescu et al. 2016, 9.4T)",
+        "d_par": 1.2e-3,
+        "d_iso": 2.8e-3,  # slightly lower free-water diffusivity at very high B0
+        "notes": "Rodent WM values (Jelescu et al. 2016, 9.4T)",
     },
 }
 
@@ -365,14 +355,14 @@ DCE_RELAXIVITY: dict[str, float] = {
     1.5: 4.9,
     3.0: 4.5,
     7.0: 3.7,
-    9.4: 3.5,   # extrapolated — use with caution; measure phantom when possible
+    9.4: 3.5,  # extrapolated — use with caution; measure phantom when possible
 }
 
 # Preclinical AIF recommendation by species
 DCE_AIF_RECOMMENDATION: dict[str, str] = {
-    "human":  "Parker",       # population AIF validated at 3T
-    "nhp":    "IDIF",         # measure from aorta/iliac; no validated population NHP AIF
-    "rodent": "IDIF",         # measure from aorta; use Checkley/Yankeelov as fallback
+    "human": "Parker",  # population AIF validated at 3T
+    "nhp": "IDIF",  # measure from aorta/iliac; no validated population NHP AIF
+    "rodent": "IDIF",  # measure from aorta; use Checkley/Yankeelov as fallback
 }
 
 
@@ -382,25 +372,25 @@ DCE_AIF_RECOMMENDATION: dict[str, str] = {
 
 N4_PARAMS: dict[str, dict] = {
     "human": {
-        "shrink_factor":     4,
-        "n_iterations":      [50, 50, 50, 50],
-        "n_control_points":  [4, 4, 4],
+        "shrink_factor": 4,
+        "n_iterations": [50, 50, 50, 50],
+        "n_control_points": [4, 4, 4],
         "notes": "Standard human brain N4 parameters",
     },
     "nhp": {
         # NHP brain is smaller — use less aggressive downsampling
-        "shrink_factor":     3,
-        "n_iterations":      [50, 50, 50, 50],
-        "n_control_points":  [4, 4, 4],
+        "shrink_factor": 3,
+        "n_iterations": [50, 50, 50, 50],
+        "n_control_points": [4, 4, 4],
         "notes": "Macaque brain — reduced shrink_factor to preserve small structures",
     },
     "rodent": {
         # Rodent brain is very small (~1.5 cm rat, ~1 cm mouse).
         # Shrink factor of 4 would downsample a 0.1mm isotropic rodent brain
         # to only ~4 voxels — always use 2 for rodents.
-        "shrink_factor":     2,
-        "n_iterations":      [50, 50, 50, 50],
-        "n_control_points":  [4, 4, 4],
+        "shrink_factor": 2,
+        "n_iterations": [50, 50, 50, 50],
+        "n_control_points": [4, 4, 4],
         "notes": "Rodent brain — shrink_factor=2 mandatory; brain too small for factor 4",
     },
 }
@@ -412,11 +402,11 @@ N4_PARAMS: dict[str, dict] = {
 
 SPECIES_TEMPLATES: dict[str, dict] = {
     "human": {
-        "template_name":   "MNI152 T1 1mm",
-        "space_label":     "MNI152",
-        "download_url":    "https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009",
-        "atlas_name":      "Desikan-Killiany-Tourville (DKT) / Harvard-Oxford",
-        "atlas_labels":    "Via parcellate_dkt() / parcellate_subcortical() in segmentation_ml",
+        "template_name": "MNI152 T1 1mm",
+        "space_label": "MNI152",
+        "download_url": "https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009",
+        "atlas_name": "Desikan-Killiany-Tourville (DKT) / Harvard-Oxford",
+        "atlas_labels": "Via parcellate_dkt() / parcellate_subcortical() in segmentation_ml",
         "registration_type": "SyN",
         "notes": (
             "Standard MNI152 space.  Use ANTsPyNet DKT/HOA parcellation "
@@ -424,11 +414,11 @@ SPECIES_TEMPLATES: dict[str, dict] = {
         ),
     },
     "nhp": {
-        "template_name":   "NMT v2.0 (NIMH Macaque Template)",
-        "space_label":     "NMT2",
-        "download_url":    "https://afni.nimh.nih.gov/NMT",
-        "atlas_name":      "D99 Atlas v2.0 / CHARM v1",
-        "atlas_labels":    (
+        "template_name": "NMT v2.0 (NIMH Macaque Template)",
+        "space_label": "NMT2",
+        "download_url": "https://afni.nimh.nih.gov/NMT",
+        "atlas_name": "D99 Atlas v2.0 / CHARM v1",
+        "atlas_labels": (
             "D99: 91 cortical + 35 subcortical regions (Saleem & Logothetis 2012). "
             "CHARM: 6-level hierarchical atlas (Jung et al. 2021)."
         ),
@@ -441,11 +431,11 @@ SPECIES_TEMPLATES: dict[str, dict] = {
         ),
     },
     "rodent_rat": {
-        "template_name":   "Waxholm Space Rat Brain Atlas v4",
-        "space_label":     "Waxholm",
-        "download_url":    "https://www.nitrc.org/projects/whs-sd-atlas",
-        "atlas_name":      "Waxholm Space Atlas (WHS)",
-        "atlas_labels":    "76 brain regions at 0.0390625 mm isotropic resolution",
+        "template_name": "Waxholm Space Rat Brain Atlas v4",
+        "space_label": "Waxholm",
+        "download_url": "https://www.nitrc.org/projects/whs-sd-atlas",
+        "atlas_name": "Waxholm Space Atlas (WHS)",
+        "atlas_labels": "76 brain regions at 0.0390625 mm isotropic resolution",
         "registration_type": "SyN",
         "notes": (
             "Download from NITRC.  Acquired at 9.4T with 39µm isotropic resolution. "
@@ -454,11 +444,11 @@ SPECIES_TEMPLATES: dict[str, dict] = {
         ),
     },
     "rodent_mouse": {
-        "template_name":   "DSURQE Mouse Brain Template",
-        "space_label":     "DSURQE",
-        "download_url":    "https://wiki.mouseimaging.ca/display/MICePub/Mouse+Brain+Atlases",
-        "atlas_name":      "DSURQE 40µm Atlas",
-        "atlas_labels":    "582 brain regions from Allen CCFv3",
+        "template_name": "DSURQE Mouse Brain Template",
+        "space_label": "DSURQE",
+        "download_url": "https://wiki.mouseimaging.ca/display/MICePub/Mouse+Brain+Atlases",
+        "atlas_name": "DSURQE 40µm Atlas",
+        "atlas_labels": "582 brain regions from Allen CCFv3",
         "registration_type": "SyN",
         "notes": (
             "DSURQE (Dorr-Steadman-Ullmann-Richards-Qiu-Evans) is the recommended "
@@ -478,41 +468,41 @@ SPECIES_TEMPLATES: dict[str, dict] = {
 ACQUISITION_PARAMS: dict[str, dict] = {
     "human": {
         "dwi": {
-            "b_values":      [0, 1000],        # s/mm²  standard clinical
+            "b_values": [0, 1000],  # s/mm²  standard clinical
             "b_values_noddi": [0, 1000, 2000],
-            "n_directions":   30,               # minimum for DTI
-            "voxel_mm":       2.0,
+            "n_directions": 30,  # minimum for DTI
+            "voxel_mm": 2.0,
         },
         "asl": {
-            "pld_s":  1.8,
-            "tau_s":  1.8,
-            "model":  "pcasl",
+            "pld_s": 1.8,
+            "tau_s": 1.8,
+            "model": "pcasl",
         },
     },
     "nhp": {
         "dwi": {
-            "b_values":      [0, 1500],        # slightly higher for smaller axons
+            "b_values": [0, 1500],  # slightly higher for smaller axons
             "b_values_noddi": [0, 1000, 3000],
-            "n_directions":   60,               # smaller brain → need more directions
-            "voxel_mm":       1.0,              # 1mm isotropic standard at 3T
+            "n_directions": 60,  # smaller brain → need more directions
+            "voxel_mm": 1.0,  # 1mm isotropic standard at 3T
         },
         "asl": {
-            "pld_s":  1.2,   # shorter — smaller brain, faster bolus arrival
-            "tau_s":  1.5,
-            "model":  "pcasl",
+            "pld_s": 1.2,  # shorter — smaller brain, faster bolus arrival
+            "tau_s": 1.5,
+            "model": "pcasl",
         },
     },
     "rodent": {
         "dwi": {
-            "b_values":      [0, 1000],        # similar to human (axon size similar)
+            "b_values": [0, 1000],  # similar to human (axon size similar)
             "b_values_noddi": [0, 1000, 3000],
-            "n_directions":   30,
-            "voxel_mm":       0.25,             # 250µm isotropic typical at 9.4T
+            "n_directions": 30,
+            "voxel_mm": 0.25,  # 250µm isotropic typical at 9.4T
         },
         "asl": {
-            "pld_s":  0.3,   # very short — small brain
-            "tau_s":  1.5,   # longer label to compensate low alpha
-            "model":  "pasl", # pCASL more difficult in rodents; PASL still common
+            "pld_s": 0.3,  # very short — small brain
+            "tau_s": 1.5,  # longer label to compensate low alpha
+            "model": "pasl",  # pCASL more difficult in rodents; PASL still common
         },
     },
 }
@@ -521,6 +511,7 @@ ACQUISITION_PARAMS: dict[str, dict] = {
 # ============================================================================
 # Master parameter getter
 # ============================================================================
+
 
 def get_species_params(species: str, field_T: float = 3.0) -> dict:
     """
@@ -549,12 +540,9 @@ def get_species_params(species: str, field_T: float = 3.0) -> dict:
         'species'     : Species label
     """
     if species not in ASL_CONSTANTS:
-        raise ValueError(
-            f"Unknown species '{species}'. Choose from: "
-            f"{list(ASL_CONSTANTS.keys())}"
-        )
+        raise ValueError(f"Unknown species '{species}'. Choose from: {list(ASL_CONSTANTS.keys())}")
 
-    asl   = get_asl_constants(species, field_T, model="pcasl")
+    asl = get_asl_constants(species, field_T, model="pcasl")
     noddi = NODDI_CONSTANTS[species].copy()
 
     # Relaxivity interpolation
@@ -580,7 +568,7 @@ def get_species_params(species: str, field_T: float = 3.0) -> dict:
 
     # Template selection
     if species == "rodent":
-        template_key = "rodent_mouse"   # default to mouse; user can select rat
+        template_key = "rodent_mouse"  # default to mouse; user can select rat
     else:
         template_key = species
     template_info = SPECIES_TEMPLATES.get(template_key, {})
@@ -591,24 +579,25 @@ def get_species_params(species: str, field_T: float = 3.0) -> dict:
     acq = ACQUISITION_PARAMS.get(species, {})
 
     return {
-        "asl":         asl,
+        "asl": asl,
         "dce": {
-            "relaxivity":         round(relax, 2),
+            "relaxivity": round(relax, 2),
             "aif_recommendation": DCE_AIF_RECOMMENDATION[species],
         },
-        "noddi":       noddi,
-        "tissue":      tissue,
+        "noddi": noddi,
+        "tissue": tissue,
         "corrections": n4,
-        "template":    template_info,
+        "template": template_info,
         "acquisition": acq,
-        "field_T":     field_T,
-        "species":     species,
+        "field_T": field_T,
+        "species": species,
     }
 
 
 # ============================================================================
 # Helper: field-strength interpolation
 # ============================================================================
+
 
 def _interp_field(table: dict, field_T: float, label: str = "") -> float:
     """Linearly interpolate a {field_T: value} dict at an arbitrary field."""

@@ -34,7 +34,7 @@ brain: Optimization for clinical usage. Magn Reson Med 60(2):320-329.
 
 Quick start
 -----------
-    from mri_suite.processing.synthetic_mri import SyntheticMRI
+    from mri_suite.simulation.synthetic_mri import SyntheticMRI
 
     # Build from existing quantitative maps
     syn = SyntheticMRI.from_maps(
@@ -85,7 +85,7 @@ from scipy.optimize import curve_fit
 from tqdm import tqdm
 
 from mri_suite.core.io import load_ants, to_ants
-from mri_suite.processing.species_params import get_tissue_relaxation as _sp_get_tissue
+from mri_suite.core.species_params import get_tissue_relaxation as _sp_get_tissue
 
 logger = logging.getLogger(__name__)
 

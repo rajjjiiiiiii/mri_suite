@@ -136,7 +136,7 @@ def test_mtr(tmp_path):
 # ── array-only modules: geometry passed explicitly ──────────────────────────
 
 def test_thermometry_geometry_param(tmp_path):
-    from mri_suite.methods.mri_thermometry import compute_prf_temperature
+    from mri_suite.mapping.thermometry.mri_thermometry import compute_prf_temperature
     ref = write_input(tmp_path / "ref.nii.gz", np.zeros(SHAPE))
     phase = rng.uniform(-0.1, 0.1, SHAPE)
     compute_prf_temperature(phase, np.zeros(SHAPE), te_s=0.01, b0_T=3.0,
@@ -145,7 +145,7 @@ def test_thermometry_geometry_param(tmp_path):
 
 
 def test_hyperpolarized_geometry_param(tmp_path):
-    from mri_suite.methods.hyperpolarized_mri import fit_kPL, simulate_hp_exchange
+    from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import fit_kPL, simulate_hp_exchange
     sim = simulate_hp_exchange(kPL=0.05, n_timepoints=20, tr_s=2.0)
     pyr = np.broadcast_to(sim["pyruvate_signal"], (2, 2, 1, sim["pyruvate_signal"].size)).copy()
     lac = np.broadcast_to(sim["lactate_signal"], (2, 2, 1, sim["lactate_signal"].size)).copy()
@@ -177,7 +177,7 @@ def test_group_analysis_geometry_param(tmp_path):
 
 def test_without_geometry_arrays_keep_old_default(tmp_path):
     """Array-only calls without geometry behave as before (1 mm, origin 0)."""
-    from mri_suite.methods.mri_thermometry import compute_prf_temperature
+    from mri_suite.mapping.thermometry.mri_thermometry import compute_prf_temperature
     compute_prf_temperature(np.zeros(SHAPE), np.zeros(SHAPE), te_s=0.01, b0_T=3.0,
                             outdir=str(tmp_path / "out"))
     (m,) = (tmp_path / "out").glob("*.nii.gz")

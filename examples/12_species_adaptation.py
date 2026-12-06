@@ -71,7 +71,7 @@ Workflow for each section
 import numpy as np
 
 # ── Central parameter lookup ──────────────────────────────────────────────────
-from mri_suite.processing.species_params import (
+from mri_suite.core.species_params import (
     get_species_params,
     get_asl_constants,
     get_tissue_relaxation,
@@ -85,14 +85,14 @@ from mri_suite.processing.species_params import (
 from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
 from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
 from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1, calculate_t2
-from mri_suite.processing.corrections_mri import correct_bias_field
-from mri_suite.processing.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
-from mri_suite.io.registration import (
+from mri_suite.preprocessing.corrections_mri import correct_bias_field
+from mri_suite.simulation.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+from mri_suite.registration.registration import (
     register_to_species_template,
     extract_atlas_rois_species,
     SPECIES_TEMPLATE_INFO,
 )
-from mri_suite.processing.segmentation_ml import (
+from mri_suite.segmentation.segmentation_ml import (
     segment_brain,
     segment_rodent_brain,
     segment_mouse_parcellation,

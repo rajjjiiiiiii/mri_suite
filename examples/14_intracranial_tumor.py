@@ -111,7 +111,7 @@ print("=" * 60)
 # Preferred: BraTS deep-learning segmentation
 # (requires `uv sync --extra dl` and antspynet)
 try:
-    from mri_suite.processing.segmentation_ml import segment_tumor
+    from mri_suite.segmentation.segmentation_ml import segment_tumor
     brats_result = segment_tumor(
         flair_image  = FLAIR,
         t1_image     = T1W,

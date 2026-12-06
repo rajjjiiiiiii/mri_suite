@@ -50,9 +50,9 @@ PLoS One 8(9):e71996.
 
 Quick start
 -----------
-    from mri_suite.methods.hyperpolarized_mri import simulate_hp_exchange, fit_kPL
-    from mri_suite.methods.hyperpolarized_mri import compute_apparent_exchange_rate
-    from mri_suite.methods.hyperpolarized_mri import correct_t1_relaxation, HPResult
+    from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import simulate_hp_exchange, fit_kPL
+    from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import compute_apparent_exchange_rate
+    from mri_suite.mapping.hyperpolarized.hyperpolarized_mri import correct_t1_relaxation, HPResult
 
     # Simulate
     sim = simulate_hp_exchange(kPL=0.05, n_timepoints=20, tr_s=3.0)

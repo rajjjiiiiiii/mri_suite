@@ -83,7 +83,7 @@ import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 from pathlib import Path
 
-from mri_suite.processing.segmentation_ml import (
+from mri_suite.segmentation.segmentation_ml import (
     segment_brain,
     segment_brain_mask,
     segment_tissues,
@@ -324,7 +324,7 @@ for region, vol in sorted(dkt["volumes_mm3"].items(), key=lambda x: -x[1])[:5]:
     print(f"  {region:40s}: {vol:.0f} mm³")
 
 # Extract parameter map values per DKT region (in T1w space)
-from mri_suite.io.registration import extract_atlas_rois
+from mri_suite.registration.registration import extract_atlas_rois
 kt_map     = ants.image_read("data/sub01_Ktmap.nii.gz").numpy()
 roi_values = extract_atlas_rois(
     kt_map,
@@ -472,7 +472,7 @@ print(f"Input spacing:  {ants.image_read(T1W).spacing[:3]}")
 print(f"Output spacing: {sr['output_spacing']}")
 
 # Typical workflow: SR → N4 → Atropos → DKT
-from mri_suite.processing.corrections_mri import correct_bias_field
+from mri_suite.preprocessing.corrections_mri import correct_bias_field
 n4_on_sr = correct_bias_field(sr["super_resolved_path"], outdir=OUTDIR)
 # Then run segment_tissues(n4_on_sr["corrected_image"], ...)
 

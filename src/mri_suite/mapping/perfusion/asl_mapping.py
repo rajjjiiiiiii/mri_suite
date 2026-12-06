@@ -70,7 +70,7 @@ from tqdm import tqdm
 # For NHP or rodent studies, always supply species-appropriate values via
 # acq_params.  The easiest way:
 #
-#   from mri_suite.processing.species_params import get_asl_constants
+#   from mri_suite.core.species_params import get_asl_constants
 #   c = get_asl_constants("nhp", field_T=3.0)
 #   out = calculate_cbf(image, acq_params={
 #       "t1b_s": c["t1b_s"], "alpha": c["alpha"],
@@ -92,7 +92,7 @@ __all__ = [
 # this module stays in sync with the central constant table.
 # Callers should override via acq_params['t1b_s'] for other species/fields.
 from mri_suite.core.io import load_ants, save_nifti
-from mri_suite.processing.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
+from mri_suite.core.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
 
 logger = logging.getLogger(__name__)
 

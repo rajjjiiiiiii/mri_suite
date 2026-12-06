@@ -792,7 +792,7 @@ def _run_qc(args: argparse.Namespace) -> None:
     if arr.ndim == 3:
         arr = arr[:, :, 0]
 
-    mod = importlib.import_module("mri_suite.processing.phantom_qc")
+    mod = importlib.import_module("mri_suite.qc.phantom_qc")
     report = mod.acr_phantom_report(
         image=arr,
         voxel_size_mm=args.voxel_size_mm,
@@ -826,7 +826,7 @@ def _run_thermometry(args: argparse.Namespace) -> None:
     ref_img = ants.image_read(args.reference)
     ref_arr = ref_img.numpy()
 
-    mod = importlib.import_module("mri_suite.methods.mri_thermometry")
+    mod = importlib.import_module("mri_suite.mapping.thermometry.mri_thermometry")
     result = mod.compute_prf_temperature(
         phase_series=phase_arr,
         phase_reference=ref_arr,
@@ -863,7 +863,7 @@ def _run_tractography(args: argparse.Namespace) -> None:
     # Convert to mm
     seeds_mm = seed_vox * np.array(voxel_size)
 
-    mod = importlib.import_module("mri_suite.methods.tractography")
+    mod = importlib.import_module("mri_suite.analysis.tractography")
     streamlines = mod.generate_streamlines(
         pev_field=pev_arr,
         fa_map=fa_arr,
