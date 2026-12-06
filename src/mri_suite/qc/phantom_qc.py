@@ -28,7 +28,7 @@ ACR Pass/Fail Criteria
 Quick start
 -----------
     import numpy as np
-    from mri_suite.processing.phantom_qc import measure_snr, measure_image_uniformity, acr_phantom_report
+    from mri_suite.qc.phantom_qc import measure_snr, measure_image_uniformity, acr_phantom_report
 
     # Load your phantom image as a 2-D NumPy array (single slice)
     image = np.load("acr_slice1.npy")

@@ -20,7 +20,7 @@ All maps are returned in Hz unless otherwise specified.  To convert:
 
 Quick start
 -----------
-    from mri_suite.fieldmaps.b0_mapping import dual_echo_gre, b0_stats
+    from mri_suite.mapping.fieldmaps.b0_mapping import dual_echo_gre, b0_stats
 
     out = dual_echo_gre(
         te1_mag  = "sub01_TE1_mag.nii.gz",

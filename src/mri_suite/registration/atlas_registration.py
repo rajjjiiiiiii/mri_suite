@@ -41,7 +41,7 @@ Quick start
 -----------
 ::
 
-    from mri_suite.io.atlas_registration import AtlasRegistration
+    from mri_suite.registration.atlas_registration import AtlasRegistration
 
     ar = AtlasRegistration(
         subject_id  = "sub01",
@@ -113,7 +113,7 @@ from mri_suite.core.io import to_ants
 # ---------------------------------------------------------------------------
 # Import suite registration primitives
 # ---------------------------------------------------------------------------
-from mri_suite.io.registration import (
+from mri_suite.registration.registration import (
     apply_transform,
     register_to_template,
 )

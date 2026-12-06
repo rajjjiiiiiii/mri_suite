@@ -72,7 +72,7 @@ class TestLazyExports:
         assert getattr(mri_suite, name) is not None
 
     def test_renamed_export(self):
-        from mri_suite.fieldmaps.b0_mapping import hz_to_ppm
+        from mri_suite.mapping.fieldmaps.b0_mapping import hz_to_ppm
 
         assert mri_suite.b0_hz_to_ppm is hz_to_ppm
 

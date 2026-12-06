@@ -24,7 +24,7 @@ Physics background
   TIs yields T1 per voxel.  Uncertainty in T1 arises from thermal noise,
   physiological motion, and B1 field inhomogeneity.
 
-  All CI functions in mri_suite.methods.uncertainty are model-agnostic: you
+  All CI functions in mri_suite.analysis.uncertainty are model-agnostic: you
   supply a ``fit_fn(x, y) -> float`` that fits one voxel and returns the
   parameter of interest (here: T1 from a 2-parameter IR fit).
 
@@ -102,7 +102,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 from scipy.optimize import curve_fit
 
-from mri_suite.methods.uncertainty import (
+from mri_suite.analysis.uncertainty import (
     bootstrap_parameter_ci,
     monte_carlo_parameter_ci,
     voxelwise_bootstrap_ci,

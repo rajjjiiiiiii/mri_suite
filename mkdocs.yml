@@ -64,24 +64,29 @@ nav:
       - Methods: guide/methods.md
       - Versioning, provenance and releases: guide/versioning.md
       - Testing and reference data: guide/testing.md
-      - Upgrading from 2.0: guide/migration.md
+      - Upgrading: guide/migration.md
       - Known limitations: guide/limitations.md
       - References: guide/references.md
   - API reference:
       - Core: api/core.md
       - Pipelines: api/pipeline.md
+      - Input / output: api/io.md
+      - Registration: api/registration.md
+      - Preprocessing: api/preprocessing.md
       - Relaxometry: api/relaxometry.md
       - Diffusion: api/diffusion.md
       - Perfusion: api/perfusion.md
+      - DCE-MRI: api/dce.md
       - MT and CEST: api/exchange.md
       - Spectroscopy: api/spectroscopy.md
       - Body: api/body.md
       - Susceptibility: api/susceptibility.md
-      - DCE-MRI: api/dce.md
       - Field maps: api/fieldmaps.md
-      - Processing: api/processing.md
+      - Hyperpolarized 13C: api/hyperpolarized.md
+      - Thermometry: api/thermometry.md
+      - Segmentation: api/segmentation.md
+      - Simulation: api/simulation.md
       - Analysis: api/analysis.md
+      - Quality control: api/qc.md
       - Clinical: api/clinical.md
-      - Input / output: api/io.md
-      - Methods: api/methods.md
   - Changelog: changelog.md

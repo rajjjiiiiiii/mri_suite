@@ -72,7 +72,7 @@ parallel expansion, replace the loop with a joblib.Parallel call:
 Quick start
 -----------
     import numpy as np
-    from mri_suite.methods.tractography import (extract_primary_eigenvector,
+    from mri_suite.analysis.tractography import (extract_primary_eigenvector,
                                generate_streamlines, bundle_statistics)
 
     # tensor_array: (x,y,z,6) — [Dxx,Dxy,Dxz,Dyy,Dyz,Dzz]

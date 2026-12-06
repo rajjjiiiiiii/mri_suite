@@ -55,7 +55,7 @@ guidance of thermotherapy. J Magn Reson Imaging 12(4):525-33.
 Quick start
 -----------
     import numpy as np
-    from mri_suite.methods.mri_thermometry import (
+    from mri_suite.mapping.thermometry.mri_thermometry import (
         compute_prf_temperature,
         compute_t1_temperature,
         apply_referenceless_correction,

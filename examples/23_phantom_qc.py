@@ -102,7 +102,7 @@ import matplotlib
 matplotlib.use("Agg")   # headless — no display required
 import matplotlib.pyplot as plt
 
-from mri_suite.processing.phantom_qc import (
+from mri_suite.qc.phantom_qc import (
     # Individual measurements
     measure_snr,
     measure_geometric_accuracy,

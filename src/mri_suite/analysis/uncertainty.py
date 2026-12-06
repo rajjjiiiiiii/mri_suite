@@ -30,9 +30,9 @@ Gaussian error propagation
 
 Quick start
 -----------
-    from mri_suite.methods.uncertainty import bootstrap_parameter_ci, monte_carlo_parameter_ci
-    from mri_suite.methods.uncertainty import voxelwise_bootstrap_ci, propagate_uncertainty
-    from mri_suite.methods.uncertainty import UncertaintyResult
+    from mri_suite.analysis.uncertainty import bootstrap_parameter_ci, monte_carlo_parameter_ci
+    from mri_suite.analysis.uncertainty import voxelwise_bootstrap_ci, propagate_uncertainty
+    from mri_suite.analysis.uncertainty import UncertaintyResult
     import numpy as np
 
     # Simple monoexponential T2 decay fit

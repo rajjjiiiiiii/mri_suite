@@ -10,7 +10,7 @@ import math
 import numpy as np
 import pytest
 
-from mri_suite.methods.mri_thermometry import (
+from mri_suite.mapping.thermometry.mri_thermometry import (
     ThermometryResult,
     apply_referenceless_correction,
     compute_prf_temperature,
