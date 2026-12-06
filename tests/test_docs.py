@@ -8,7 +8,6 @@ from pathlib import Path
 import pytest
 
 import mri_suite
-from mri_suite._compat import MOVED_MODULES
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -21,8 +20,6 @@ def _public_modules() -> set[str]:
     mods = set()
     for f in SRC.rglob("*.py"):
         if f.name in ("__init__.py", "__main__.py") or f.stem.startswith("_"):
-            continue
-        if "alias_module(__name__)" in f.read_text():
             continue
         mods.add("mri_suite." + ".".join(f.relative_to(SRC).with_suffix("").parts))
     return mods
@@ -47,7 +44,13 @@ def test_readme_sections_used_by_docs_exist():
             )
 
 
-def test_migration_table_lists_every_moved_module():
+def test_migration_table_points_at_real_modules():
+    """Every 2.0 path in the upgrade table is gone; every new path exists."""
+    import importlib.util
+
     text = (DOCS / "guide" / "migration.md").read_text()
-    for old, new in MOVED_MODULES.items():
-        assert f"| `{old}` | `{new}` |" in text, f"migration.md is missing {old}"
+    rows = re.findall(r"^\| `(mri_suite\.[\w.]+)` \| `(mri_suite\.[\w.]+)` \|$", text, re.M)
+    assert len(rows) == 13
+    for old, new in rows:
+        assert importlib.util.find_spec(old) is None, f"{old} should no longer import"
+        assert importlib.util.find_spec(new) is not None, f"{new} does not exist"
