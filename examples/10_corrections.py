@@ -267,6 +267,12 @@ out_b0 = correct_b0_distortion(
 #     fieldmap="data/sub01_fmap_rad_s.nii.gz",
 #     phase_encoding_dir="j",
 # )
+# With neither, register the EPI to the subject's T1w along the PE axis
+# (fieldmap-less "SyN-SDC"; least accurate, but better than no correction):
+# out_b0 = correct_b0_distortion(
+#     DTI, outdir=OUTDIR, method="syn",
+#     t1w="data/sub01_T1w.nii.gz", phase_encoding_dir="j",
+# )
 
 print(f"B0 corrected → {out_b0['corrected_image']}")
 print(f"Fieldmap Hz  → {out_b0.get('fieldmap_hz', 'N/A')}")

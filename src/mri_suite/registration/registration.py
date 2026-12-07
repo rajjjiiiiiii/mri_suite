@@ -58,6 +58,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +83,25 @@ __all__ = [
     "extract_atlas_rois_species",
     "SPECIES_TEMPLATE_INFO",
 ]
+
+def _save_composites(result: dict, fwd_path: str, inv_path: str | None = None) -> None:
+    """Copy the composite transform files of an ``ants.registration`` run.
+
+    The run must use ``write_composite_transform=True``, so that the whole
+    transform chain (affine stages and any SyN warp) is a single HDF5 file
+    each way.  Copying only ``fwdtransforms[0]`` keeps just the first stage
+    (for SyN, the warp without the affine) and, renamed to ``.h5``, it cannot
+    even be read back.
+    """
+    fwd, inv = result["fwdtransforms"], result["invtransforms"]
+    fwd = fwd[0] if isinstance(fwd, (list, tuple)) else fwd
+    inv = inv[0] if isinstance(inv, (list, tuple)) else inv
+    if not str(fwd).endswith(".h5"):
+        raise RuntimeError(f"ANTs did not write a composite transform: {fwd!r}")
+    shutil.copy(fwd, fwd_path)
+    if inv_path is not None:
+        shutil.copy(inv, inv_path)
+
 
 def _bids_name(
     outdir:     str,
@@ -153,29 +174,25 @@ def register_to_template(
         verbose            = verbose,
     )
     if moving_mask is not None:
-        kwargs["moving_image_mask"] = ants.image_read(moving_mask)
+        kwargs["moving_mask"] = ants.image_read(moving_mask)
 
     logger.info(f"[registration] Registering {Path(moving_image).name} → {space_label} …")
-    result = ants.registration(**kwargs)
+    with tempfile.TemporaryDirectory() as tmp:
+        result = ants.registration(
+            **kwargs, write_composite_transform=True,
+            outprefix=os.path.join(tmp, "reg_"),
+        )
+        fwd_xfm = str(_bids_name(outdir, subject_id, space_label,
+                                  "from-T1w_to-" + space_label + "_xfm", ".h5"))
+        inv_xfm = str(_bids_name(outdir, subject_id, space_label,
+                                  "from-" + space_label + "_to-T1w_xfm", ".h5"))
+        _save_composites(result, fwd_xfm, inv_xfm)
 
     # Write BIDS output
     img_ext    = ".nii.gz"
     img_suffix = Path(moving_image).name.split(".")[0].split("_")[-1]
     out_img    = _bids_name(outdir, subject_id, space_label, img_suffix, img_ext)
     result["warpedmovout"].to_file(str(out_img))
-
-    # Copy transforms
-    fwd_xfm = str(_bids_name(outdir, subject_id, space_label,
-                              "from-T1w_to-" + space_label + "_xfm", ".h5"))
-    inv_xfm = str(_bids_name(outdir, subject_id, space_label,
-                              "from-" + space_label + "_to-T1w_xfm", ".h5"))
-
-    # ANTs returns a list of transform files; copy the composite
-    import shutil
-    if result["fwdtransforms"]:
-        shutil.copy(result["fwdtransforms"][0], fwd_xfm)
-    if result["invtransforms"]:
-        shutil.copy(result["invtransforms"][0], inv_xfm)
 
     # Write JSON sidecar
     sidecar = {
@@ -261,23 +278,22 @@ def register_longitudinal(
         )
 
     logger.info(f"[registration] Longitudinal: {fu_label} → {bl_label} …")
-    result = ants.registration(
-        fixed             = fixed,
-        moving            = moving,
-        type_of_transform = type_of_transform,
-        verbose           = verbose,
-    )
+    xfm_out = Path(outdir) / f"sub-{subject_id}_from-{fu_label}_to-{bl_label}_xfm.h5"
+    with tempfile.TemporaryDirectory() as tmp:
+        result = ants.registration(
+            fixed             = fixed,
+            moving            = moving,
+            type_of_transform = type_of_transform,
+            verbose           = verbose,
+            write_composite_transform = True,
+            outprefix         = os.path.join(tmp, "reg_"),
+        )
+        _save_composites(result, str(xfm_out))
 
     # Registered follow-up
     fu_stem = Path(followup_image).name.split(".")[0]
     out_fu  = Path(outdir) / f"sub-{subject_id}_ses-{fu_label}_reg-to-{bl_label}_{fu_stem}.nii.gz"
     result["warpedmovout"].to_file(str(out_fu))
-
-    # Transform
-    import shutil
-    xfm_out = Path(outdir) / f"sub-{subject_id}_from-{fu_label}_to-{bl_label}_xfm.h5"
-    if result["fwdtransforms"]:
-        shutil.copy(result["fwdtransforms"][0], str(xfm_out))
 
     # Difference map (follow-up - baseline after registration)
     diff     = result["warpedmovout"].numpy() - fixed.numpy()
