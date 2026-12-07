@@ -455,7 +455,10 @@ def foreground_mask(
     mask = data > threshold
     st = ndimage.generate_binary_structure(3, 1)
     if closing:
-        mask = ndimage.binary_closing(mask, st, iterations=closing, border_value=0)
+        # pad first: closing's erosion would otherwise treat the outside of the
+        # volume as background and strip an object that touches the edge
+        c = int(closing)
+        mask = ndimage.binary_closing(np.pad(mask, c), st, iterations=c)[c:-c, c:-c, c:-c]
     if fill_holes:
         mask = ndimage.binary_fill_holes(mask)
         for ax in range(3):  # holes that touch the volume edge in 3-D

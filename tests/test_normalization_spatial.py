@@ -358,6 +358,15 @@ def test_foreground_mask_keeps_dark_interior_drops_specks(tmp_path):
     assert eroded.sum() < m.sum()
 
 
+def test_foreground_mask_keeps_object_touching_volume_edge():
+    img = np.zeros((40, 40, 10))
+    img[10:30, 10:30, :] = 100.0  # fills z completely (thin-slab acquisition)
+    img += np.random.default_rng(7).normal(0, 1, img.shape) ** 2
+    for closing in (0, 1, 3):
+        m = foreground_mask(img, closing=closing)["mask"]
+        assert m.sum(axis=(0, 1)).tolist() == [400] * 10
+
+
 # --- phase unwrapping ----------------------------------------------------------
 
 
