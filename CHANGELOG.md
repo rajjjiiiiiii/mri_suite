@@ -13,6 +13,57 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **EPI distortion correction** (`mri_suite.preprocessing.distortion`):
+  - `correct_distortion_syn`: fieldmap-less correction ("SyN-SDC", Wang et
+    al. 2017; the approach fMRIPrep uses) for EPI with neither a field map nor
+    a reverse phase-encode scan.  The EPI is registered to the subject's T1w
+    with SyN restricted to the phase-encode axis; the warp, its Jacobian and
+    an estimated field map (Hz) are returned.  On a synthetic head with a
+    3-voxel frontal distortion the shift is recovered to 0.2 voxel on average
+    and an undistorted EPI gets < 0.4 voxel.  It underestimates distortion in
+    uniform tissue, where the registration has no edges to follow.
+    Also `correct_b0_distortion(method="syn", t1w=...)`.
+  - `correct_distortion_fieldmap` and `fieldmap_to_displacement`: field-map
+    correction with the phase-encode polarity, image orientation and a
+    Jacobian intensity correction; a field map on another grid is resampled.
+- **Defacing** (`mri_suite.preprocessing.defacing`): `deface_image` removes
+  the face with a plane tangent to the convex hull of the brain, moved out by
+  a buffer (Quickshear, Schimke & Hale 2011).  Computed in world coordinates,
+  so any voxel orientation works; 4-D images and masks on another grid are
+  handled; the cut is recorded in the sidecar.  The brain mask comes from the
+  caller or, with the optional antspynet, from `segment_brain_mask`.  A single
+  plane keeps the forehead and may keep parts of the orbits.
+- `examples/36_distortion_defacing_registration.py`.
+
+### Fixed
+- **Template and longitudinal registration saved unusable transforms.**
+  `register_to_template` copied only the first file ANTs returned and named it
+  `.h5`.  For SyN that is the warp without the affine, as a NIfTI that ANTs
+  then cannot read under that name; the inverse was only the affine.
+  `register_longitudinal` did the same with its transform (a renamed `.mat`,
+  also unreadable).  Warping maps with `composite_transform`, `warp_maps`,
+  `AtlasRegistration.warp_param_maps` and `warp_atlas_to_subject` therefore
+  gave misaligned results: reapplying the saved transform to the subject
+  image gave output correlating only 0.72 with the registration's own.  Both
+  functions now save real composite transforms (forward and inverse);
+  reapplying them reproduces the registration exactly.
+- **`register_to_template` ignored `moving_mask`.**  It was passed to ANTs as
+  `moving_image_mask`, which ANTs accepts and does not use; it is now passed
+  as `moving_mask`.
+- **`correct_b0_distortion(method="fieldmap")` never corrected anything.**
+  The shift was divided by the voxel size in metres and multiplied by it in
+  millimetres (500× too large for 2 mm voxels), and the displacement was saved
+  as a plain 4-D image that ANTs did not apply, so the output equalled the
+  input.  It now uses `correct_distortion_fieldmap`; on a synthetic 3-voxel
+  distortion the error falls 7×.  The Jacobian intensity correction is new,
+  and the output now changes wherever the field map is non-zero.
+
+### Changed
+- `correct_b0_distortion`: `method="synb0"`, listed in the docstring but never
+  implemented, is gone from the documentation; use `method="syn"`.  The
+  `brain_mask` argument is only used by `method="topup"`.
+
 ## [3.4.0] - 2026-12-06
 
 Phantom and intensity calibration, and 4-D motion tools (motion correction,

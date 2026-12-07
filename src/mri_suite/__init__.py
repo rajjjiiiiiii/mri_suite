@@ -6,7 +6,8 @@ Subpackages
 mri_suite.core           — shared I/O, provenance, parallel fitting, species constants
 mri_suite.io             — DICOM bridge, BIDS output
 mri_suite.registration   — template / atlas registration, atlas ROI extraction
-mri_suite.preprocessing  — corrections, denoising, normalization, calibration, motion, resampling
+mri_suite.preprocessing  — corrections, denoising, normalization, calibration, motion,
+                            distortion, defacing, resampling
 mri_suite.mapping        — quantitative maps: relaxometry, diffusion, perfusion,
                             exchange, spectroscopy, body, susceptibility, field maps,
                             hyperpolarized ¹³C, thermometry
@@ -233,9 +234,16 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "correct_gibbs_ringing",
         "correct_rician_bias",
     ],
+    "mri_suite.preprocessing.defacing": [
+        "deface_image",
+    ],
     "mri_suite.preprocessing.denoising": [
         "denoise_mppca",
         "denoise_nlmeans",
+    ],
+    "mri_suite.preprocessing.distortion": [
+        "correct_distortion_fieldmap",
+        "correct_distortion_syn",
     ],
     "mri_suite.preprocessing.calibration": [
         "apply_calibration",
