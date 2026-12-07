@@ -917,7 +917,7 @@ class TestCorrections:
     # ── Rician noise bias ─────────────────────────────────────────────────────
 
     def test_rician_vst_zero_signal(self):
-        """VST should return 0 where signal equals noise floor."""
+        """Gudbjartsson: √(M² − σ²) at the zero-signal Rician mean."""
         import tempfile
 
         from mri_suite.preprocessing.corrections_mri import correct_rician_bias
@@ -928,15 +928,15 @@ class TestCorrections:
         with tempfile.TemporaryDirectory() as tmp:
             path = str(__import__('pathlib').Path(tmp) / "test.nii.gz")
             ants.from_numpy(arr).to_file(path)
-            out = correct_rician_bias(path, sigma=sigma, outdir=tmp, method="vst")
+            out = correct_rician_bias(path, sigma=sigma, outdir=tmp, method="gudbjartsson")
             result = ants.image_read(out["corrected_image"]).numpy()
-        # VST: corrected = sqrt(max(M^2 - sigma^2, 0))
+        # corrected = sqrt(max(M^2 - sigma^2, 0))
         expected = np.sqrt(max(rician_mean**2 - sigma**2, 0.0))
         assert np.allclose(result, expected, atol=0.5), \
             f"Rician VST: {result.mean():.2f} vs expected {expected:.2f}"
 
     def test_rician_vst_high_snr(self):
-        """At high SNR, VST correction should preserve signal."""
+        """At high SNR, Gudbjartsson correction should preserve signal."""
         import tempfile
 
         from mri_suite.preprocessing.corrections_mri import correct_rician_bias
@@ -946,7 +946,7 @@ class TestCorrections:
         with tempfile.TemporaryDirectory() as tmp:
             path = str(__import__('pathlib').Path(tmp) / "hi_snr.nii.gz")
             ants.from_numpy(arr).to_file(path)
-            out = correct_rician_bias(path, sigma=sigma, outdir=tmp, method="vst")
+            out = correct_rician_bias(path, sigma=sigma, outdir=tmp, method="gudbjartsson")
             result = ants.image_read(out["corrected_image"]).numpy()
         expected = np.sqrt(signal**2 - sigma**2)
         assert abs(result.mean() - expected) / expected < 0.01, \

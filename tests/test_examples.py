@@ -203,7 +203,7 @@ def test_example_matches_api(src):
 
 
 # Examples that build their own synthetic data run in full.
-SELF_CONTAINED = ["30_cli_usage.py", "32_cohort_pipeline.py"]
+SELF_CONTAINED = ["30_cli_usage.py", "32_cohort_pipeline.py", "33_denoising.py"]
 
 
 @pytest.mark.slow
