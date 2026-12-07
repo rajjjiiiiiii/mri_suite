@@ -1,4 +1,4 @@
-"""The examples and the notebook stay in step with the API.
+"""The examples, the notebook and the README's code samples stay in step with the API.
 
 Most examples read the user's own scans, so they cannot run in CI.  Instead
 this checks them statically against the installed package:
@@ -69,7 +69,34 @@ def _notebook(path: Path) -> Source:
     return Source(path.name, ast.parse("\n".join(lines)), where)
 
 
-SOURCES = [_example(p) for p in EXAMPLES] + [_notebook(p) for p in NOTEBOOKS]
+def _readme(path: Path) -> Source:
+    """All ```python blocks of a Markdown file as one module, like notebook cells."""
+    lines: list[str] = []
+    origin: list[int] = []  # per line: line number in the Markdown file
+    block = False
+    for n, line in enumerate(path.read_text().splitlines(), 1):
+        fence = line.strip()
+        if not block and fence == "```python":
+            block = True
+            continue
+        if block and fence == "```":
+            block = False
+            lines.append("")
+            origin.append(n)
+            continue
+        if block:
+            lines.append(line)
+            origin.append(n)
+
+    return Source(path.name, ast.parse("\n".join(lines)), lambda k: f"{path.name}:{origin[k - 1]}")
+
+
+README = ROOT / "README.md"
+SOURCES = (
+    [_example(p) for p in EXAMPLES]
+    + [_notebook(p) for p in NOTEBOOKS]
+    + ([_readme(README)] if README.exists() else [])
+)
 
 
 def _guarded_imports(tree: ast.Module) -> set[int]:

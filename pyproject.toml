@@ -1,9 +1,28 @@
 [project]
 name = "mri-suite"
 dynamic = ["version"]  # single source of truth: git tags (vX.Y.Z) via hatch-vcs
-description = "Unified MRI quantitative mapping suite: relaxometry (T1/T2/T1rho), diffusion (DWI/DTI/DKI/NODDI/FWE-DTI), DCE-MRI, ASL perfusion, qMT, MRS, fMRI (task GLM, ALFF, ReHo, seed FC), and spatial normalisation"
+description = "Quantitative MRI suite: relaxometry, diffusion, perfusion (DCE/DSC/ASL), MT/CEST, MRS, QSM and field maps, body and cardiac mapping, fMRI, preprocessing (corrections, denoising, normalization, motion, distortion, defacing), registration and cohort pipelines"
 readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
 requires-python = ">=3.12,<3.14"  # <3.14: antspyx<0.6 cap conflicts with antspynet on Py3.14/Win
+keywords = [
+    "MRI", "quantitative MRI", "neuroimaging", "medical imaging", "relaxometry",
+    "diffusion MRI", "perfusion", "DCE-MRI", "ASL", "QSM", "fMRI", "preprocessing",
+    "denoising", "registration", "NIfTI", "BIDS",
+]
+classifiers = [
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Healthcare Industry",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+    "Topic :: Scientific/Engineering :: Image Processing",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+]
 
 dependencies = [
     # ── Core numerics ───────────────────────────────────────────────────────
@@ -78,6 +97,12 @@ docs = [
     "mkdocs-material>=9.5",
     "mkdocstrings[python]>=0.26",
 ]
+
+[project.urls]
+Homepage = "https://github.com/rajjjiiiiiii/mri_suite"
+Documentation = "https://rajjjiiiiiii.github.io/mri_suite/"
+Changelog = "https://github.com/rajjjiiiiiii/mri_suite/blob/master/CHANGELOG.md"
+Issues = "https://github.com/rajjjiiiiiii/mri_suite/issues"
 
 [project.scripts]
 mri-suite = "mri_suite.__main__:main"
