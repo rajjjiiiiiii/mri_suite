@@ -160,7 +160,6 @@ from mri_suite.mapping.body.pdff_mapping import (
     fit_pdff_ideal,
     # Bias corrections
     correct_t1_bias,
-    correct_noise_bias,
     estimate_noise_sigma,
     # Uncertainty
     compute_crlb_maps,
@@ -576,38 +575,53 @@ print("\n" + "=" * 60)
 print("7. Rician noise-bias correction")
 print("=" * 60)
 
-# Rician distribution: when SNR < ~5, the magnitude of MRI signal is
-# systematically inflated because noise always adds positive energy.
-# The correction sqrt(S² − σ²) removes the additive noise bias from both
-# water and fat amplitude maps before PDFF is recomputed.
+# Magnitude noise is Rician: it adds a positive floor to every magnitude
+# echo, largest where the signal is small (e.g. opposed-phase echoes near
+# PDFF 50 %).  The floor acts on the echoes, so the correction belongs there,
+# before the fit: pass noise_sigma= to the magnitude fits and each echo is
+# corrected with sqrt(M² − σ²) (Gudbjartsson 1995).  Correcting the fitted
+# water/fat amplitudes afterwards (the deprecated correct_noise_bias) makes
+# PDFF bias larger, not smaller.  Complex fits (common phase) have no noise
+# floor: their water/fat amplitudes are real least-squares estimates.
 #
-# σ estimation strategies:
-#   (a) background_mask — provide a voxel mask known to contain only noise
-#       (air region outside the body); most accurate.
-#   (b) percentile — use the lowest <percentile>% of voxels as background;
-#       fast but less accurate near tissue boundaries.
+# σ estimation: estimate_noise_sigma uses the background air (Rayleigh
+# maximum likelihood, σ = sqrt(mean(M²)/2)); background_mask= restricts it to
+# known air.  The raw SD of background magnitude would be only ≈ 0.655σ.
 #
-# Rule of thumb: Rician correction has negligible effect (< 0.1 pp change
-# in PDFF) when liver SNR > 20.  Apply routinely when SNR < 15.
+# Rule of thumb: the correction changes PDFF by < 0.5 pp when liver SNR > 20;
+# it matters most at SNR < 15 and PDFF 20-50 %.
 
 sigma = estimate_noise_sigma(
     magnitude_image  = gre_arr,
     background_mask  = bg_mask if bg_mask.any() else None,
-    percentile       = 15.0,
 )
+print(f"\n  Background noise σ: {sigma:.2f}  (estimated from "
+      f"{'background mask' if bg_mask.any() else 'automatic background'})")
 
-result_nc = correct_noise_bias(
-    result = result_t1c,
-    sigma  = sigma,
-)
+if has_complex:
+    # The working result is the complex fit: nothing to correct.
+    result_nc = result_t1c
+    print("  Complex fit: no Rician noise floor; result unchanged.")
+else:
+    # Refit the magnitude multi-peak model on noise-corrected echoes, then
+    # apply the same T1 correction as above.
+    result_mmp_nc = fit_pdff_magnitude_multipeak(
+        multi_echo_image = gre_arr,
+        te_ms            = TE_MS,
+        b0_T             = FIELD_T,
+        mask             = liver_mask,
+        noise_sigma      = sigma,
+    )
+    result_nc = correct_t1_bias(
+        result         = result_mmp_nc,
+        flip_angle_deg = FLIP_ANGLE_DEG,
+        tr_ms          = TR_MS,
+    )
 
 pdff_nc_liver = result_nc.pdff_map[liver_mask]
-
-print(f"\n  Background noise σ: {sigma:.2f}  (estimated from "
-      f"{'background mask' if bg_mask.any() else '15th-percentile voxels'})")
-print(f"\n  PDFF before Rician correction: "
+print(f"\n  PDFF before noise correction: "
       f"{pdff_t1c_liver.mean()*100:.2f} %")
-print(f"  PDFF after  Rician correction: "
+print(f"  PDFF after  noise correction: "
       f"{pdff_nc_liver.mean()*100:.2f} %")
 print(f"  Δ PDFF: {(pdff_nc_liver.mean()-pdff_t1c_liver.mean())*100:+.3f} pp")
 print(f"\n  Flag:  result_nc.noise_corrected = {result_nc.noise_corrected}")
@@ -981,9 +995,9 @@ for subj in cohort:
         # mask_path = f"data/{sub_id}/{ses_id}_liver_mask.nii.gz"
         # gre_i     = ants.image_read(mag_path).numpy().astype(np.float32)
         # mask_i    = ants.image_read(mask_path).numpy().astype(bool)
-        # r_i = fit_pdff_multiecho(gre_i, TE_MS, mask=mask_i)
+        # r_i = fit_pdff_multiecho(gre_i, TE_MS, mask=mask_i,
+        #                        noise_sigma=estimate_noise_sigma(gre_i))
         # r_i = correct_t1_bias(r_i, flip_angle_deg=3., tr_ms=6.)
-        # r_i = correct_noise_bias(r_i, sigma=estimate_noise_sigma(gre_i))
 
         # Simulate inter-subject and longitudinal variation
         true_pdff = rng_coh.uniform(0.02, 0.40)   # subject-level PDFF

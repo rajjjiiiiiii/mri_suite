@@ -27,6 +27,9 @@ Corrections implemented
   11. Fat/water Dixon            — chemical-shift fat-water separation
   12. Physiological noise        — cardiac/respiratory signal fluctuations (fMRI)
 
+  Denoising (MP-PCA, non-local means) and noise σ estimation are in
+  :mod:`mri_suite.preprocessing.denoising`.
+
 Dependencies
 ------------
   antspyx  — N4ITK bias field correction, image registration
@@ -46,7 +49,8 @@ Tustison NJ et al. (2010). N4ITK: Improved N3 bias correction. IEEE TMI.
 Kellner E et al. (2016). Gibbs-ringing artifact removal based on local
     subvoxel-shifts. Magn Reson Med 76(5):1574-1581.
 Veraart J et al. (2016). Diffusion MRI noise mapping using random matrix theory.
-    Magn Reson Med 76(5):1582-1593.  (MP-PCA denoising / Rician correction)
+    Magn Reson Med 76(5):1582-1593.  (noise σ maps for Rician correction;
+    MP-PCA itself is in mri_suite.preprocessing.denoising)
 Jovicich J et al. (2006). Reliability in multi-site structural MRI studies:
     effects of gradient non-linearity correction on phantom and human data.
     Neuroimage 30(2):436-443.
@@ -422,99 +426,98 @@ def correct_gibbs_ringing(
 
 def correct_rician_bias(
     image:       str,
-    sigma:       float | str = "auto",
+    sigma:       float | str | np.ndarray = "auto",
     outdir:      str         = "./",
-    method:      str         = "vst",
+    method:      str         = "gudbjartsson",
 ) -> dict:
     """
     Correct the Rician noise floor bias in magnitude MRI images.
 
     Physics
     -------
-    Taking the magnitude of a complex MRI image converts Gaussian noise
-    in the real/imaginary channels to Rician noise in the magnitude.
-    The Rician distribution has a non-zero mean even when the true signal
-    is zero:
+    Taking the magnitude of a complex MRI image turns the Gaussian noise of
+    the real and imaginary channels (SD σ each) into Rician noise, which has
+    a positive mean even when the true signal A is zero:
 
-        E[|M|²] ≈ signal² + 2σ²    (non-central chi distribution)
-
-    For a single-channel acquisition this is:
-
-        E[|M|] ≈ √(signal² + σ²)   at low SNR
+        E[M²] = A² + 2σ²                    (exact)
+        E[M]  = σ√(π/2) ≈ 1.25σ   at A = 0
+        E[M]  ≈ √(A² + σ²)        at SNR = A/σ ≳ 2
 
     This positive bias:
-      - Inflates T2 estimates (shorter apparent T2 maps appear longer)
-      - Inflates ADC at high b-values (apparent diffusivity is elevated)
-      - Inflates NNLS short-T2 fractions (myelin water fraction over-estimated)
+      - inflates T2 estimates and NNLS short-T2 (myelin water) fractions
+      - inflates apparent ADC at high b-values
+      - biases PDFF from magnitude fits
 
-    Two correction methods
-    ----------------------
-    'vst' (default) — Variance Stabilising Transform (Foi 2011):
-        Transforms the Rician image so noise becomes approximately Gaussian,
-        then subtracts the noise variance and inverse-transforms.
-        Fast and analytically principled.
-        Corrected signal ≈ √(max(M² - σ², 0))
-
-    'moments' — Method of moments:
-        Estimates the true signal as:
-            signal_est = √(max(M² - 2σ², 0))
-        where the factor 2 arises from the two (real + imaginary) noise channels.
-        Simple, fast, widely used in diffusion MRI.
+    Methods
+    -------
+    'gudbjartsson' (default) — √(max(M² − σ², 0))   (Gudbjartsson & Patz 1995)
+        For raw single-acquisition data: close to unbiased per voxel for
+        SNR ≳ 2.  No single-sample formula is unbiased below that.
+    'koay' — inverts the exact Rician mean E[M | A, σ]   (Koay & Basser 2006)
+        For data that already estimate E[M]: MP-PCA-denoised or averaged
+        magnitudes.  Unbiased down to SNR ≈ 0.5 for such input.
+    'moments' — √(max(M² − 2σ², 0))
+        Unbiased for the mean of M²; per voxel it over-corrects at SNR 1-5.
+    'vst' — deprecated alias of 'gudbjartsson' (the formula it always
+        computed; it is not Foi's variance-stabilising transform).
 
     Parameters
     ----------
     image : str
         Path to 3-D or 4-D magnitude NIfTI.
-    sigma : float or 'auto'
-        Noise standard deviation.  If 'auto', estimated from the corner
-        voxels of the image (background noise region).
+    sigma : float, 'auto', array or path
+        Noise standard deviation: a number; a voxel-wise σ map (array or
+        NIfTI path, 3-D, e.g. ``denoise_mppca(...)["sigma_map"]``, which also
+        handles the spatially varying noise of parallel imaging); or 'auto',
+        estimated from the background air by
+        :func:`mri_suite.preprocessing.denoising.estimate_noise_sigma`
+        (Rayleigh maximum likelihood).
     outdir : str
     method : str
-        'vst' or 'moments'.  Default 'vst'.
+        'gudbjartsson' (default), 'koay' or 'moments'.
 
     Returns
     -------
     dict with keys:
         'corrected_image' : str
-        'sigma_used'      : float   noise σ that was applied
+        'sigma_used'      : float   noise σ that was applied (median of a σ map)
         'method'          : str
     """
+    from mri_suite.preprocessing.denoising import (
+        estimate_noise_sigma,
+        rician_bias_correct,
+    )
+
+    if method == "vst":
+        warnings.warn(
+            "correct_rician_bias(method='vst') is renamed 'gudbjartsson' (same "
+            "formula, √(M² − σ²)); 'vst' will be removed in 4.0.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        method = "gudbjartsson"
     os.makedirs(outdir, exist_ok=True)
     arr, sp, or_, meta = _load(image)
 
-    # Estimate noise σ from image corners (background)
-    if sigma == "auto":
-        # Use the four corners of each slice — these should be air/background
-        corners = []
-        for sl_arr in (arr if arr.ndim == 3 else arr[..., 0]):
-            nx, ny = sl_arr.shape[:2]
-            margin = max(nx // 10, 3)
-            corners.extend([
-                sl_arr[:margin, :margin].ravel(),
-                sl_arr[-margin:, :margin].ravel(),
-                sl_arr[:margin, -margin:].ravel(),
-                sl_arr[-margin:, -margin:].ravel(),
-            ])
-        corner_vals = np.concatenate(corners)
-        # For Rician noise in background (true signal = 0):
-        #   E[M] ≈ σ√(π/2)  →  σ ≈ mean_background / √(π/2)
-        background_mean = float(np.median(corner_vals[corner_vals >= 0]))
-        sigma_est       = background_mean / np.sqrt(np.pi / 2.0)
-        logger.info(f"[Rician] Auto σ = {sigma_est:.3f}  (from background corners)")
+    if isinstance(sigma, str) and sigma == "auto":
+        sigma_est = estimate_noise_sigma(arr)
+        sigma_arr = sigma_est
+        logger.info(f"[Rician] Auto σ = {sigma_est:.3f}  (Rayleigh ML, background air)")
+    elif isinstance(sigma, (str, Path, np.ndarray)):
+        sigma_arr = np.asarray(_load(sigma)[0] if isinstance(sigma, (str, Path)) else sigma,
+                               dtype=np.float64)
+        if sigma_arr.shape != arr.shape[:3]:
+            raise ValueError(f"sigma map shape {sigma_arr.shape} != image {arr.shape[:3]}")
+        if arr.ndim == 4:
+            sigma_arr = sigma_arr[..., None]
+        sigma_est = float(np.median(sigma_arr[sigma_arr > 0])) if (sigma_arr > 0).any() else 0.0
+        logger.info(f"[Rician] Using σ map (median {sigma_est:.3f})")
     else:
         sigma_est = float(sigma)
+        sigma_arr = sigma_est
         logger.info(f"[Rician] Using σ = {sigma_est:.3f}")
 
-    sigma2 = sigma_est ** 2
-
-    if method == "vst":
-        # VST: correct signal = √(max(M² - σ², 0))
-        corrected = np.sqrt(np.maximum(arr ** 2 - sigma2, 0.0))
-    elif method == "moments":
-        # Method of moments: subtract both noise channels
-        corrected = np.sqrt(np.maximum(arr ** 2 - 2.0 * sigma2, 0.0))
-    else:
-        raise ValueError(f"Unknown method '{method}'. Choose 'vst' or 'moments'.")
+    corrected = rician_bias_correct(arr, sigma_arr, method)
 
     out_corr = _out(outdir, image, "Rician")
     _save(corrected, sp, or_, out_corr,
@@ -1848,6 +1851,8 @@ def preprocess_dwi(
     t1w:           str | None  = None,
     blip_up:       str | None  = None,
     blip_down:     str | None  = None,
+    run_denoise:   bool        = False,
+    rician_sigma:  str         = "mppca",
     run_n4:        bool        = True,
     run_gibbs:     bool        = True,
     run_rician:    bool        = True,
@@ -1861,6 +1866,10 @@ def preprocess_dwi(
 
     Recommended pipeline order (Caruyer & Deriche 2013; Tournier et al. 2019)
     -----------------------------------------------------------------------
+    0. MP-PCA denoising       — optional (``run_denoise=True``); on raw data,
+                                before anything resamples it.  Its σ map is
+                                then used by the Rician step (Koay method,
+                                for denoised data).
     1. Gibbs ringing          — remove before Rician correction
     2. Rician noise bias      — remove before any fitting
     3. N4 bias field          — applied to b=0 volume (or T1w reference)
@@ -1883,6 +1892,16 @@ def preprocess_dwi(
         T1w image for N4 mask derivation.
     blip_up, blip_down : str or None
         b=0 volumes for topup B0 correction.
+    run_denoise : bool
+        Run MP-PCA denoising first (default False, so results match earlier
+        versions).  Recommended for most DWI (Tournier et al. 2019).
+    rician_sigma : {"mppca", "auto"}
+        σ for the Rician step after denoising.  "mppca" (default): the MP-PCA
+        σ map, which follows spatially varying noise (parallel imaging), but
+        reads low where the signal is near zero in most volumes (CSF at high
+        b, ~15 % low in simulation), leaving some floor there.  "auto": one σ
+        from the background air of the raw input, more accurate when the
+        noise is uniform (no parallel imaging).  Without ``run_denoise`` σ is always "auto".
     run_gibbs, run_n4, ... : bool
         Toggle each correction step (one ``run_<step>`` flag per step).
     phase_encoding_dir : str
@@ -1898,6 +1917,25 @@ def preprocess_dwi(
     os.makedirs(outdir, exist_ok=True)
     intermediate = {}
     current      = dwi_image
+    sigma: float | str = "auto"
+
+    if rician_sigma not in ("mppca", "auto"):
+        raise ValueError(f"rician_sigma must be 'mppca' or 'auto', got {rician_sigma!r}")
+
+    # Step 0: MP-PCA denoising (raw data, before any resampling)
+    if run_denoise:
+        from mri_suite.preprocessing.denoising import denoise_mppca, estimate_noise_sigma
+
+        if rician_sigma == "auto" and run_rician:
+            # denoising smooths the background, so it is no longer Rayleigh:
+            # estimate σ from the raw input
+            sigma = estimate_noise_sigma(_load(current)[0])
+        r = denoise_mppca(current, outdir=outdir)
+        current                       = r["denoised_path"]
+        if rician_sigma == "mppca":
+            sigma                     = r["sigma_path"]
+        intermediate["denoise"]       = current
+        intermediate["noise_sigma"]   = r["sigma_path"]
 
     # Step 1: Gibbs
     if run_gibbs:
@@ -1907,7 +1945,10 @@ def preprocess_dwi(
 
     # Step 2: Rician
     if run_rician:
-        r = correct_rician_bias(current, outdir=outdir, method="vst")
+        # MP-PCA output estimates E[M]: invert the Rician mean (Koay).  Raw
+        # data: the single-sample Gudbjartsson correction.
+        r = correct_rician_bias(current, sigma=sigma, outdir=outdir,
+                                method="koay" if run_denoise else "gudbjartsson")
         current                       = r["corrected_image"]
         intermediate["rician"]        = current
 
