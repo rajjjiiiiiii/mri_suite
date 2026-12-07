@@ -208,6 +208,7 @@ SELF_CONTAINED = [
     "32_cohort_pipeline.py",
     "33_denoising.py",
     "34_normalization_spatial.py",
+    "35_calibration_motion.py",
 ]
 
 
