@@ -1,9 +1,13 @@
 # mri-suite
 
-A quantitative MRI analysis suite: relaxometry, diffusion, perfusion,
-magnetisation transfer and CEST, spectroscopy, body and cardiac mapping, ARIA
-safety monitoring, synthetic MRI, image corrections and segmentation, with
-versioned outputs you can trace back to the code that made them.
+A quantitative MRI analysis suite: relaxometry, diffusion, perfusion (DCE, DSC,
+ASL), magnetisation transfer and CEST, spectroscopy, susceptibility and field
+mapping, body and cardiac mapping, fMRI, clinical tools (ARIA, tumours),
+preprocessing (corrections, denoising, normalization, calibration, motion,
+distortion correction, defacing), registration, segmentation and synthetic MRI,
+with versioned outputs you can trace back to the code that made them.
+
+--8<-- "README.md:research-use"
 
 - **Every output is traceable.** Maps carry a JSON sidecar with the suite
   version, git commit, parameters and input checksums.
