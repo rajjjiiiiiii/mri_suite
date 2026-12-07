@@ -2,10 +2,25 @@
 
 > Version: see `mri-suite --version` or `mri_suite.__version__` (derived from git tags). Changes: [CHANGELOG.md](CHANGELOG.md).
 
-A unified quantitative MRI analysis suite covering relaxometry, diffusion,
-perfusion, magnetisation transfer, spectroscopy, ARIA safety monitoring,
-synthetic MRI, image corrections, and deep-learning segmentation.
+A unified quantitative MRI analysis suite: relaxometry, diffusion, perfusion
+(DCE, DSC, ASL), magnetisation transfer and CEST, spectroscopy, susceptibility
+and field mapping, body and cardiac mapping, fMRI, and clinical tools (ARIA,
+tumours), with a full preprocessing toolkit (artifact corrections, denoising,
+normalization, calibration, motion, distortion correction, defacing),
+registration, deep-learning segmentation, synthetic MRI and YAML cohort
+pipelines.  Every map keeps its input's geometry and records its provenance.
 Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
+
+Documentation: [rajjjiiiiiii.github.io/mri_suite](https://rajjjiiiiiii.github.io/mri_suite/).
+
+<!-- --8<-- [start:research-use] -->
+> **Research use only.** mri-suite is research software.  It is not a medical
+> device, has not been cleared or approved by any regulator (such as the FDA, or
+> under the EU MDR), and must not be used for diagnosis, treatment or other
+> clinical decisions.  Outputs named in clinical terms (ARIA grades, steatosis
+> and iron grades, RANO response, pseudoprogression classification) are
+> research measurements, not clinical findings.
+<!-- --8<-- [end:research-use] -->
 
 ---
 
@@ -24,15 +39,20 @@ Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
   - [MR spectroscopy](#mr-spectroscopy)
   - [Synthetic MRI](#synthetic-mri)
   - [ARIA safety monitoring](#aria-safety-monitoring)
-  - [Image corrections](#image-corrections)
+  - [Preprocessing](#preprocessing)
   - [Registration and atlas ROI extraction](#registration-and-atlas-roi-extraction)
   - [Deep-learning segmentation (ANTsPyNet)](#deep-learning-segmentation-antspynet)
   - [Species adaptation](#species-adaptation)
   - [BIDS output](#bids-output)
   - [fMRI analysis](#fmri-analysis)
+- [What's new](#whats-new)
 - [Example scripts](#example-scripts)
+- [Versioning, provenance and releases](#versioning-provenance-and-releases)
 - [Testing](#testing)
 - [Dependencies](#dependencies)
+- [Known limitations](#known-limitations)
+- [References](#references)
+- [License](#license)
 
 ---
 
@@ -43,11 +63,12 @@ Managed with [uv](https://docs.astral.sh/uv/) for reproducible environments.
 # 1. Install uv
 curl -LsSf https://astral.sh/uv/install.sh | sh
 
-# 2. Clone / unzip the suite
-cd mri-suite
+# 2. Clone the suite
+git clone https://github.com/rajjjiiiiiii/mri_suite.git
+cd mri_suite
 
-# 3. Create the virtual environment and install core dependencies
-uv sync
+# 3. Create the virtual environment (core dependencies + test tools)
+uv sync --extra dev
 
 # 4. Activate the environment
 source .venv/bin/activate
@@ -65,8 +86,12 @@ Optional extras:
 uv sync --extra dl      # ANTsPyNet deep-learning segmentation (TensorFlow)
 uv sync --extra accel   # Numba JIT (NODDI speedup)
 uv sync --extra notebook  # JupyterLab
-uv sync --extra dev     # pytest, ruff, mypy
+uv sync --extra docs    # documentation site: uv run mkdocs serve
 ```
+
+Extras are not cumulative across `uv sync` calls: list every extra you want in
+one command (`uv sync --extra dev --extra docs`), or a later plain `uv sync`
+removes them.
 <!-- --8<-- [end:quickstart] -->
 
 ---
@@ -83,7 +108,8 @@ mri_suite/
   pipeline         YAML cohort pipelines (`mri-suite run`)
   io/              dicom_bridge, bids_output
   registration/    registration, atlas_registration
-  preprocessing/   corrections_mri
+  preprocessing/   corrections_mri, denoising, normalization, spatial, calibration,
+                   motion, distortion, defacing
   mapping/
     relaxometry/     t1_t2_mapping
     diffusion/       dwi_mapping, noddi_mapping
@@ -123,12 +149,23 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `noddi_mapping.py` | NODDI AMICo-style dictionary fitting | ficvf, ODI, fiso |
 | `dce/` | Full DCE-MRI pharmacokinetic pipeline | Ktrans, ve, kep, vp, IAUGCBN |
 | `asl_mapping.py` | pCASL, PASL, multi-TI CBF mapping | CBF map (mL/100g/min), ATT |
+| `dsc_mapping.py` | DSC perfusion: ΔR2\*, automatic AIF, SVD deconvolution | CBF, CBV, MTT maps |
+| `qsm_mapping.py` | QSM from multi-echo GRE phase: unwrapping, background removal, dipole inversion | χ map (ppm) |
+| `b0_mapping.py` / `b1_mapping.py` | B0 field maps (dual/triple-echo GRE, EPI) and B1+ maps (double angle, AFI, DREAM) | B0 (Hz, rad/s), B1+ ratio map |
 | `mt_mapping.py` | MTR, ihMTR, qMT two-pool fitting | MTR (%), F, kf, T2f |
 | `mrs_mapping.py` | LCModel-style MRS basis fitting | NAA, Cr, Cho concentrations and ratios |
 | `synthetic_mri.py` | Analytical contrast synthesis from T1/T2/PD | SE, IR, FLAIR, STIR, GRE, bSSFP, DWI |
 | `aria_analysis.py` | ARIA-E and ARIA-H detection and grading | Lesion masks, grade, clinical action |
-| `corrections_mri.py` | 12 MRI corrections (N4, Gibbs, eddy, Dixon…) | Corrected NIfTI series |
-| `registration.py` | ANTs normalisation, atlas ROI extraction | Warped maps, transform files, ROI CSVs |
+| `corrections_mri.py` | 12 MRI corrections (N4, Gibbs, Rician bias, distortion, eddy, Dixon…) and the `preprocess_dwi` chain | Corrected NIfTI series |
+| `denoising.py` | MP-PCA (4-D) and non-local means (3-D) denoising, noise σ from background or two scans | Denoised series, σ map |
+| `normalization.py` | Z-score, percentile, reference-tissue, WhiteStripe and Nyúl–Udupa intensity normalization | Normalized weighted images, landmark models |
+| `spatial.py` | Resample, reorient, crop/pad, Otsu foreground mask, Laplacian phase unwrapping | Regridded images, masks, unwrapped phase |
+| `calibration.py` | Phantom-based calibration of quantitative maps (NIST spheres), cross-session intensity calibration | Calibrated maps, JSON calibration record |
+| `motion.py` | Rigid motion correction of 4-D series, framewise displacement, b-vector rotation, slice-dropout detection and repair | Corrected series, motion TSV, FD, outlier masks |
+| `distortion.py` | EPI distortion correction from a field map, or without one (SyN-SDC) | Undistorted EPI, shift / field map |
+| `defacing.py` | Quickshear-style face removal before data sharing | Defaced image, removed-voxel mask |
+| `registration.py` | ANTs normalisation, longitudinal registration, atlas ROI extraction | Warped maps, composite transforms, ROI CSVs |
+| `atlas_registration.py` | `AtlasRegistration` workflow: register, warp maps, ROI table, bilateral merge, atlas to subject | ROI tables (CSV), warped maps and atlases |
 | `segmentation_ml.py` | ANTsPyNet pre-trained segmentation models | Brain mask, tissue labels, parcellations |
 | `species_params.py` | Physical constants for human / NHP / rodent | ASL, DCE, NODDI, N4 parameters |
 | `bids_output.py` | BIDS-compliant derivative output | BIDS NIfTIs + JSON sidecars |
@@ -136,6 +173,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `radiomics.py` | First-order, GLCM (Haralick), shape (IBSI), wavelet texture features | Feature dicts, `RoiRadiomics` class, CSV export |
 | `group_analysis.py` | Voxelwise t-test, permutation FWER, FDR (BH/Bonferroni), TFCE, paired change | p-maps, corrected maps, Cohen's d, effect-size labels |
 | `cest_mapping.py` | CEST/APT Z-spectrum, WASSR B0 correction, MTR_asym, Lorentzian fitting | Z-spectrum, APT* map, B0 shift, pool amplitudes |
+| `pdff_mapping.py` | PDFF from multi-echo GRE: 3-point and multi-echo Dixon, multi-peak fat, complex fits (IDEAL-T2\*), T1 and noise bias, CRLB, bootstrap CIs | PDFF, R2\*, field map, uncertainty maps |
 | `liver_mapping.py` | Hepatic PDFF (Dixon), R2\* fitting, LIC (Wood 2005; Rydahl unverified), clinical grading | PDFF map, R2\* map, LIC map, steatosis/iron grade |
 | `cardiac_mapping.py` | MOLLI/ShMOLLI T1, T2\* log-linear, ECV, AHA 16-segment bullseye | T1 map (ms), T2\* map, ECV map, polar bullseye figure |
 | `physiological_noise.py` | RETROICOR cardiac/respiratory phase, HRV, RVT, nuisance regression | Cleaned BOLD, regressor matrix, R² map |
@@ -146,8 +184,11 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `mrsi_mapping.py` | MRSI FID processing: apodisation, FFT, B0 referencing, metabolite integration | NAA/Cr/Cho maps, ratio maps, MRSIResult |
 | `uncertainty.py` | Bootstrap and Monte Carlo CIs for parameter maps, Gaussian error propagation | CI maps, bootstrap distributions, UncertaintyResult |
 | `longitudinal.py` | % change, Z-score, annualised rate, Jacobian determinant, ROI summary | Change maps, Z maps, fold/expansion masks, ROI table |
+| `intracranial_tumor.py` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics | Volumes, diameters, response category |
+| `study_summary.py` | `QuantSummary`: per-subject, per-ROI statistics from any module in one tidy CSV | Study CSV, CoV, ICC |
 | `dicom_bridge.py` | DICOM series reading, tag extraction, rescale, echo-time grouping, NIfTI write | Pixel stacks, acq-param dicts, TE-sorted volumes, NIfTI files |
-| `__main__.py` | `python -m mri_suite` CLI batch dispatcher (11 subcommands) | Runs any module from the command line with NIfTI I/O |
+| `pipeline.py` | YAML cohort pipelines over a BIDS dataset, with resume and provenance | Per-step outputs, `pipeline_summary.tsv` |
+| `__main__.py` | `mri-suite` / `python -m mri_suite` command line (12 subcommands, including `run`) | Runs any module from the command line with NIfTI I/O |
 <!-- --8<-- [end:overview] -->
 
 ---
@@ -222,10 +263,10 @@ each subject's fits share the remaining cores.
 ## Installation
 <!-- --8<-- [start:install] -->
 
-**Minimum requirements:** Python 3.12, [uv](https://docs.astral.sh/uv/)
+**Requirements:** Python 3.12 or 3.13, [uv](https://docs.astral.sh/uv/)
 
 ```bash
-uv sync                         # core (relaxometry, diffusion, DCE, ASL, MT, MRS)
+uv sync                         # core: every mapping, preprocessing and analysis module
 uv sync --extra dl              # + ANTsPyNet segmentation
 uv sync --extra accel           # + numba (NODDI 3–5× faster)
 uv sync --extra dl accel        # both
@@ -235,14 +276,14 @@ uv sync --extra docs            # + documentation site: uv run mkdocs serve
 
 **Optional system tools** (wrapped by mri-suite when available in PATH):
 
-| Tool | Used by | Install |
-|------|---------|---------|
-| FSL `topup` / `eddy_openmp` | B0 distortion, eddy correction | [fsl.fmrib.ox.ac.uk](https://fsl.fmrib.ox.ac.uk) |
-| MRtrix3 `mrdegibbs` | Gibbs ringing correction | [mrtrix.org](https://www.mrtrix.org) |
-| HCP `gradient_unwarp.py` | Gradient nonlinearity | [github.com/Washington-University/gradunwarp](https://github.com/Washington-University/gradunwarp) |
+| Tool | Used by | Without it | Install |
+|------|---------|------------|---------|
+| FSL `topup` | `correct_b0_distortion(method="topup")` | `method="fieldmap"` (measured field map) or `method="syn"` (no extra scan) | [fsl.fmrib.ox.ac.uk](https://fsl.fmrib.ox.ac.uk) |
+| FSL `eddy_openmp` | `correct_eddy_motion` | `method="ants"`: rigid motion correction with b-vector rotation | [fsl.fmrib.ox.ac.uk](https://fsl.fmrib.ox.ac.uk) |
+| MRtrix3 `mrdegibbs` | `correct_gibbs_ringing(use_mrtrix=True)` | Built-in local subvoxel-shift method (the default) | [mrtrix.org](https://www.mrtrix.org) |
+| HCP `gradient_unwarp.py` | `correct_gradient_nonlinearity(method="coefficients")` | `method="warp"` with a precomputed displacement field | [github.com/Washington-University/gradunwarp](https://github.com/Washington-University/gradunwarp) |
 
-All tools above have pure-Python fallbacks built in; FSL and MRtrix3 are
-recommended but not required.
+None is required; FSL is recommended for DWI.
 <!-- --8<-- [end:install] -->
 
 ---
@@ -253,7 +294,7 @@ recommended but not required.
 ### T1 / T2 / T1ρ / T2ρ relaxometry
 
 ```python
-from t1_t2_mapping import calculate_t1, calculate_t2, calculate_t1rho, calculate_t2rho
+from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1, calculate_t2, calculate_t1rho, calculate_t2rho
 import numpy as np
 
 # T1 — 4-parameter inversion recovery (most common clinical method)
@@ -294,11 +335,11 @@ out = calculate_t2rho("sub01_SL.nii.gz", tsl=[5, 15, 30, 60, 100])
 
 ```python
 import numpy as np
-from dwi_mapping import (
+from mri_suite.mapping.diffusion.dwi_mapping import (
     calculate_adc, calculate_ivim, calculate_dti,
     calculate_dki, calculate_fwe_dti,
 )
-from noddi_mapping import NODDIModel, calculate_noddi
+from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
 
 b_vals = np.loadtxt("sub01.bval")
 b_vecs = np.loadtxt("sub01.bvec").T   # FSL: (3,N) → transpose → (N,3)
@@ -340,9 +381,9 @@ out = calculate_noddi("sub01_NODDI.nii.gz",
 ### DCE-MRI pharmacokinetics
 
 ```python
-from pydce import DCE, init_params, get_relaxivity, StudySummary
-from pydce.aif_fitting import fit_aif
-from pydce.qc import recirculation_index, annotate_exchange_regime
+from mri_suite.dce import DCE, init_params, get_relaxivity, StudySummary
+from mri_suite.dce.aif_fitting import fit_aif
+from mri_suite.dce.qc import recirculation_index, annotate_exchange_regime
 
 params = init_params()
 
@@ -402,8 +443,8 @@ icc = summary.compute_icc("Kt")   # ICC(2,1) across subjects
 ### ASL perfusion
 
 ```python
-from asl_mapping import calculate_cbf
-from species_params import get_asl_constants
+from mri_suite.mapping.perfusion.asl_mapping import calculate_cbf
+from mri_suite.core.species_params import get_asl_constants
 
 # Single-PLD pCASL (human, 3T — Alsop et al. 2015 defaults)
 out = calculate_cbf(
@@ -445,7 +486,7 @@ out = calculate_cbf("sub01_ASL_multiTI.nii.gz", model="multi",
 ### Magnetisation transfer
 
 ```python
-from mt_mapping import calculate_mtr, calculate_ihmtr, calculate_qmt
+from mri_suite.mapping.exchange.mt_mapping import calculate_mtr, calculate_ihmtr, calculate_qmt
 
 # Simple MTR — (M0 - Msat) / M0 × 100%
 out = calculate_mtr("sub01_MT_on.nii.gz", "sub01_MT_off.nii.gz")
@@ -469,7 +510,7 @@ out = calculate_qmt(
 ### MR spectroscopy
 
 ```python
-from mrs_mapping import load_mrs_fid, fit_mrs_spectrum
+from mri_suite.mapping.spectroscopy.mrs_mapping import load_mrs_fid, fit_mrs_spectrum
 
 # Load FID (.rda, NIfTI-MRS, or .npy)
 fid, header = load_mrs_fid("sub01_voxel.rda")
@@ -487,7 +528,7 @@ result = fit_mrs_spectrum(fid, header=header, ppm_range=(0.5, 4.2))
 ### Synthetic MRI
 
 ```python
-from synthetic_mri import SyntheticMRI
+from mri_suite.simulation.synthetic_mri import SyntheticMRI
 
 # Build from quantitative maps
 syn = SyntheticMRI.from_maps(
@@ -520,8 +561,8 @@ out = syn.write_standard_contrasts("./synthetic/", subject_id="sub01")
 ### ARIA safety monitoring
 
 ```python
-from aria_analysis import ARIAAnalysis, run_aria_study
-from segmentation_ml import enhance_aria_analysis
+from mri_suite.clinical.aria_analysis import ARIAAnalysis, run_aria_study
+from mri_suite.segmentation.segmentation_ml import enhance_aria_analysis
 
 # Single subject — longitudinal (preferred)
 aria = ARIAAnalysis(
@@ -556,15 +597,23 @@ cohort_results = run_aria_study(subjects=[...], outdir="./aria_study/")
 
 ---
 
-### Image corrections
+### Preprocessing
+
+`mri_suite.preprocessing` holds artifact corrections, denoising, intensity
+normalization, spatial tools, calibration, motion and outlier handling for 4-D
+series, distortion correction and defacing.  Each function takes a NIfTI path
+(or an array), keeps the input's geometry, and with `outdir=` writes its output
+with a JSON sidecar recording what was done.
+
+#### Artifact corrections
 
 ```python
-from corrections_mri import (
+from mri_suite.preprocessing.corrections_mri import (
     correct_bias_field, correct_gibbs_ringing, correct_rician_bias,
     correct_b0_distortion, correct_eddy_motion, correct_dixon,
     correct_physiological_noise, preprocess_dwi,
 )
-from species_params import get_species_params
+from mri_suite.core.species_params import get_species_params
 
 # N4ITK bias field correction
 params = get_species_params("rodent", field_T=9.4)
@@ -573,7 +622,7 @@ out = correct_bias_field("rat01_T2w.nii.gz",
                           n_iterations=[50, 50, 50, 50])
 
 # Recommended DWI pipeline — runs in the correct order:
-# Gibbs → Rician → N4(b=0) → B0 distortion (topup) → Eddy
+# [MP-PCA] → Gibbs → Rician → N4(b=0) → B0 distortion (topup) → Eddy
 out = preprocess_dwi(
     dwi_image  = "sub01_DTI.nii.gz",
     bval_file  = "sub01_DTI.bval",
@@ -585,7 +634,8 @@ out = preprocess_dwi(
     run_rician = True,
     run_n4     = True,
     run_b0     = True,
-    run_eddy   = True,   # requires FSL eddy in PATH
+    run_eddy   = True,   # FSL eddy if in PATH, else ANTs rigid motion correction
+    run_denoise = True,  # MP-PCA first; its σ map then drives the Rician step
 )
 # out["final_dwi"], out["final_bvecs"], out["intermediate_files"]
 
@@ -604,7 +654,7 @@ out = correct_dixon([("sub01_TE1.nii.gz", 2.46),   # in-phase (ms)
 | 2 | `correct_rician_bias` | DWI (high b), T2 NNLS — **before any model fitting** |
 | 3 | `correct_bias_field` | Every anatomical acquisition — use `shrink_factor=2` for rodent |
 | 4 | `correct_gradient_nonlinearity` | Multi-site studies, radiosurgery |
-| 5 | `correct_b0_distortion` | All EPI (DWI, fMRI, DSC) |
+| 5 | `correct_b0_distortion` | All EPI (DWI, fMRI, DSC): `method="topup"`, `"fieldmap"` or `"syn"` (no extra scan) |
 | 6 | `correct_eddy_motion` | All DTI / NODDI / DKI — **last geometric correction** |
 | 7 | `correct_nyquist_ghost` | EPI when N/2 ghost visible |
 | 8 | `correct_bssfp_banding` | Balanced SSFP (cardiac, musculoskeletal) |
@@ -613,12 +663,92 @@ out = correct_dixon([("sub01_TE1.nii.gz", 2.46),   # in-phase (ms)
 | 11 | `correct_dixon` | Body MRI fat quantification |
 | 12 | `correct_physiological_noise` | BOLD fMRI (RETROICOR) |
 
+#### Denoising, normalization and spatial tools
+
+```python
+from mri_suite.preprocessing.denoising import denoise_mppca, estimate_noise_sigma
+from mri_suite.preprocessing.normalization import (
+    apply_nyul, fit_nyul_landmarks, normalize_whitestripe,
+)
+from mri_suite.preprocessing.spatial import (
+    foreground_mask, reorient_image, resample_image,
+)
+
+# Noise σ from background air (Rayleigh-corrected) and MP-PCA denoising of a 4-D series
+sigma = estimate_noise_sigma("sub01_dwi.nii.gz")
+den = denoise_mppca("sub01_dwi.nii.gz", outdir="./prep/")
+# den["denoised"], den["sigma_map"] (voxel-wise σ), den["n_components"]
+
+# WhiteStripe: normal-appearing white matter to mean 0, SD 1
+ws = normalize_whitestripe("sub01_T1w.nii.gz", mask="sub01_brainmask.nii.gz", contrast="T1")
+
+# Nyúl–Udupa: learn histogram landmarks on a cohort, then apply to each scan
+landmarks = fit_nyul_landmarks(["sub01_T2w.nii.gz", "sub02_T2w.nii.gz", "sub03_T2w.nii.gz"])
+std = apply_nyul("sub04_T2w.nii.gz", landmarks)          # std["normalized"]
+
+# Regrid, reorient and mask without deep learning
+iso = resample_image("sub01_T2w.nii.gz", voxel_size=1.0, outdir="./prep/")
+ras = reorient_image("sub01_T2w.nii.gz", "RAS", outdir="./prep/")
+head = foreground_mask("sub01_T2w.nii.gz")["mask"]     # Otsu + morphology
+```
+
+#### Calibration, motion and outliers
+
+```python
+from mri_suite.preprocessing.calibration import (
+    apply_calibration, calibrate_intensity, fit_phantom_calibration,
+)
+from mri_suite.preprocessing.motion import correct_motion, detect_outliers
+
+# Calibrate T1 maps against the NIST system phantom (built-in reference values)
+cal = fit_phantom_calibration("phantom_T1map.nii.gz", sphere_masks=sphere_masks,
+                              quantity="T1", field_T=3.0, label="scanner A")
+fixed = apply_calibration("sub01_T1map.nii.gz", cal, outdir="./cal/")
+# cal is plain JSON: save it and re-measure after hardware or software changes
+
+# Match a follow-up scan's intensities to baseline (no registration needed)
+fu = calibrate_intensity("sub01_ses-2_T2w.nii.gz", "sub01_ses-1_T2w.nii.gz")
+
+# Rigid motion correction of any 4-D series (ASL, DCE, multi-TI, multi-echo)
+mc = correct_motion("sub01_asl.nii.gz", outdir="./mc/")
+# mc["motion_params"] (mm, rad), mc["fd"] (Power 2012), <stem>_motion.tsv
+
+# Slice dropouts and outlier volumes, compared within b-shells
+out = detect_outliers("sub01_dwi.nii.gz", groups=bvals)
+```
+
+#### Distortion correction and defacing
+
+```python
+from mri_suite.preprocessing.defacing import deface_image
+from mri_suite.preprocessing.distortion import (
+    correct_distortion_fieldmap, correct_distortion_syn,
+)
+
+# With a measured field map (rad/s): shift along PE + Jacobian intensity correction
+fm = correct_distortion_fieldmap("sub01_dwi.nii.gz", "sub01_fieldmap.nii.gz",
+                                 phase_encoding_dir="j", total_readout_time=0.05)
+
+# With no field map and no reverse phase-encode scan: SyN restricted to the PE axis
+sdc = correct_distortion_syn("sub01_dwi.nii.gz", "sub01_T1w.nii.gz",
+                             phase_encoding_dir="j", total_readout_time=0.05,
+                             outdir="./sdc/")
+# sdc["corrected"], sdc["fieldmap_hz"] (check it for plausibility)
+
+# Remove the face before sharing data (keeps the brain plus a 10 mm buffer)
+dfc = deface_image("sub01_T1w.nii.gz", brain_mask="sub01_brainmask.nii.gz",
+                   outdir="./share/")
+```
+
+Prefer FSL topup when a reverse phase-encode b=0 exists, then a measured field
+map; the fieldmap-less correction is the fallback for data with neither.
+
 ---
 
 ### Registration and atlas ROI extraction
 
 ```python
-from registration import (
+from mri_suite.registration.registration import (
     register_to_species_template, extract_atlas_rois_species,
     register_longitudinal, apply_transform,
 )
@@ -672,7 +802,7 @@ Requires `uv sync --extra dl` (antspynet + TensorFlow). Model weights
 download automatically on first call and are cached in `~/.keras/`.
 
 ```python
-from segmentation_ml import (
+from mri_suite.segmentation.segmentation_ml import (
     segment_brain, segment_tissues, segment_nawm,
     segment_wmh, segment_hippocampus, compute_cortical_thickness,
     parcellate_dkt, parcellate_subcortical, segment_pvs,
@@ -723,7 +853,7 @@ aug = augment_image("train_T1w.nii.gz", segmentation="train_labels.nii.gz",
 ### Species adaptation
 
 ```python
-from species_params import get_species_params, get_tissue_relaxation
+from mri_suite.core.species_params import get_species_params, get_tissue_relaxation
 
 # Full parameter set for a species and field strength
 p = get_species_params("nhp", field_T=3.0)
@@ -755,7 +885,7 @@ wm = get_tissue_relaxation("nhp", field_T=3.0, tissue="WM")
 ### BIDS output
 
 ```python
-from bids_output import BIDSWriter
+from mri_suite.io.bids_output import BIDSWriter
 
 writer = BIDSWriter("./derivatives/qMRI/", pipeline_name="mri-suite")
 writer.write_dataset_description(name="qMRI Study", authors=["Smith, J."])
@@ -792,7 +922,7 @@ derivatives/qMRI/
 ### fMRI analysis
 
 ```python
-from fmri_analysis import BOLDPreprocessor, glm_first_level, compute_alff, compute_reho, seed_correlation
+from mri_suite.analysis.fmri_analysis import BOLDPreprocessor, glm_first_level, compute_alff, compute_reho, seed_correlation
 
 # ── Resting-state preprocessing pipeline ────────────────────────────────────
 prep = BOLDPreprocessor(
@@ -870,28 +1000,27 @@ glm_out = glm_first_level(
 
 ---
 
-## What's new in v2.0.0
+## What's new
 
-### New modules and capabilities
-- **`segmentation_ml.py`** — 14 ANTsPyNet pre-trained segmentation models: brain extraction (6 modalities), Deep Atropos six-tissue segmentation, WMH (4 models), hippocampal subfields (DeepFLASH), cortical thickness, DKT/HOA parcellation, perivascular spaces (SHIVA), brain AGE, tumour (BraTS), super-resolution, data augmentation, TOF-MRA vessels, cerebellar lobules. Mouse-specific models via `segment_rodent_brain()` and `segment_mouse_parcellation()`.
-- **`species_params.py`** — centralised physical constant tables for human, NHP (macaque), and rodent at multiple field strengths: ASL blood T1 and labelling efficiency, NODDI parallel diffusivity, DCE relaxivity and AIF recommendation, N4 shrink factor, tissue T1/T2, recommended templates and atlases.
-- **`corrections_mri.py`** — 12 retrospective corrections: N4 bias field, Gibbs ringing, Rician noise bias, gradient nonlinearity, B0 distortion (FSL topup or fieldmap), eddy current + motion, Nyquist ghost, bSSFP banding, slice timing, B0 drift, Dixon fat/water, physiological noise (RETROICOR). Convenience function `preprocess_dwi()` chains the DWI-specific subset in the correct order (Gibbs → Rician → N4 → B0 → Eddy).
-- **`aria_analysis.py`** — `enhance_aria_analysis()` now fully wires DL outputs into `ARIAAnalysis.run()` via `dl_masks`: ANTsPyNet FLAIR brain mask replaces the Otsu fallback, Deep Atropos WM label replaces the percentile NAWM estimate, and WMH segmentation is applied as a pre-existing lesion prior before ARIA-E thresholding.
-- **`synthetic_mri.py`** — `SyntheticMRI` now accepts `species` and `field_T` arguments. `null_ti()` and FLAIR/STIR auto-TI use species-specific tissue T1 values from `species_params` (e.g. NHP FLAIR TI = 2294 ms vs human 2548 ms at TR=9000 ms).
-- **Registration** — `register_to_species_template()` sets the BIDS space label automatically from species; `extract_atlas_rois_species()` has built-in partial label sets for D99 (30 NHP regions), Waxholm (20 rat regions), and DSURQE (20 mouse regions); `SPECIES_TEMPLATE_INFO` includes download URLs and atlas notes for all four species.
+Full details, including every fix that changes numerical results, are in
+[CHANGELOG.md](CHANGELOG.md).
 
-### Fixes
-- **`pydce/models.py`** — 2CXM no longer contains a duplicated inner `_conv` function. A shared `_convolve_decay(t, Cp, K)` is now used by both the Tofts and 2CXM paths, giving one convolution implementation to maintain.
-- **`segmentation_ml.py`** — `enhance_aria_analysis()` previously had a dead `_save(*shape, ...)` call that would have crashed if executed, and wired the wrong mask path into `aria_instance.brain_mask`. Both are fixed; the correct path from `segment_brain()` is now used and `aria_instance.dl_masks` is set automatically.
-- **`corrections_mri.py`** — `correct_b0_drift()` no longer returns all-zero `drift_hz` values from the registration path. It now attempts to extract the translational displacement from the ITK transform and convert to Hz using `PixelBandwidth` from the JSON sidecar; returns `nan` (not `0.0`) when the conversion is unavailable.
-- **`asl_mapping.py`** — raises `UserWarning` when `t1b_s` is not explicitly supplied, alerting users that the human 3T default (1.65 s) is being applied.
-- **All 13 top-level modules** now declare `__all__`, documenting the intended public API surface and preventing namespace pollution from wildcard imports.
+| Release | Highlights |
+|---------|-----------|
+| **3.5** | EPI distortion correction without a field map or reverse phase-encode scan (SyN-SDC) and with a field map; defacing.  Fixes: template and longitudinal registration now save usable composite transforms; `moving_mask` is used; fieldmap distortion correction works (it returned its input before). |
+| **3.4** | Phantom-based map calibration, cross-session intensity calibration; motion correction, framewise displacement, b-vector rotation and slice-dropout repair for 4-D series.  Fixes: fMRI motion parameters, DWI b-vector rotation in the ANTs eddy path. |
+| **3.3** | Intensity normalization (z-score, WhiteStripe, Nyúl–Udupa, reference tissue); resample, reorient, crop/pad, foreground mask, phase unwrapping.  Fix: QSM and B0 phase unwrapping (it did nothing). |
+| **3.2** | MP-PCA and non-local-means denoising, one shared noise estimator; Rician corrections that match the noise model. |
+| **3.1** | Modules regrouped by what they hold; 3.0 paths of moved modules still import, with a `DeprecationWarning`, until 4.0. |
+| **3.0** | Pre-2.1 flat import paths removed; reference phantoms with regression data; documentation site; PDFF and clinical-module fixes. |
 
 ---
 
+## Example scripts
+
 Example scripts in `examples/`.  Most read your own scans from `data/…`
-(set the paths at the top of each script); 30–32 build synthetic data and run
-as they are.  `notebooks/mri_suite_examples.ipynb` is a tutorial on synthetic
+(set the paths at the top of each script); 30 and 32–36 build synthetic data
+and run as they are.  `notebooks/mri_suite_examples.ipynb` is a tutorial on synthetic
 data.  CI checks every call the examples and the notebook make against the
 current API (`tests/test_examples.py`), so they cannot silently fall behind.
 
@@ -944,8 +1073,8 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 
 | Checkout state | `mri_suite.__version__` |
 |---|---|
-| exactly on tag `v2.1.0` | `2.1.0` |
-| 3 commits after `v2.1.0` | `2.1.1.dev3+g<hash>` |
+| exactly on tag `v3.5.0` | `3.5.0` |
+| 3 commits after `v3.5.0` | `3.5.1.dev3+g<hash>` |
 | uncommitted changes | `…+g<hash>.d<date>` |
 
 **Provenance.** Every CLI run writes `<outdir>/provenance_<subcommand>.json`
@@ -963,11 +1092,15 @@ save_nifti(t1_map, "out/sub-01_T1map.nii.gz", reference="sub-01_IR.nii.gz",
 
 **Releasing**
 
-1. Move the `[Unreleased]` notes in `CHANGELOG.md` under a new `[X.Y.Z]` heading.
-2. Commit, then tag: `git tag -a vX.Y.Z -m "mri-suite X.Y.Z"` and push the tag.
-3. CI builds the wheel and checks its version matches the tag.
-4. Locally, run `uv sync --reinstall-package mri-suite` after tagging so the installed
-   metadata picks up the new version (plain `uv sync` keeps the old one).
+1. In a release-notes pull request, move the `[Unreleased]` notes in
+   `CHANGELOG.md` under a new `[X.Y.Z] - date` heading and add its compare link.
+2. Merge it, then tag the merge commit: `git tag -a vX.Y.Z -m "mri-suite X.Y.Z"`,
+   and push the tag.
+3. CI builds the wheel, checks its version matches the tag, and publishes the
+   documentation site to GitHub Pages.
+4. Locally, run `uv sync --extra dev --extra docs --reinstall-package mri-suite`
+   so the installed metadata picks up the new version (plain `uv sync` keeps
+   the old one, and drops extras not listed).
 
 **Development hooks:** `uv run pre-commit install` (ruff, notebook output
 stripping, and a guard against committing NIfTI/DICOM files).
@@ -980,34 +1113,17 @@ stripping, and a guard against committing NIfTI/DICOM files).
 
 ```bash
 uv sync --extra dev
-uv run pytest tests/ -q                # full suite (~990 tests)
-uv run pytest tests/ -v --tb=short    # verbose
-
-# Test files
-# tests/test_mapping.py              —  15  T1/T2/DWI unit tests
-# tests/test_comprehensive.py        —  93  numerical ground-truth tests
-# tests/test_new_modules.py          —  37  B0/B1/QSM/DSC mapping tests
-# tests/test_pydce_coverage.py       —  50  pydce submodule tests
-# tests/test_fmri.py                 —  37  fMRI analysis tests
-# tests/test_uncovered_modules.py    —  78  atlas, tumour, study_summary tests
-# tests/test_radiomics.py            —  22  radiomics feature extraction tests
-# tests/test_group_analysis.py       —  19  voxelwise statistics, FDR, TFCE tests
-# tests/test_cest.py                 —  19  CEST/APT mapping tests
-# tests/test_liver.py                —  20  liver PDFF, R2*, LIC, grading tests
-# tests/test_cardiac.py              —  29  MOLLI T1, T2*, ECV, AHA bullseye tests
-# tests/test_physiological_noise.py  —  35  RETROICOR, HRV, RVT, PhysioRegressors tests
-# tests/test_tractography.py         —  20  FACT/RK4 tractography, tract profile tests
-# tests/test_phantom_qc.py           —  28  ACR SNR, PIU, geom accuracy, NIST QC tests
-# tests/test_thermometry.py          —  24  PRF/T1 thermometry, CEM43 dose tests
-# tests/test_hyperpolarized.py       —  27  HP 13C kPL fitting, AER, T1-correction tests
-# tests/test_mrsi.py                 —  32  MRSI FID processing, metabolite map tests
-# tests/test_uncertainty.py          —  29  bootstrap CI, Monte Carlo, error propagation tests
-# tests/test_longitudinal.py         —  32  % change, Z-score, Jacobian, ROI summary tests
-# tests/test_dicom_bridge.py         —  26  DICOM read/extract/rescale/write tests
-# tests/test_cli.py                  —  50  CLI argparse subcommand parsing tests
-#                                        ———
-#                                        723  total (1 skipped: pywt optional)
+uv run pytest -q                      # full suite (~1,370 tests, about a minute)
+uv run pytest -q -m "not slow"        # skip the slow tests (full example runs)
+uv run pytest tests/test_denoising.py -v --tb=short   # one file, verbose
 ```
+
+Most tests check a known answer: data simulated with a known parameter map,
+noise level, field or motion, and the function must recover it.  Each
+module has its own test file (`tests/test_<area>.py`); the examples and the
+notebook are checked against the current API on every run
+(`tests/test_examples.py`), and the slow tests run the self-contained examples
+end to end.
 
 ### Reference phantoms and regression data
 
@@ -1086,7 +1202,13 @@ expected failure with the reason, and the test reports when it starts passing.
   warp J = 1, Jacobian fold mask empty for zero-displacement, ROI summary per-region
 - **DICOM bridge** — tag extraction (TE/TR/flip-angle/B0), missing tag → None,
   rescale slope/intercept, TE-sorted grouping, nibabel NIfTI round-trip
-- **CLI** — all 11 subcommand parsers accept correct args, `--outdir` defaults to `"output"`,
+- **Preprocessing** — MP-PCA recovers a known σ; WhiteStripe brings white matter
+  to mean 0, SD 1; phase unwrapping beyond the wrap limit; phantom calibration
+  removes a known power-law bias; motion correction recovers known shifts and
+  rotations to 0.05 mm / 0.1°; field-map and SyN distortion correction recover a
+  known field; defacing removes the face and never touches the brain, in any
+  voxel orientation; saved registration transforms reproduce the registration
+- **CLI** — all 12 subcommand parsers accept correct args, `--outdir` defaults to `"output"`,
   missing required args raise SystemExit, help lists all subcommands
 <!-- --8<-- [end:testing] -->
 
@@ -1101,7 +1223,7 @@ expected failure with the reason, and the test reports when it starts passing.
 |---------|---------|
 | `numpy >= 2.0` | Array operations |
 | `scipy >= 1.13` | Curve fitting, NNLS, signal processing |
-| `antspyx >= 0.4.2` | NIfTI I/O, N4 bias correction, image registration |
+| `antspyx` (0.4.2–0.5 on Python 3.12, ≥ 0.6.1 on 3.13) | NIfTI I/O, N4 bias correction, image registration |
 | `lmfit >= 1.2` | Tofts / Patlak model fitting with confidence intervals |
 | `matplotlib >= 3.8` | QC plots and diagnostic figures |
 | `tqdm >= 4.66` | Progress bars for per-voxel loops |
@@ -1116,15 +1238,15 @@ expected failure with the reason, and the test reports when it starts passing.
 | `dl` | `tensorflow >= 2.12` (+ antspynet manually) | All 14 ANTsPyNet segmentation models |
 | `accel` | `numba >= 0.60` | NODDI 3–5× speedup |
 | `notebook` | `jupyterlab >= 4.2`, `ipykernel`, `ipywidgets` | Jupyter notebook environment |
-| `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy` | Testing and linting |
+| `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`, `nbstripout` | Testing, linting, commit hooks |
+| `docs` | `mkdocs`, `mkdocs-material`, `mkdocstrings[python]` | Documentation site (`uv run mkdocs serve`) |
 
-### Optional system tools (pure-Python fallbacks available)
+### Optional system tools
 
-| Tool | Purpose |
-|------|---------|
-| FSL `topup` / `eddy_openmp` | B0 distortion + eddy correction for DWI |
-| MRtrix3 `mrdegibbs` | Gibbs ringing correction |
-| HCP `gradient_unwarp.py` | Gradient nonlinearity correction |
+FSL (`topup`, `eddy_openmp`), MRtrix3 (`mrdegibbs`) and HCP
+`gradient_unwarp.py` are used when found in `PATH`; see
+[Installation](#installation) for what each enables and the built-in
+alternative when it is missing.
 <!-- --8<-- [end:dependencies] -->
 
 ---
@@ -1175,6 +1297,17 @@ expected failure with the reason, and the test reports when it starts passing.
   smooth over `smooth_window` (default 5×5×3 voxels).  An isolated region with a
   sharp field jump larger than the window (for example near metal or air-tissue
   interfaces) can still swap: check `field_map_hz`, or enlarge the window.
+- **Fieldmap-less distortion correction** (`correct_distortion_syn`) can only
+  see a shift where the anatomy has edges along the phase-encode axis, so it
+  underestimates distortion in uniform tissue.  Prefer topup or a measured field
+  map, and check the estimated `fieldmap_hz`.
+- **MP-PCA σ map near zero signal:** the σ map reads low where the signal is
+  near zero in most volumes of a magnitude series (CSF at high b: about 15 %
+  low), so the Rician step leaves some noise floor there.  With uniform noise,
+  `rician_sigma="auto"` (background σ) is more accurate.
+- **Defacing is a single plane:** `deface_image` removes the nose, mouth and
+  chin but keeps the forehead and may keep parts of the orbits.  It needs a
+  brain mask (passed in, or from the optional antspynet).
 - **`fit_molli_t1` needs signed input:** it fits `A − B·exp(−TI/T1*)` without a
   magnitude, so the images must be phase-sensitive or polarity-restored.  On plain
   magnitude images it returns T1 = 0.  For magnitude Look-Locker data use
@@ -1205,4 +1338,22 @@ expected failure with the reason, and the test reports when it starts passing.
 | SyMRI | Warntjes M et al. (2008). *Magn Reson Med* 60:320–329 |
 | NMT template | Seidlitz J et al. (2018). *Neuron* 100:1400–1414 |
 | Waxholm rat | Papp EA et al. (2014). *NeuroImage* 97:374–386 |
+| MP-PCA denoising | Veraart J et al. (2016). *NeuroImage* 142:394–406 |
+| Rician bias (Koay) | Koay CG & Basser PJ (2006). *J Magn Reson* 179:317–322 |
+| Rician bias (Gudbjartsson) | Gudbjartsson H & Patz S (1995). *Magn Reson Med* 34:910–914 |
+| WhiteStripe | Shinohara RT et al. (2014). *NeuroImage Clin* 6:9–19 |
+| Nyúl–Udupa | Nyúl LG et al. (2000). *IEEE TMI* 19:143–150 |
+| Phase unwrapping | Ghiglia DC & Romero LA (1994). *J Opt Soc Am A* 11:107–117 |
+| Framewise displacement | Power JD et al. (2012). *NeuroImage* 59:2142–2154 |
+| Field-map distortion correction | Jezzard P & Balaban RS (1995). *Magn Reson Med* 34:65–73 |
+| SyN-SDC | Wang S et al. (2017). *Front Neuroinform* 11:17 |
+| DWI preprocessing order | Tournier JD et al. (2019). *NeuroImage* 202:116137 |
+| Quickshear defacing | Schimke N & Hale J (2011). *USENIX HealthSec* |
 <!-- --8<-- [end:references] -->
+
+---
+
+## License
+
+BSD 3-Clause; see [LICENSE](LICENSE).  The software is provided "as is",
+without warranty, and is for research use only (see the note at the top).
