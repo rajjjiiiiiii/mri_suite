@@ -186,21 +186,23 @@ print(f"Gibbs corrected → {out_gibbs['corrected_image']}")
 # When: after Gibbs, before any model fitting.
 # Not needed: for phase-contrast images or when working in complex domain.
 #
-# Two methods:
-#   'vst'     — Variance Stabilising Transform: √(max(M² - σ², 0))
-#               Most principled; recommended for general use.
-#   'moments' — Method of moments: √(max(M² - 2σ², 0))
-#               Standard in diffusion community; slightly different bias model.
+# Three methods:
+#   'gudbjartsson' — √(max(M² - σ², 0)) (Gudbjartsson & Patz 1995).  For raw
+#                    magnitude samples; near-unbiased per voxel at SNR ≥ 2.
+#                    Default.  ('vst' is a deprecated alias.)
+#   'koay'         — inverts the exact Rician mean (Koay & Basser 2006).  For
+#                    data that already estimate E[M]: denoised or averaged.
+#   'moments'      — √(max(M² - 2σ², 0)).  Unbiased for the mean of M²
+#                    (region averages); over-corrects single voxels at SNR 1–5.
 #
-# sigma='auto' estimates noise from the image corners (background).
-# Provide sigma manually if the corners contain signal (very large FOV or
-# partial brain coverage).
+# sigma='auto' estimates σ from background air (Rayleigh maximum likelihood).
+# Pass sigma (a number or a σ map) if the image has no air background.
 
 out_rician = correct_rician_bias(
     out_gibbs["corrected_image"],
-    sigma   = "auto",      # auto-estimated from background corners
+    sigma   = "auto",      # estimated from background air
     outdir  = OUTDIR,
-    method  = "vst",       # or "moments"
+    method  = "gudbjartsson",  # or "koay" / "moments"
 )
 print(f"Rician corrected → {out_rician['corrected_image']}")
 print(f"Estimated σ = {out_rician['sigma_used']:.2f}")

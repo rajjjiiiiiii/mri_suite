@@ -13,6 +13,64 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **Denoising** (`mri_suite.preprocessing.denoising`):
+  - `denoise_mppca`: Marchenko–Pastur PCA denoising (Veraart 2016) of any 4-D
+    series (DWI, multi-echo, multi-TI, fMRI, ASL, DCE), with a voxel-wise
+    noise σ map.  On a synthetic DWI phantom it cuts the error ~4× and
+    recovers σ to within ~3 %.
+  - `denoise_nlmeans`: adaptive non-local means (ANTs, Rician-aware) for 3-D
+    structural images.
+  - `estimate_noise_sigma`: Gaussian σ from background air (Rayleigh maximum
+    likelihood, automatic background detection) or from two repeated scans
+    (NEMA difference method).
+- `rician_bias_correct` and `correct_rician_bias(method="koay")`: inverts the
+  exact Rician mean (Koay & Basser 2006), for data that already estimate the
+  mean magnitude (denoised or averaged).  On 16-sample averages it removes the
+  floor down to SNR ≈ 0.5 (residual ≤ 0.06σ), where √(M² − σ²) leaves 0.35σ.
+- `correct_rician_bias(sigma=...)` accepts a voxel-wise σ map (array or NIfTI),
+  e.g. the MP-PCA σ map, which handles parallel-imaging noise.
+- `preprocess_dwi(run_denoise=True)` runs MP-PCA first, then the Koay Rician
+  correction with the MP-PCA σ map (`rician_sigma="mppca"`, default) or one σ
+  from the raw input's background air (`rician_sigma="auto"`).  Off by
+  default, so existing pipelines are unchanged.
+- `noise_sigma=` on `fit_pdff_3point`, `fit_pdff_multiecho` and
+  `fit_pdff_magnitude_multipeak`: removes the Rician floor from each echo
+  (√(M² − σ²)) before fitting, where the floor arises.  Magnitude multi-peak
+  fit, SNR 8, PDFF 50 %: bias −4.9 → +0.1 points.  The result records
+  `noise_corrected` and `meta["noise_sigma"]`.  Complex fits need none.
+
+### Changed
+- `correct_rician_bias` method `"vst"` is renamed `"gudbjartsson"`, the formula
+  it always computed (√(M² − σ²), Gudbjartsson & Patz 1995); it was never
+  Foi's variance-stabilising transform.  Results are unchanged.  The docstring
+  now gives the correct noise model and when each method applies.
+
+### Deprecated (removed in 4.0)
+- `correct_rician_bias(method="vst")`: use `"gudbjartsson"` (identical output).
+- `pdff_mapping.correct_noise_bias`: it subtracted per-echo σ² from fitted water
+  and fat amplitudes, but the floor acts on the echoes, so it moved PDFF the
+  wrong way (magnitude multi-peak, SNR 8, PDFF 10 %: −0.5 → −5.1 points).  Pass
+  `noise_sigma=` to the fit instead.  It still runs, with a warning.
+
+### Fixed
+- **Noise σ estimates were low.**  Both change numerical outputs:
+  - `pdff_mapping.estimate_noise_sigma` returned the SD of the lowest 15 % of
+    voxels, without Rayleigh correction (≈ 0.66σ or less).  It now uses the
+    Rayleigh estimator on automatically found background, so its σ is about
+    1.5× larger.  `bootstrap_pdff_ci` intervals widen accordingly (they were
+    too narrow).
+  - `correct_rician_bias(sigma="auto")` divided the *median* of the image
+    corners by the Rayleigh *mean* factor (≈ 6 % low) and could include
+    tissue in tightly framed images; it now uses the same estimator.
+
+### Known issues
+- The MP-PCA σ map reads low where the signal is near zero in most volumes of
+  a magnitude series (CSF at high b: ≈ 15 % low in simulation), so the Rician
+  step leaves some floor there.  With uniform noise, `rician_sigma="auto"` is
+  more accurate (CSF at b = 2000, truth 2.5: 15.5 with the σ map, 4.3 with
+  background σ; `examples/33_denoising.py`).
+
 ## [3.1.0] - 2026-12-05
 
 Modules regrouped so every package says what it holds.  No breaking changes:

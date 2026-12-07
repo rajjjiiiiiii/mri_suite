@@ -929,6 +929,7 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 | `30_cli_usage.py` | The `mri-suite` command line: subcommands, T1 and liver runs, logging, parallel fits, provenance (runs on synthetic data) |
 | `31_pdff_mapping.py` | PDFF: 3-point and multi-echo Dixon, magnitude multi-peak, complex multi-peak, IDEAL-T2*, bias corrections, CRLB, bootstrap CIs |
 | `32_cohort_pipeline.py` | YAML cohort pipeline over a BIDS dataset (dry run, run, resume, outputs) and parallel voxel fitting (runs on synthetic data) |
+| `33_denoising.py` | Noise σ (Rayleigh background, two-scan difference), MP-PCA denoising and σ map, Rician correction, `preprocess_dwi(run_denoise=True)`, non-local means (runs on synthetic data) |
 
 ---
 

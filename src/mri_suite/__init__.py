@@ -233,6 +233,10 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "correct_gibbs_ringing",
         "correct_rician_bias",
     ],
+    "mri_suite.preprocessing.denoising": [
+        "denoise_mppca",
+        "denoise_nlmeans",
+    ],
     "mri_suite.qc.phantom_qc": [
         "NIST_T1_REFERENCE_3T_MS",
         "NIST_T2_REFERENCE_3T_MS",
