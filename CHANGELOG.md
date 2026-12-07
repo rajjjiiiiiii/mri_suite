@@ -13,6 +13,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-06
+
+Denoising, and noise-floor corrections that match the noise model.  No
+breaking changes: renamed and deprecated names still work, with a
+`DeprecationWarning`, until 4.0.  Noise σ estimates change (they were low);
+see Fixed.
+
 ### Added
 - **Denoising** (`mri_suite.preprocessing.denoising`):
   - `denoise_mppca`: Marchenko–Pastur PCA denoising (Veraart 2016) of any 4-D
@@ -391,7 +398,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...HEAD
+[3.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...v3.0.0
 [2.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.0.0...v2.1.0
