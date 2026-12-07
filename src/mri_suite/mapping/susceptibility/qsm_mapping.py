@@ -95,46 +95,29 @@ def unwrap_phase(
     voxel_size: tuple = (1.0, 1.0, 1.0),
 ) -> np.ndarray:
     """
-    Laplacian-based 3-D phase unwrapping (Schofield & Zhu 2003).
+    Laplacian phase unwrapping (Schofield & Zhu 2003).
 
-    Solves ∇²u = ∇²φ_wrapped via FFT, then reconstructs the unwrapped phase.
-    This method is fast (one FFT pair), does not require quality maps, and
-    handles arbitrary FOV shapes.  It is less accurate than ROMEO or
-    region-growing at very low SNR (< 5 dB).
+    Thin wrapper around :func:`mri_suite.preprocessing.spatial.unwrap_phase`
+    (cosine-transform Poisson solver, congruent output).  Before 3.3 this
+    function took the Laplacian of the wrapped phase directly, which returned
+    the wrapped phase unchanged; QSM results from earlier versions were not
+    unwrapped.
 
     Parameters
     ----------
     phase      : np.ndarray (x, y, z)   Wrapped phase in radians.
-    mask       : np.ndarray or None      Boolean brain mask.  Unwrapping is
-                 performed only within the mask; background is set to 0.
-    voxel_size : tuple (dx, dy, dz)     Voxel dimensions in mm.
+    mask       : np.ndarray or None      Boolean brain mask; the output is 0
+                 outside it.
+    voxel_size : tuple (dx, dy, dz)     Unused (the unwrapping is in voxel
+                 units); kept for compatibility.
 
     Returns
     -------
-    unwrapped : np.ndarray (x, y, z)   Unwrapped phase in radians.
+    unwrapped : np.ndarray (x, y, z)   Unwrapped phase in radians (float32).
     """
-    if mask is None:
-        mask = np.ones(phase.shape, dtype=bool)
+    from mri_suite.preprocessing.spatial import unwrap_phase as _unwrap
 
-    # Wrap into [-pi, pi]
-    phase_wrapped = np.angle(np.exp(1j * phase))
-
-    # Discrete Laplacian via FFT
-    shape = phase.shape
-    coords = [fftfreq(s) for s in shape]
-    grids  = np.meshgrid(*coords, indexing='ij')
-    L_eig  = sum(-4.0 * np.sin(np.pi * g) ** 2 for g in grids)
-    L_eig_safe = np.where(np.abs(L_eig) > 1e-12, L_eig, 1.0)
-
-    laplacian   = sum(
-        np.roll(phase_wrapped, -1, ax)
-        - 2 * phase_wrapped
-        + np.roll(phase_wrapped, +1, ax)
-        for ax in range(min(phase.ndim, 3))
-    )
-
-    unwrapped = np.real(ifftn(fftn(laplacian) / L_eig_safe))
-    return (unwrapped * mask).astype(np.float32)
+    return _unwrap(phase, mask=mask)
 
 
 # ============================================================================
