@@ -931,6 +931,7 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 | `32_cohort_pipeline.py` | YAML cohort pipeline over a BIDS dataset (dry run, run, resume, outputs) and parallel voxel fitting (runs on synthetic data) |
 | `33_denoising.py` | Noise σ (Rayleigh background, two-scan difference), MP-PCA denoising and σ map, Rician correction, `preprocess_dwi(run_denoise=True)`, non-local means (runs on synthetic data) |
 | `34_normalization_spatial.py` | Foreground mask, crop/pad, resample, reorient to RAS; z-score, reference-tissue, WhiteStripe and Nyúl–Udupa normalization across scanners; B0 map beyond the phase-wrap limit (runs on synthetic data) |
+| `35_calibration_motion.py` | NIST phantom calibration of a T1 map, cross-session intensity calibration, motion correction of a multi-TI series (FD, parameters), slice-dropout detection and replacement, b-vector rotation (runs on synthetic data) |
 
 ---
 
