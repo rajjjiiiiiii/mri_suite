@@ -1039,10 +1039,10 @@ def _eddy_motion_ants(
     if b_vecs.shape[0] == 3 and b_vecs.shape[1] != 3:
         b_vecs = b_vecs.T            # → (N, 3)
 
-    im      = ants.image_read(dwi_image)
-    arr     = im.numpy()             # (x, y, z, N)
-    sp      = tuple(im.spacing[:3])
-    or_     = tuple(im.origin[:3])
+    # or_ is a PlacedOrigin: it carries the direction cosines, so registration,
+    # b-vector rotation and the written image keep the scan's orientation
+    # (before 3.4 a plain tuple dropped them: oblique scans came out axial).
+    _, arr, sp, or_ = load_ants(dwi_image)  # arr (x, y, z, N)
 
     # Reference: mean b=0 volume
     b0_idx  = np.where(b_vals < 50)[0]
@@ -1050,26 +1050,20 @@ def _eddy_motion_ants(
     fixed   = to_ants(b0_ref.astype(np.float32), sp, or_)
 
     corrected  = arr.copy()
-    rot_bvecs  = b_vecs.copy()
 
+    from mri_suite.preprocessing.motion import rigid_register, rotate_bvecs
+
+    transforms = []
     for i in range(arr.shape[3]):
         moving = to_ants(arr[..., i].astype(np.float32), sp, or_)
-        reg    = ants.registration(fixed=fixed, moving=moving,
-                                    type_of_transform="Rigid", verbose=False)
+        reg    = rigid_register(fixed, moving)  # every voxel, fixed seed
         corrected[..., i] = reg["warpedmovout"].numpy()
+        transforms.append(reg["fwdtransforms"][0])
 
-        # Rotate corresponding b-vector by the rigid transform matrix
-        # Extract 3×3 rotation from the 4×4 affine stored in the transform
-        txfm_path = reg["fwdtransforms"][0]
-        try:
-            import itk
-            tfm    = itk.transformread(txfm_path)[0]
-            matrix = np.array(tfm.GetMatrix()).reshape(3, 3)
-            # ITK uses LPS; apply rotation to b-vector
-            if b_vecs[i].any():
-                rot_bvecs[i] = matrix @ b_vecs[i]
-        except Exception:
-            pass   # itk not available; b-vectors not rotated
+    # Rotate each b-vector with its volume (Leemans & Jones 2009).  Before 3.4
+    # this needed the optional `itk` package and silently skipped the rotation
+    # without it (and applied the forward matrix in world axes when present).
+    rot_bvecs = rotate_bvecs(b_vecs, transforms, direction=fixed.direction)
 
     out_image = _out(outdir, dwi_image, "motcorr")
     _save(corrected, sp, or_, out_image, {"MotionCorrection": "ANTs-Rigid"})

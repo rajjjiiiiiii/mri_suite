@@ -13,6 +13,53 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **Calibration** (`mri_suite.preprocessing.calibration`):
+  - `fit_phantom_calibration` / `apply_calibration`: fit a scanner's bias in a
+    quantitative map from phantom spheres of known value (built-in NIST /
+    CaliberMRI 3 T T1 and T2 tables, or the phantom certificate's values), as
+    a power law (default) or linear model, and correct subject maps with it.
+    The calibration is a JSON-serialisable record (coefficients, spheres,
+    errors before/after, label, date) and is written to the output sidecar.
+    On a synthetic 1.08·T1^0.97 bias: sphere error 11.2 % → 0.8 %.
+  - `calibrate_intensity`: match a follow-up scan's intensities to baseline by
+    a robust linear fit or a quantile mapping of the masked distributions; no
+    registration needed.
+- **Motion and outliers for 4-D series** (`mri_suite.preprocessing.motion`):
+  - `correct_motion`: rigid registration of every volume (Mattes mutual
+    information, so multi-TI, multi-echo, ASL and DCE series with changing
+    contrast align) with six parameters per volume, framewise displacement
+    and a TSV of both.  A synthetic multi-TI series is recovered to within
+    0.05 mm and 0.1°.
+  - `rigid_register` (every voxel, fixed seed: repeatable, no spurious
+    rotation from ANTs' default 20 % random sampling), `rigid_parameters`,
+    `framewise_displacement` (Power 2012),
+    `rotate_bvecs` (FSL convention, image orientation handled).
+  - `detect_outliers` / `replace_outliers`: slice-wise signal dropouts and
+    outlier volumes by robust z-scores against volumes of the same group
+    (e.g. b-shell), and replacement from the group median.
+
+### Fixed
+- **fMRI motion parameters were matrix entries.**
+  `fmri_analysis.estimate_motion` read ANTs' rigid transform as Euler
+  parameters, but ANTs stores a 3×3 matrix and a translation (12 values), so
+  the reported translations and rotations were rotation-matrix entries.  A
+  subject lying still got FD ≈ 51 mm from volume 1, so `n_outliers`, the
+  motion TSV and FD-based scrubbing were wrong.  It now uses
+  `motion.rigid_parameters`, and registers with `motion.rigid_register`
+  (repeatable, more accurate, somewhat slower).
+- **DWI b-vectors were never rotated.**  The ANTs fallback of
+  `correct_eddy_motion` (`method="ants"`) rotated b-vectors only if the
+  optional `itk` package was importable — it is not a dependency — and
+  silently skipped the rotation otherwise (with `itk`, it applied the forward
+  matrix in world axes).  Tensor orientations and tractography were therefore
+  biased wherever the subject moved.  It now uses `motion.rotate_bvecs`,
+  and `motion.rigid_register` for the registration.
+- **`correct_eddy_motion` (`method="ants"`) dropped the image orientation.**
+  It rebuilt the geometry from a plain origin tuple, so oblique DWI came out
+  with an identity direction matrix.  The output now keeps the input's
+  orientation.
+
 ## [3.3.0] - 2026-12-06
 
 Intensity normalization and spatial tools, and a fix to phase unwrapping.  No

@@ -109,13 +109,13 @@ import warnings
 from collections.abc import Sequence
 from pathlib import Path
 
-import ants
 import numpy as np
 from scipy import signal as sp_signal
 from scipy.stats import norm as sp_norm
 from scipy.stats import t as sp_t
 
 from mri_suite.core.io import load_ants, save_nifti, to_ants
+from mri_suite.preprocessing.motion import rigid_parameters, rigid_register
 
 logger = logging.getLogger(__name__)
 
@@ -373,23 +373,13 @@ def estimate_motion(
     logger.info(f"[Motion] Registering {n_vols} volumes …")
     for v in range(1, n_vols):
         vol_im = to_ants(arr[..., v].astype(np.float32), spacing3, origin3)
-        reg = ants.registration(
-            fixed   = ref_im,
-            moving  = vol_im,
-            type_of_transform = "Rigid",
-            verbose = False,
-        )
+        reg = rigid_register(ref_im, vol_im)  # every voxel, fixed seed
         corrected[..., v] = reg["warpedmovout"].numpy()
 
-        # Extract translation and rotation from the affine matrix
-        # ANTs rigid: 4×4 homogeneous matrix stored in the transform
-        try:
-            tx = ants.read_transform(reg["fwdtransforms"][0])
-            p  = tx.parameters  # [rx, ry, rz, tx, ty, tz] (ITK convention)
-            if len(p) >= 6:
-                motion_params[v] = [p[3], p[4], p[5], p[0], p[1], p[2]]
-        except Exception:
-            pass  # leave zeros; rare ITK interface variation
+        # ANTs stores the rigid transform as a 3×3 matrix + translation
+        # (12 parameters); read translations (mm) and rotation angles (rad).
+        # Before 3.4 this read matrix entries as the parameters.
+        motion_params[v] = rigid_parameters(reg["fwdtransforms"][0])
 
     # FD — Power et al. 2012
     delta = np.diff(motion_params, axis=0, prepend=motion_params[[0]])
