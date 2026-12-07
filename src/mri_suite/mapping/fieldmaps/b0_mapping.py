@@ -262,45 +262,14 @@ def dual_echo_gre(
 
 def _laplacian_unwrap(phase: np.ndarray, mask: np.ndarray) -> np.ndarray:
     """
-    Laplacian-based phase unwrapping (Schofield & Zhu 2003).
+    Laplacian phase unwrapping; see :func:`mri_suite.preprocessing.spatial.unwrap_phase`.
 
-    Solves ∇²u = ∇²φ where φ is the wrapped phase and u is the unwrapped
-    result.  This is implemented via Fourier differentiation (FFT-based
-    Laplacian), which is fast and requires no external tools.
-
-    The method handles 3-D volumes directly.  It assumes the unwrapping
-    boundary conditions are satisfied at the image edges (zero-padding
-    implicitly enforced by FFT periodicity).
-
-    Parameters
-    ----------
-    phase : np.ndarray (x, y, z)   Wrapped phase in radians.
-    mask  : np.ndarray (x, y, z)   Boolean brain mask.
+    Before 3.3 this took the Laplacian of the wrapped phase directly, which
+    returned the wrapped phase unchanged, so B0 maps were not unwrapped.
     """
-    # Laplacian of wrapped phase (computed via cos/sin derivatives)
-    # ∇²φ_w = div(grad φ_w) approximated by central differences
-    laplacian = np.zeros_like(phase)
-    for axis in range(min(phase.ndim, 3)):
-        # Second-order finite difference
-        laplacian += (
-            np.roll(phase, -1, axis=axis)
-            - 2 * phase
-            + np.roll(phase, +1, axis=axis)
-        )
+    from mri_suite.preprocessing.spatial import unwrap_phase
 
-    # Invert Laplacian via FFT
-    shape = phase.shape
-    # Build the eigenvalue array for the Laplacian operator
-    coords = [np.fft.fftfreq(s) for s in shape]
-    grids  = np.meshgrid(*coords, indexing='ij')
-    L_eig  = sum(-4 * np.sin(np.pi * g) ** 2 for g in grids)
-    L_eig[0, 0, 0] = 1.0   # avoid divide by zero at DC
-
-    fft_lap = np.fft.fftn(laplacian)
-    fft_unw = fft_lap / L_eig
-    unwrapped = np.fft.ifftn(fft_unw).real
-
-    return unwrapped * mask
+    return unwrap_phase(phase, mask=mask).astype(np.float64)
 
 
 # ============================================================================

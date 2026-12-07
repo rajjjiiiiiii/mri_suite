@@ -13,6 +13,45 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **Intensity normalization** (`mri_suite.preprocessing.normalization`), for
+  weighted images (T1w, T2w, FLAIR) before radiomics, machine learning or
+  group comparison:
+  - `normalize_zscore` (optionally robust: median and MAD),
+    `normalize_percentile`, `normalize_reference` (ratio to a reference
+    tissue such as NAWM or muscle).
+  - `normalize_whitestripe` (Shinohara 2014): z-score against normal-appearing
+    white matter found from the histogram; no segmentation needed.
+  - `fit_nyul_landmarks` / `apply_nyul` (Nyúl–Udupa 2000): learn histogram
+    landmarks on a cohort, map new images onto them.  It corrects nonlinear
+    scanner differences: on synthetic brains from three scanners with
+    different nonlinear responses, tissue medians agree to within 0.15 on a
+    0–100 scale, including a scanner not in the training set.
+- **Spatial tools** (`mri_suite.preprocessing.spatial`), all keeping each
+  voxel's position in the scanner:
+  - `resample_image` to a voxel size or onto a reference grid (linear,
+    nearest, label, B-spline, sinc, Gaussian; 4-D series volume by volume).
+  - `reorient_image` to RAS, LPS or any axis code, in the NIfTI/nibabel
+    convention.
+  - `crop_to_mask` and `pad_image`, which restores the original grid exactly.
+  - `foreground_mask`: head/body/phantom mask from an Otsu threshold, hole
+    filling and the largest component, with no deep-learning dependency.
+    `otsu_threshold` is public too.
+  - `unwrap_phase`: least-squares (Laplacian) phase unwrapping with a
+    cosine-transform solver (Ghiglia & Romero 1994).  It recovers a smooth
+    phase exactly when neighbouring voxels differ by less than π.
+
+### Fixed
+- **Phase unwrapping did nothing.**  `qsm_mapping.unwrap_phase` and the
+  unwrapping in `b0_mapping` (`dual_echo_gre(unwrap=True)`, the default, and
+  `triple_echo`) took the Laplacian of the *wrapped* phase directly, which
+  returns the wrapped phase unchanged.  QSM inputs and B0 maps with more than
+  one wrap (|ΔB0| > 1/(2·ΔTE), e.g. ±203 Hz at ΔTE = 2.46 ms) were wrong.  Both
+  now use `spatial.unwrap_phase`; a synthetic ±480 Hz field is recovered to
+  within 10⁻⁴ Hz.  **This changes QSM and B0 outputs** wherever the phase
+  wrapped.  `qsm_mapping.unwrap_phase` keeps its signature (`voxel_size` is
+  now unused).
+
 ## [3.2.0] - 2026-12-06
 
 Denoising, and noise-floor corrections that match the noise model.  No
