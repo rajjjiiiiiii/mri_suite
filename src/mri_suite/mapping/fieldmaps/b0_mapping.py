@@ -112,23 +112,21 @@ def _out(outdir, src, tag):
 
 
 # ============================================================================
-# Brain mask helper (Otsu fallback when no mask provided)
+# Object mask helper (fallback when no mask provided)
 # ============================================================================
 
-def _make_mask(mag_arr: np.ndarray, threshold_pctile: float = 20.0) -> np.ndarray:
-    """Otsu-like magnitude brain mask from a GRE magnitude image."""
-    thresh = float(np.percentile(mag_arr[mag_arr > 0], threshold_pctile))
-    rough  = mag_arr > thresh
-    # Keep largest connected component
-    from scipy.ndimage import binary_fill_holes
-    from scipy.ndimage import label as nd_label
-    filled  = binary_fill_holes(rough)
-    labeled, n = nd_label(filled)
-    if n == 0:
-        return filled.astype(bool)
-    sizes = np.bincount(labeled.ravel())
-    sizes[0] = 0
-    return (labeled == sizes.argmax()).astype(bool)
+def _make_mask(mag_arr: np.ndarray) -> np.ndarray:
+    """
+    Object (head) mask from a GRE magnitude image.
+
+    :func:`mri_suite.preprocessing.spatial.foreground_mask` with no erosion:
+    the field map is wanted wherever there is signal, not only in brain.
+    Before 3.3 this thresholded at the 20th percentile of nonzero voxels,
+    which falls in the air noise when air fills most of the field of view.
+    """
+    from mri_suite.preprocessing.spatial import foreground_mask
+
+    return foreground_mask(mag_arr)["mask"]
 
 
 # ============================================================================

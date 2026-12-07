@@ -41,6 +41,29 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
     cosine-transform solver (Ghiglia & Romero 1994).  It recovers a smooth
     phase exactly when neighbouring voxels differ by less than π.
 
+### Changed
+- **Fallback masks use `preprocessing.spatial.foreground_mask`** (Otsu
+  threshold, closing, hole filling, largest component).  The masks built when
+  no mask is passed thresholded at a fixed percentile of the nonzero voxels
+  (10th–25th) although their comments said Otsu; with Rician noise in air
+  filling most of the field of view that cut falls inside the noise, and the
+  mask spills into the background.  On a synthetic head with ~75 % air the
+  Dice against the true head rises from ~0.4 to 1.0 (B0, N4) and against the
+  true brain from 0.38 to 0.94 (ARIA).  Results of these functions change
+  when they build their own mask:
+  - `mapping.fieldmaps.b0_mapping.dual_echo_gre` (`te1_mag` without `mask`):
+    head mask, no erosion.
+  - `preprocessing.corrections_mri.correct_bias_field` (N4 without `mask`):
+    head mask, no erosion.
+  - `segmentation.segmentation_ml` rodent brain extraction, Otsu fallback
+    (rat, or mouse without the ANTsPyNet model): head mask eroded by 2 voxels.
+  - `clinical.aria_analysis.ARIAAnalysis` without a brain mask: head mask
+    eroded by 3 voxels.
+
+  `qc.phantom_qc` geometric accuracy is unchanged: its threshold (half the
+  mean phantom signal) is the ACR half-maximum edge definition, not an
+  arbitrary percentile.
+
 ### Fixed
 - **Phase unwrapping did nothing.**  `qsm_mapping.unwrap_phase` and the
   unwrapping in `b0_mapping` (`dual_echo_gre(unwrap=True)`, the default, and

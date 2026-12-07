@@ -766,20 +766,16 @@ class ARIAAnalysis:
     # ── Internal helpers ──────────────────────────────────────────────────────
 
     def _make_brain_mask(self, arr: np.ndarray) -> np.ndarray:
-        """Simple intensity threshold brain mask when no mask is provided."""
-        threshold = float(np.percentile(arr[arr > 0], 10))
-        rough     = arr > threshold
-        # Fill holes and smooth
-        selem  = ndimage.generate_binary_structure(3, 1)
-        filled = ndimage.binary_fill_holes(rough)
-        mask   = binary_erosion(filled, structure=selem, iterations=3)
-        # Keep only the largest connected component (the brain)
-        labeled, _ = nd_label(mask)
-        if labeled.max() > 0:
-            sizes = np.bincount(labeled.ravel())
-            sizes[0] = 0
-            mask = labeled == sizes.argmax()
-        return mask.astype(bool)
+        """
+        Rough brain mask when none is provided: Otsu head mask eroded by 3.
+
+        :func:`mri_suite.preprocessing.spatial.foreground_mask` with
+        ``erosion=3``; not a skull strip.  Before 3.3 this thresholded at the
+        10th percentile of nonzero voxels, which falls in the air noise.
+        """
+        from mri_suite.preprocessing.spatial import foreground_mask
+
+        return foreground_mask(arr, erosion=3)["mask"]
 
     # ── Main run ──────────────────────────────────────────────────────────────
 
