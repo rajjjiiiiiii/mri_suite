@@ -13,6 +13,41 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-07
+
+Documentation, package metadata and a license.  No code changes: numerical
+results are identical to 3.5.0.
+
+### Added
+- **License:** BSD 3-Clause (`LICENSE`), declared in the package metadata
+  (`license = "BSD-3-Clause"`).  Earlier releases had no license.
+- **Research-use-only note** in the README and on the documentation home page:
+  mri-suite is not a medical device and is not for clinical decisions; outputs
+  named in clinical terms (ARIA grades, steatosis and iron grades, RANO
+  response, pseudoprogression) are research measurements.
+- `tests/test_examples.py` now also checks the README's code samples against
+  the installed package (imported names exist, calls match real signatures),
+  as it already did for the examples and the notebook.
+
+### Changed
+- **README brought up to date** (it still described 2.0): module overview with
+  the 16 missing modules, a Preprocessing section with samples for every
+  preprocessing module, "What's new" for 3.0–3.5, and current testing,
+  releasing, dependency, limitation and reference sections.  The docs home page
+  intro is updated to match.
+- **Package metadata:** current description, keywords, classifiers and project
+  links (homepage, documentation, changelog, issues).
+
+### Fixed
+- README code samples imported from the pre-2.1 flat paths
+  (`from corrections_mri import ...`), which were removed in 3.0; they now use
+  the `mri_suite.` paths.
+- The README quick start ran `pytest` after a plain `uv sync`, which does not
+  install it; it now installs the `dev` extra.
+- The README said every external tool (FSL, MRtrix3, gradunwarp) had a
+  pure-Python fallback; it now says what each enables and the built-in
+  alternative, if any (topup has none: use `method="fieldmap"` or `"syn"`).
+
 ## [3.5.0] - 2026-12-07
 
 EPI distortion correction without a reverse phase-encode scan (fieldmap-less
@@ -584,7 +619,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.1...HEAD
+[3.5.1]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...v3.3.0
