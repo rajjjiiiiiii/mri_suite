@@ -1649,34 +1649,17 @@ def segment_rodent_brain(
 
 def _otsu_brain_mask(arr: np.ndarray) -> np.ndarray:
     """
-    Simple Otsu threshold + largest connected component for rodent brain.
+    Rough rodent brain mask: Otsu head mask eroded by two voxels.
 
-    Used as a fallback when ANTsPyNet mouse model is unavailable or
-    for rat MRI where no DL model exists.
+    :func:`mri_suite.preprocessing.spatial.foreground_mask` with
+    ``erosion=2`` (to peel off scalp at the edge).  Used as a fallback when
+    the ANTsPyNet mouse model is unavailable or for rat MRI where no DL model
+    exists; it is not a skull strip.  Before 3.3 this thresholded at the 25th
+    percentile of nonzero voxels instead of Otsu.
     """
-    from scipy.ndimage import binary_fill_holes
-    from scipy.ndimage import label as nd_label
+    from mri_suite.preprocessing.spatial import foreground_mask
 
-    # Otsu threshold
-    flat     = arr[arr > 0].ravel()
-    thresh   = float(np.percentile(flat, 25))
-    rough    = arr > thresh
-
-    # Fill holes
-    filled   = binary_fill_holes(rough)
-
-    # Keep largest connected component (the brain)
-    labeled, n = nd_label(filled)
-    if n == 0:
-        return filled.astype(bool)
-    sizes   = np.bincount(labeled.ravel())
-    sizes[0] = 0
-    brain   = labeled == sizes.argmax()
-
-    # Erode slightly to remove skull remnants
-    from scipy.ndimage import binary_erosion
-    selem  = np.ones((3, 3, 3), dtype=bool)
-    return binary_erosion(brain, structure=selem, iterations=2).astype(bool)
+    return foreground_mask(arr, erosion=2)["mask"]
 
 
 def segment_mouse_parcellation(

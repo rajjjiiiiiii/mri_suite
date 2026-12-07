@@ -255,11 +255,10 @@ def correct_bias_field(
     if mask is not None:
         mask_im = ants.image_read(mask)
     else:
-        # Otsu threshold to create a rough tissue mask
-        arr = im.numpy()
-        from scipy.ndimage import binary_fill_holes
-        thresh = float(np.percentile(arr[arr > 0], 10))
-        mask_arr = binary_fill_holes(arr > thresh).astype(np.uint8)
+        # Object mask (Otsu + morphology); N4 should see all of the object
+        from mri_suite.preprocessing.spatial import foreground_mask
+
+        mask_arr = foreground_mask(im.numpy())["mask"]
         mask_im  = to_ants(mask_arr.astype(np.float32), like=im)
 
     # Run N4 via ANTs Python wrapper
