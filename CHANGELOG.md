@@ -13,6 +13,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-06
+
+Intensity normalization and spatial tools, and a fix to phase unwrapping.  No
+API breaks.  Two changes alter numerical results: QSM and B0 maps where the
+phase wrapped (unwrapping previously did nothing), and the fallback masks
+built when no mask is passed; see Fixed and Changed.
+
 ### Added
 - **Intensity normalization** (`mri_suite.preprocessing.normalization`), for
   weighted images (T1w, T2w, FLAIR) before radiomics, machine learning or
@@ -460,7 +467,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...v3.1.0
 [3.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v2.1.0...v3.0.0
