@@ -13,6 +13,15 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-06
+
+Phantom and intensity calibration, and 4-D motion tools (motion correction,
+framewise displacement, b-vector rotation, slice-dropout repair).  No API
+breaks.  Two fixes alter results: fMRI motion parameters (previously matrix
+entries, now rotations in radians and translations in mm) and DWI processed
+with `correct_eddy_motion(method="ants")`, whose b-vectors are now rotated
+and whose orientation is now kept; see Fixed.
+
 ### Added
 - **Calibration** (`mri_suite.preprocessing.calibration`):
   - `fit_phantom_calibration` / `apply_calibration`: fit a scanner's bias in a
@@ -514,7 +523,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...HEAD
+[3.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...v3.2.0
 [3.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.0.0...v3.1.0
