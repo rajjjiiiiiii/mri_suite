@@ -209,6 +209,7 @@ SELF_CONTAINED = [
     "33_denoising.py",
     "34_normalization_spatial.py",
     "35_calibration_motion.py",
+    "36_distortion_defacing_registration.py",
 ]
 
 

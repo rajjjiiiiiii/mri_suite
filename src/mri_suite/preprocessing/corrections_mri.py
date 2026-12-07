@@ -653,6 +653,8 @@ def correct_b0_distortion(
     blip_up:        str | None  = None,
     blip_down:      str | None  = None,
     brain_mask:     str | None  = None,
+    t1w:            str | None  = None,
+    t1w_mask:       str | None  = None,
 ) -> dict:
     """
     Correct susceptibility-induced geometric distortion in EPI sequences.
@@ -681,9 +683,10 @@ def correct_b0_distortion(
         image in radians + magnitude for brain extraction).  Less accurate
         than topup but requires only one EPI acquisition.
 
-    'synb0' — synthesis-based: predicts the distortion-free b=0 from a
-        T1w image using a CNN.  No additional acquisition needed.
-        (Requires SynB0-DisCo: https://github.com/MASILab/SynB0-DISCO)
+    'syn' — fieldmap-less: registers the EPI to the subject's T1w with a
+        deformation restricted to the phase-encode axis (SyN-SDC, Wang et al.
+        2017; see ``preprocessing.distortion.correct_distortion_syn``).  No
+        additional acquisition needed; least accurate of the three.
 
     Parameters
     ----------
@@ -691,7 +694,7 @@ def correct_b0_distortion(
         4-D EPI NIfTI to correct.
     outdir : str
     method : str
-        'topup', 'fieldmap', or 'synb0'.
+        'topup', 'fieldmap', or 'syn'.
     fieldmap : str or None
         Path to B0 fieldmap in rad/s (for method='fieldmap').
     fieldmap_mag : str or None
@@ -708,13 +711,19 @@ def correct_b0_distortion(
     blip_down : str or None
         Path to phase-reversed (blip-down) b=0 volume (for method='topup').
     brain_mask : str or None
-        Brain mask (for applytopup and fieldmap methods).
+        Brain mask (for method='topup').
+    t1w : str or None
+        The subject's T1w image (for method='syn').
+    t1w_mask : str or None
+        Brain mask on the T1w grid (optional, for method='syn').
 
     Returns
     -------
     dict with keys:
         'corrected_image'  : str
-        'fieldmap_hz'      : str   estimated field in Hz (if method='topup')
+        'fieldmap_hz'      : str   estimated field in Hz (method='topup': a
+                                   path; method='syn': an array)
+        'shift_vox'        : array shift along PE in voxels ('fieldmap', 'syn')
         'method'           : str
     """
     os.makedirs(outdir, exist_ok=True)
@@ -809,49 +818,42 @@ def correct_b0_distortion(
         return {"corrected_image": out_corr, "fieldmap_hz": fieldmap_hz,
                 "method": "topup"}
 
-    elif method == "fieldmap":
-        if fieldmap is None:
-            raise ValueError("method='fieldmap' requires fieldmap path (rad/s).")
-
-        logger.info("[B0corr] Fieldmap-based distortion correction …")
-
-        # Convert rad/s fieldmap to voxel shift map, then apply via ANTs warp
-        fm_arr, fm_sp, fm_or, _ = _load(fieldmap)
-        # Voxel shift = fieldmap_rad_s × TotalReadoutTime / (2π × voxel_size_m)
-        pe_idx = {"i": 0, "j": 1, "k": 2}.get(phase_encoding_dir[0], 1)
-        voxel_size_m = sp[pe_idx] * 1e-3  # mm → m
-        voxel_shift  = fm_arr * trt / (2 * np.pi * voxel_size_m)
-
-        # Build a displacement field (x, y, z, 3) with shift in PE direction only
-        arr, sp, or_, _ = _load(dwi_image)
-        spatial = arr.shape[:3]
-        disp    = np.zeros((*spatial, 3), dtype=np.float32)
-        disp[..., pe_idx] = voxel_shift * sp[pe_idx]   # convert voxels → mm
-
-        disp_path = _out(outdir, dwi_image, "FM_dispfield")
-        _save(disp, sp, or_, disp_path, {"SeriesDescription": "B0 displacement field"})
-
-        # Warp each volume
-        if arr.ndim == 3:
-            arr = arr[..., np.newaxis]
-        corrected = np.zeros_like(arr)
-        for v in range(arr.shape[3]):
-            vol = to_ants(arr[..., v].astype(np.float32), sp, or_)
-            corrected[..., v] = ants.apply_transforms(
-                fixed=vol, moving=vol,
-                transformlist=[disp_path],
-                interpolator="linear",
-            ).numpy()
-
-        _save(corrected.squeeze(), sp, or_, out_corr,
-              {**meta, "B0DistortionCorrection": "Fieldmap",
-               "TotalReadoutTime": trt})
-
-        return {"corrected_image": out_corr, "method": "fieldmap"}
+    elif method in ("fieldmap", "syn"):
+        from mri_suite.preprocessing.distortion import (
+            correct_distortion_fieldmap,
+            correct_distortion_syn,
+        )
+        pe = meta.get("PhaseEncodingDirection", phase_encoding_dir)
+        if method == "fieldmap":
+            if fieldmap is None:
+                raise ValueError("method='fieldmap' requires fieldmap path (rad/s).")
+            logger.info("[B0corr] Fieldmap-based distortion correction …")
+            res = correct_distortion_fieldmap(
+                dwi_image, fieldmap, phase_encoding_dir=pe,
+                total_readout_time=trt, fieldmap_units="rad/s",
+            )
+            label = "Fieldmap"
+        else:
+            if t1w is None:
+                raise ValueError("method='syn' requires the subject's T1w image (t1w=).")
+            logger.info("[B0corr] Fieldmap-less SyN distortion correction …")
+            res = correct_distortion_syn(
+                dwi_image, t1w, phase_encoding_dir=pe, t1w_mask=t1w_mask,
+                total_readout_time=trt,
+            )
+            label = "SyN-SDC (fieldmap-less)"
+        save_nifti(res["corrected"], out_corr, reference=dwi_image,
+                   sidecar={**meta, "B0DistortionCorrection": label,
+                            "PhaseEncodingDirection": pe, "TotalReadoutTime": trt})
+        out = {"corrected_image": out_corr, "method": method,
+               "shift_vox": res["shift_vox"]}
+        if method == "syn":
+            out["fieldmap_hz"] = res["fieldmap_hz"]
+        return out
 
     else:
         raise ValueError(
-            f"Unknown method '{method}'. Choose 'topup', 'fieldmap', or 'synb0'."
+            f"Unknown method '{method}'. Choose 'topup', 'fieldmap', or 'syn'."
         )
 
 

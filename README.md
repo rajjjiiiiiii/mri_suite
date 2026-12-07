@@ -932,6 +932,7 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 | `33_denoising.py` | Noise σ (Rayleigh background, two-scan difference), MP-PCA denoising and σ map, Rician correction, `preprocess_dwi(run_denoise=True)`, non-local means (runs on synthetic data) |
 | `34_normalization_spatial.py` | Foreground mask, crop/pad, resample, reorient to RAS; z-score, reference-tissue, WhiteStripe and Nyúl–Udupa normalization across scanners; B0 map beyond the phase-wrap limit (runs on synthetic data) |
 | `35_calibration_motion.py` | NIST phantom calibration of a T1 map, cross-session intensity calibration, motion correction of a multi-TI series (FD, parameters), slice-dropout detection and replacement, b-vector rotation (runs on synthetic data) |
+| `36_distortion_defacing_registration.py` | EPI distortion correction with a field map and without one (SyN-SDC), Quickshear-style defacing, template registration and reusing its saved transform on a parameter map (runs on synthetic data) |
 
 ---
 
