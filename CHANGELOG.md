@@ -13,6 +13,16 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-07
+
+EPI distortion correction without a reverse phase-encode scan (fieldmap-less
+SyN-SDC) and defacing; with these, the preprocessing plan is complete.  No API
+breaks.  Three fixes alter results: maps and atlases warped with the
+transforms saved by `register_to_template` / `register_longitudinal`
+(previously misaligned), `register_to_template` with `moving_mask` (the mask
+was ignored), and `correct_b0_distortion(method="fieldmap")` (previously
+returned its input unchanged); see Fixed.
+
 ### Added
 - **EPI distortion correction** (`mri_suite.preprocessing.distortion`):
   - `correct_distortion_syn`: fieldmap-less correction ("SyN-SDC", Wang et
@@ -574,7 +584,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.0...HEAD
+[3.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.2.0...v3.3.0
 [3.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.1.0...v3.2.0
