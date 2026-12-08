@@ -191,7 +191,7 @@ class TestSemiquant:
         S0   = 500.0
         peak = 750.0
         sig  = np.ones((1, 1, 1, n_tp)) * S0
-        sig[0, 0, 0, ci:] = peak
+        sig[0, 0, 0, ci + 1:] = peak   # ci is the last pre-contrast frame
         m    = compute_semiquant(t, sig, contrast_index=ci)
         expected = (peak - S0) / S0 * 100.0
         assert m["max_enhancement"][0, 0, 0] == pytest.approx(expected, rel=1e-3)

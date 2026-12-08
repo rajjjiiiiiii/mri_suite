@@ -189,14 +189,21 @@ def nifti_write(
     origin    = list(image_info.get('Origin',    [0.0, 0.0, 0.0]))
     direction = image_info.get('Direction', None)
 
-    # Trim to match array spatial dims
-    ndim_spatial = array.ndim if array.ndim <= 3 else 3
-    spacing  = spacing[:ndim_spatial]
-    origin   = origin[:ndim_spatial]
+    # Match the array's dimensionality.  ANTs wants spacing/origin/direction
+    # with one entry per image dimension, so a 4-D array (e.g. IAUGCBN bins)
+    # gets a unit 4th spacing, zero 4th origin and an identity 4th axis.
+    ndim = array.ndim
+    nsp  = min(ndim, 3)
+    spacing = [float(x) for x in spacing[:nsp]] + [1.0] * (ndim - nsp)
+    origin  = [float(x) for x in origin[:nsp]]  + [0.0] * (ndim - nsp)
 
     kwargs = dict(spacing=spacing, origin=origin)
     if direction is not None:
-        direction_arr = np.array(direction).reshape(ndim_spatial, ndim_spatial)
+        d = np.asarray(direction, dtype=float).ravel()
+        n = int(round(np.sqrt(d.size)))
+        d = d.reshape(n, n)[:nsp, :nsp]
+        direction_arr = np.eye(ndim)
+        direction_arr[:nsp, :nsp] = d
         kwargs['direction'] = direction_arr
 
     img = ants.from_numpy(array.astype(np.float32), **kwargs)

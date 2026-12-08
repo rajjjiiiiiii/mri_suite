@@ -12,7 +12,7 @@ Models
   population_aif  Parker et al. (2006)   — human, blood curve
   checkley        Checkley et al. (2003) — preclinical, plasma curve
   yankeelov       Yankeelov et al. (2003) — preclinical, plasma curve
-  beaumont        Beaumont et al. (1998)  — preclinical, plasma curve
+  beaumont        ramp + bi-exponential   — preclinical, plasma curve (source unverified)
 
 References
 ----------
@@ -28,9 +28,10 @@ Yankeelov TE et al. (2003). Integration of quantitative DCE-MRI and ADC
 mapping to monitor treatment response in human breast cancer. Magn Reson
 Imaging 21(6):601-609.
 
-Beaumont M et al. (1998). Magnetization transfer and T2 measurements of
-isolated muscle: effect of pH and metabolic status. Magn Reson Med
-40(1):108-116.
+beaumont: source not verified.  An earlier version of this docstring cited
+Beaumont et al., Magn Reson Med 1998;40:108-116, which is a magnetization
+transfer paper and not the origin of this AIF.  Check the parameters against
+your own preclinical reference before relying on them.
 """
 __all__ = [
     "population_aif",
@@ -208,7 +209,8 @@ def beaumont(
     B2: float = 0.03,
 ) -> np.ndarray:
     """
-    Pre-clinical plasma AIF with explicit bolus shape (Beaumont et al., 1998).
+    Pre-clinical plasma AIF with explicit bolus shape (source unverified;
+    see the module references).
 
     Models the rising phase as a linear ramp from arrival (ta) to peak (tp),
     then a bi-exponential washout. More accurate than Checkley/Yankeelov when

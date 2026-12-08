@@ -31,14 +31,31 @@ import numpy as np
 
 # Parameters written to the study summary (in column order)
 _SUMMARY_PARAMS = ['Kt', 've', 'kep', 'vp', 'ChiSq', 'R2', 'IAUGCBN']
-_STATS          = ['mean', 'median', 'std', 'p05', 'p95', 'n_voxels']
+_STATS          = ['mean', 'median', 'std', 'p05', 'p95', 'n_voxels', 'n_failed']
 
 
-def _roi_stats(arr: np.ndarray) -> dict[str, float]:
-    """Compute summary statistics over finite values of arr."""
-    vals = arr[np.isfinite(arr) & (arr != 0)]
+def _roi_stats(arr: np.ndarray, mask: np.ndarray | None = None) -> dict[str, float]:
+    """
+    Summary statistics over the ROI voxels of arr.
+
+    With a mask, every finite value inside it counts, zeros included (a
+    fitted Ktrans of 0 is a real result).  Without one, the ROI is taken
+    to be the non-zero voxels, as the pipeline leaves background at 0.
+    NaN voxels inside the ROI are failed fits: they are counted in
+    n_failed and left out of the statistics.
+    """
+    arr = np.asarray(arr, dtype=float)
+    if mask is not None:
+        roi = np.asarray(mask, dtype=bool).reshape(arr.shape)
+    else:
+        roi = arr != 0          # NaN != 0, so failed fits stay in the ROI
+    vals = arr[roi & np.isfinite(arr)]
+    n_failed = float(np.count_nonzero(roi & ~np.isfinite(arr)))
     if vals.size == 0:
-        return {s: np.nan for s in _STATS}
+        out = {s: np.nan for s in _STATS}
+        out['n_voxels'] = 0.0
+        out['n_failed'] = n_failed
+        return out
     return {
         'mean':     float(np.mean(vals)),
         'median':   float(np.median(vals)),
@@ -46,6 +63,7 @@ def _roi_stats(arr: np.ndarray) -> dict[str, float]:
         'p05':      float(np.percentile(vals, 5)),
         'p95':      float(np.percentile(vals, 95)),
         'n_voxels': float(vals.size),
+        'n_failed': n_failed,
     }
 
 
@@ -69,6 +87,7 @@ class StudySummary:
         roi_label: str = 'ROI',
         timepoint_id: str = '',
         extra_cols: dict | None = None,
+        mask: np.ndarray | None = None,
     ) -> None:
         """
         Add one DCEResult to the summary.
@@ -86,6 +105,10 @@ class StudySummary:
         extra_cols : dict or None
             Any additional key-value pairs to include in the row
             (e.g. {'dose_mmol_kg': 0.1, 'scanner': 'Prisma'}).
+        mask : np.ndarray or None
+            Boolean ROI mask with the maps' spatial shape.  Recommended:
+            without it, the ROI is inferred as the non-zero voxels, which
+            drops genuine zero estimates.
         """
         row: dict = {
             'subject_id':   subject_id,
@@ -102,14 +125,14 @@ class StudySummary:
                 for stat in _STATS:
                     row[f'{param}_{stat}'] = np.nan
                 continue
-            stats = _roi_stats(result.maps[param])
+            stats = _roi_stats(result.maps[param], mask)
             for stat, val in stats.items():
                 row[f'{param}_{stat}'] = val
 
         # Include binned IAUGCBN columns if present
         for label in getattr(result, 'iaugcbn_bin_labels', []):
             if label in result.maps:
-                stats = _roi_stats(result.maps[label])
+                stats = _roi_stats(result.maps[label], mask)
                 for stat, val in stats.items():
                     row[f'{label}_{stat}'] = val
 

@@ -269,9 +269,9 @@ def annotate_exchange_regime(
     Classify voxels by exchange regime and estimate PS when flow is known.
 
     Ktrans equals the true permeability-surface area product (PS) only in
-    the permeability-limited (slow-flow) regime, where extraction fraction
-    E ≈ 1.  In the flow-limited regime, Ktrans → F (plasma flow) and
-    underestimates PS.
+    the permeability-limited regime (PS ≪ F), where the extraction fraction
+    E is small.  In the flow-limited regime (PS ≫ F), E → 1, Ktrans → F
+    (plasma flow) and underestimates PS.
 
     The Renkin-Crone model relates the three quantities:
         E  = 1 - exp(-PS / F)
@@ -282,8 +282,8 @@ def annotate_exchange_regime(
         PS = -F * ln(1 - Kt/F)     [only valid when Kt < F]
 
     Regime classification:
-        Kt / F < 0.3   → flow-limited  (Ktrans ≈ F, severely underestimates PS)
-        Kt / F > 0.7   → permeability-limited (Ktrans ≈ PS, reliable)
+        Kt / F < 0.3   → permeability-limited (Ktrans ≈ PS, reliable)
+        Kt / F > 0.7   → flow-limited  (Ktrans ≈ F, severely underestimates PS)
         0.3 ≤ Kt/F ≤ 0.7 → intermediate (Renkin-Crone correction recommended)
 
     Parameters
@@ -339,9 +339,10 @@ def annotate_exchange_regime(
             np.nan,
         )
 
-        # Regime classification thresholds on E = Kt/F
-        flow_lim  = roi & (E_map <  0.3)
-        perm_lim  = roi & (E_map >  0.7)
+        # Regime classification thresholds on E = Kt/F: low extraction is
+        # permeability-limited (Kt ≈ PS), high extraction flow-limited (Kt ≈ F)
+        perm_lim  = roi & (E_map <  0.3)
+        flow_lim  = roi & (E_map >  0.7)
         intermed  = roi & (E_map >= 0.3) & (E_map <= 0.7)
 
         regime_map[flow_lim] = 1
@@ -441,8 +442,18 @@ def erode_roi_mask(
     r     = erosion_voxels
     grid  = np.mgrid[-r:r+1, -r:r+1, -r:r+1]
     selem = (grid[0]**2 + grid[1]**2 + grid[2]**2) <= r**2
+    if mask.ndim == 3 and mask.shape[2] == 1:
+        # Single slice: erode in-plane only, or the whole ROI disappears
+        selem = selem[:, :, r:r + 1]
+    elif mask.ndim == 2:
+        selem = selem[:, :, r]
 
     eroded    = binary_erosion(mask.astype(bool), structure=selem)
+    if mask.any() and not eroded.any():
+        raise ValueError(
+            f'ROI erosion by {erosion_voxels} voxel(s) removed the whole ROI '
+            f'({int(mask.sum())} voxels). Reduce erosion_voxels or disable ROIErosion.'
+        )
     n_removed = int(mask.sum()) - int(eroded.sum())
 
     if n_removed > 0 and int(mask.sum()) > 0:

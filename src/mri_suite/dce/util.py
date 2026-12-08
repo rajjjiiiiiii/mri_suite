@@ -184,6 +184,34 @@ def otsu(im: np.ndarray, nbins: int = 32) -> float:
     return float(centres[tidx])
 
 
+def last_baseline_index(curve) -> int:
+    """
+    Index of the last pre-contrast (baseline) frame of a 1-D enhancement curve.
+
+    Finds the steepest rise, then walks back while the frame-to-frame
+    increase stays above max(10 % of that rise, 3 × the baseline noise).
+    Noise is the MAD of the increments before the steepest rise, so a noisy
+    baseline does not pull the index back to frame 0.  The result is always
+    in [0, len(curve) − 2].
+    """
+    y = np.asarray(curve, dtype=float).ravel()
+    if y.size < 2:
+        return 0
+    dy = np.diff(y)
+    if not np.any(np.isfinite(dy)):
+        return 0
+    dy = np.where(np.isfinite(dy), dy, -np.inf)
+    peak = int(np.argmax(dy))
+    pre = dy[:peak][np.isfinite(dy[:peak])]
+    noise = 1.4826 * np.median(np.abs(pre - np.median(pre))) if pre.size >= 3 else 0.0
+    thresh = max(0.1 * dy[peak], 3.0 * noise)
+    i = peak
+    while i > 0 and dy[i - 1] > thresh:
+        i -= 1
+    # dy[i] is the first rising step: frame i is the last baseline frame
+    return int(i)
+
+
 def determine_contrast_timepoint(
     im: np.ndarray,
     mask: np.ndarray | None = None,
@@ -209,7 +237,7 @@ def determine_contrast_timepoint(
     Returns
     -------
     idx : int
-        Frame index of contrast arrival.
+        Index of the last pre-contrast (baseline) frame, always ≥ 0.
     fig : matplotlib.Figure or None
     ax  : matplotlib.Axes or None
     """
@@ -223,8 +251,7 @@ def determine_contrast_timepoint(
         m = im[idx_mask[0], idx_mask[1], idx_mask[2], :].mean(axis=0)
 
     mnorm = m - m[0]
-    dsm   = np.diff(mnorm)
-    idx   = int(np.where(dsm == dsm.max())[0][0]) - 1
+    idx   = last_baseline_index(mnorm)
 
     fig = ax = None
     if plot:

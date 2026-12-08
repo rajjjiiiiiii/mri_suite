@@ -98,8 +98,11 @@ def load_b1_map(filepath: str) -> np.ndarray:
 
 
 # ============================================================================
-# RF spoiling correction (Preibisch & Deichmann 2009)
+# RF spoiling correction (Preibisch & Deichmann 2009) — EXPERIMENTAL
 # ============================================================================
+# NOTE: the functional form and coefficients below have not been verified
+# against the paper (which tabulates a flip-angle polynomial whose
+# coefficients depend on TR and T1).  Treat the output as unvalidated.
 
 # Lookup table coefficients from Table 1 of Preibisch & Deichmann (2009).
 # Indexed by RF spoiling increment phi0 (degrees).
@@ -174,6 +177,13 @@ def apply_rf_spoiling_correction(
     This correction is most important at short TR (<10 ms) and low flip angles.
     The effect is negligible for TR > 20 ms.
     """
+    import warnings
+    warnings.warn(
+        "apply_rf_spoiling_correction() is experimental: its correction form "
+        "and coefficients have not been verified against Preibisch & "
+        "Deichmann (2009) and change T1 very little. Do not rely on it.",
+        UserWarning, stacklevel=2,
+    )
     t1_apparent = np.asarray(t1_apparent, dtype=float)
     a1, a2, a3 = _get_pd09_coeffs(phi0_deg)
 

@@ -23,7 +23,7 @@ Typical workflow
     cp_fit, params, fig = fit_aif(t, cp_raw, plot=True)
 
     # Option B: extract IDIF from a DCEImage and fit in one call
-    cp_fit, params, fig = aif_from_idif(dce_image, idif_mask, contrast_tp)
+    cp_fit, params, fig = aif_from_idif(conc, idif_mask, contrast_tp, t=t_seconds)
 
     # Inject into DCE pipeline
     dce_params['AIF'] = cp_fit
@@ -176,16 +176,30 @@ def fit_aif(
         )
         p0_arr = list(de_result.x)
 
-    try:
-        popt, pcov = curve_fit(
-            _model, t, cp_smooth,
-            p0     = p0_arr,
-            bounds = scipy_bounds,
-            maxfev = 10_000,
-        )
-    except RuntimeError:
-        # Fallback: use best p0 as the answer
-        popt = np.asarray(p0_arr)
+    # The model is zero before t0, so the residual is flat in t0 between
+    # samples and a single local fit can stall one frame off.  Start t0 in
+    # each nearby inter-frame gap and keep the best fit.
+    k0 = max(int(contrast_index), 1)
+    t0_starts = [p0_arr[0]] + [
+        0.5 * (t[k - 1] + t[k])
+        for k in range(max(k0 - 1, 1), min(k0 + 3, len(t)))
+    ]
+    popt, best_sse = np.asarray(p0_arr, dtype=float), np.inf
+    for t0_start in t0_starts:
+        start = list(p0_arr)
+        start[0] = float(np.clip(t0_start, lo_arr[0], hi_arr[0]))
+        try:
+            cand, _ = curve_fit(
+                _model, t, cp_smooth,
+                p0     = start,
+                bounds = scipy_bounds,
+                maxfev = 10_000,
+            )
+        except RuntimeError:
+            continue
+        sse = float(np.sum((_model(t, *cand) - cp_smooth) ** 2))
+        if sse < best_sse:
+            popt, best_sse = cand, sse
 
     cp_fitted = _model(t, *popt)
 
@@ -228,6 +242,7 @@ def aif_from_idif(
     smooth_window: int = 3,
     use_global: bool = False,
     plot: bool = False,
+    t: np.ndarray | None = None,
 ) -> tuple[np.ndarray, dict, plt.Figure | None]:
     """
     Extract a mean IDIF from a concentration image and fit a bi-exponential.
@@ -246,6 +261,10 @@ def aif_from_idif(
         Use differential evolution for global AIF optimisation.
     plot : bool
         Return a diagnostic figure.
+    t : np.ndarray or None
+        Frame times in seconds.  Without it the fit runs on frame indices,
+        so t0, m1 and m2 come back in frames rather than seconds (a warning
+        is issued); the fitted curve itself is unaffected.
 
     Returns
     -------
@@ -260,14 +279,19 @@ def aif_from_idif(
         conc_flat = dce_conc
         mask_flat = idif_mask.reshape(-1)
 
-    cp_raw = conc_flat[mask_flat, :].mean(axis=0)
+    cp_raw = np.nanmean(conc_flat[mask_flat, :], axis=0)
 
-    # Build a unit time vector as a placeholder if caller hasn't provided one
-    # (t will be replaced in fit_aif; here we just need indices for detection)
-    t_placeholder = np.arange(len(cp_raw), dtype=float)
+    if t is None:
+        import warnings
+        warnings.warn(
+            "aif_from_idif(): no time vector given; fitting on frame indices, "
+            "so t0/m1/m2 are in frames, not seconds. Pass t= (seconds).",
+            UserWarning, stacklevel=2,
+        )
+        t = np.arange(len(cp_raw), dtype=float)
 
     return fit_aif(
-        t_placeholder, cp_raw,
+        np.asarray(t, dtype=float), cp_raw,
         contrast_index = contrast_index,
         smooth_window  = smooth_window,
         use_global     = use_global,

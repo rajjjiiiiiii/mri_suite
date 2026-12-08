@@ -110,7 +110,9 @@ def calculate_t1_from_vfa(im, angles, TR, b1_map=None):
 
     spatial_shape = im.shape[:3]                          # (x, y, z)
     vals = im.reshape((np.prod(spatial_shape), im.shape[3]))
-    sc   = np.abs(vals).max()
+    sc   = np.nanmax(np.abs(vals))
+    if not np.isfinite(sc) or sc == 0:
+        sc = 1.0
     vals = vals / sc
 
     nan_idx  = np.all(np.isnan(vals), axis=1)
@@ -119,27 +121,29 @@ def calculate_t1_from_vfa(im, angles, TR, b1_map=None):
 
     # When a voxel-wise B1 map is given, each voxel has its own effective
     # flip angles; we fall back to a slower per-voxel loop in that case.
-    res = np.zeros((vals.shape[0], 2))
-    if b1_map is not None and np.asarray(b1_map).ndim >= 3:
-        b1_flat = np.asarray(b1_map, dtype=float).reshape(-1)
-        for vox_idx in np.where(~skip_idx)[0]:
-            eff_angles = angles * float(b1_flat[vox_idx])
-            try:
-                res[vox_idx] = _fit_t1(vals[vox_idx], angles=eff_angles)
-            except Exception:
-                pass
-    else:
-        if b1_map is not None:
-            angles = angles * float(b1_map)
-        res[~skip_idx] = np.apply_along_axis(
-            _fit_t1, 1, vals[~skip_idx], angles=angles
-        )
+    # Skipped (all-zero / all-NaN) and failed voxels stay NaN rather than
+    # getting a made-up R10 from a clipped E1.
+    angles = np.asarray(angles, dtype=float)
+    res = np.full((vals.shape[0], 2), np.nan)
+    b1_arr = None if b1_map is None else np.asarray(b1_map, dtype=float)
+    per_voxel_b1 = b1_arr is not None and b1_arr.ndim >= 3
+    if per_voxel_b1:
+        b1_flat = b1_arr.reshape(-1)
+    elif b1_arr is not None:
+        angles = angles * float(b1_arr)
+    for vox_idx in np.where(~skip_idx)[0]:
+        eff_angles = angles * float(b1_flat[vox_idx]) if per_voxel_b1 else angles
+        try:
+            res[vox_idx] = _fit_t1(vals[vox_idx], angles=eff_angles)
+        except Exception:
+            pass
 
-    # E1 = res[:, 0];  b = res[:, 1]
+    # E1 = res[:, 0];  b = res[:, 1].  E1 outside (0, 1) has no finite T1.
     E1  = res[:, 0]
-    t10 = -TR / np.log(np.clip(E1, 1e-9, 1 - 1e-9))
-    r10 = (1 / t10).reshape(spatial_shape)
-    s0  = (res[:, 1] / (1 - E1) * sc).reshape(spatial_shape)
+    ok  = np.isfinite(E1) & (E1 > 0) & (E1 < 1)
+    E1s = np.where(ok, E1, 0.5)
+    r10 = np.where(ok, -np.log(E1s) / TR, np.nan).reshape(spatial_shape)
+    s0  = np.where(ok, res[:, 1] / (1 - E1s) * sc, np.nan).reshape(spatial_shape)
     return r10, s0
 
 
@@ -166,6 +170,8 @@ def _fit_t1(vals, angles=None, p0=None):
     angles_rad = np.deg2rad(angles)
     vsin = vals / np.sin(angles_rad)
     vtan = vals / np.tan(angles_rad)
+    if not np.all(np.isfinite(vals)):
+        raise ValueError('non-finite signal')
     coef, _ = curve_fit(linear, vtan, vsin, p0=p0)
     return coef
 
