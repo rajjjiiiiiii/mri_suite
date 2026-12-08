@@ -13,6 +13,37 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+- **Liver multi-peak fat model:** `liver_mapping.compute_pdff_dixon` accepts
+  `fat_model="multi_peak"` (the Hamilton 2011 liver fat spectrum) or a custom
+  list of `(relative_amplitude, hz_offset_at_3T)` peaks; it previously raised
+  `NotImplementedError` for anything but `"single_peak"`.  Complex input uses
+  the complex multi-peak fit (PDFF 0–1, field map); magnitude input uses the
+  magnitude multi-peak fit (≥ 3 echoes at any spacing, PDFF ≤ 0.5).  On
+  simulated 3 T liver the single-peak default reads true 0.20 / 0.40 as
+  0.15 / 0.32; `"multi_peak"` recovers both.  The default stays
+  `"single_peak"`, so existing calls are unchanged.
+- `pdff_mapping.FAT_PEAKS_LIVER` (also top-level): the six-peak liver fat
+  spectrum from Hamilton et al., NMR Biomed 2011;24:784, Table 3.
+
+### Fixed (changes numerical outputs)
+- **Default fat spectrum:** `fit_pdff_complex_multipeak`,
+  `fit_pdff_magnitude_multipeak` and `fit_pdff_ideal` defaulted to
+  `FAT_PEAKS_7`, labelled Hamilton 2011, which did not match the paper: it
+  had a spurious 3.9 % peak at −4.2 ppm and a 1 % (not 4.7 %) peak at
+  +0.6 ppm.  They now default to `FAT_PEAKS_LIVER`.  PDFF from calls that used
+  the default changes by up to ~0.8 points (simulated liver, true 0.40:
+  magnitude 0.392 → 0.400, complex 0.403 → 0.400).  Calls that pass
+  `fat_peaks=` are unchanged.
+
+### Deprecated (removed in 5.0)
+- `FAT_PEAKS_7`: use `FAT_PEAKS_LIVER`.  It now returns the corrected
+  spectrum, with a `DeprecationWarning`.
+
+### Known issues
+- `FAT_PEAKS_6`, labelled Bydder 2008, has not been checked against its
+  source; treat it as unverified.
+
 ## [4.0.0] - 2026-12-07
 
 Correctness fixes from a review of B1 mapping, magnetisation transfer, the

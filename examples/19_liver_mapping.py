@@ -65,7 +65,7 @@ Physics background
     IP / OP starting in phase; it fits R2* to the IP echoes, takes IP at
     TE = 0 from that fit and the decay-corrected second (OP) echo.  This
     closed form assumes a single fat peak and reads ~0.04–0.06 low on real fat;
-    fit_pdff_magnitude_multipeak (pdff_mapping) fits the 7-peak fat spectrum
+    compute_pdff_dixon(fat_model="multi_peak") fits the Hamilton 2011 liver fat spectrum
     and is the accurate magnitude option.  PDFF > 5.56% is the MRI threshold
     for steatosis (Szczepaniak 2005).
 
@@ -120,8 +120,6 @@ from mri_suite.mapping.body.liver_mapping import (
     # Result dataclass
     LiverResult,
 )
-# Multi-peak magnitude PDFF (accurate magnitude option)
-from mri_suite.mapping.body.pdff_mapping import fit_pdff_magnitude_multipeak
 from mri_suite.clinical.study_summary import QuantSummary
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -378,8 +376,10 @@ print("=" * 60)
 # Complex input (a complex array) is fitted with the complex model instead.
 #
 # The closed form assumes a single fat peak and reads ~0.04–0.06 low on real fat,
-# so we also run fit_pdff_magnitude_multipeak, which fits
-# |W + F·Ψ(TE)|·exp(−R2*·TE) with the 7-peak fat spectrum voxel by voxel.
+# so we also run it with fat_model="multi_peak", which fits
+# |W + F·Ψ(TE)|·exp(−R2*·TE) voxel by voxel with the Hamilton 2011 liver fat
+# spectrum (FAT_PEAKS_LIVER).  Complex input would get the complex multi-peak
+# fit instead, which also covers PDFF above 0.5.
 
 pdff_dixon_out = compute_pdff_dixon(
     multi_echo_image = gre_arr,    # (x, y, z, n_echoes) magnitude
@@ -391,17 +391,17 @@ pdff_dixon_out = compute_pdff_dixon(
 pdff_dixon = pdff_dixon_out["pdff_map"]      # (x, y, z) fraction [0, 1]
 r2star_ip  = pdff_dixon_out["r2star_map"]    # R2* from the in-phase echoes (s⁻¹)
 
-pdff_mp_out = fit_pdff_magnitude_multipeak(
+pdff_mp_out = compute_pdff_dixon(
     multi_echo_image = gre_arr,
     te_ms            = TE_MS,
     b0_T             = FIELD_T,
+    fat_model        = "multi_peak",   # Hamilton 2011 liver fat spectrum
     mask             = liver_mask,
-    outdir           = "",         # "" → no NIfTI output
-    n_jobs           = None,       # None → $MRI_SUITE_N_JOBS or all cores; 1 → serial
+    outdir           = "",             # "" → no NIfTI output
 )
-# Returns a PDFFResult dataclass (attributes, not dict keys).  Magnitude data
-# cannot tell fat from water, so this fit stays on the PDFF ≤ 0.5 branch.
-pdff_map    = pdff_mp_out.pdff_map      # (x, y, z) fraction [0, 1]
+# Magnitude data cannot tell fat from water, so this fit stays on the
+# PDFF ≤ 0.5 branch.
+pdff_map    = pdff_mp_out["pdff_map"]   # (x, y, z) fraction [0, 1]
 pdff_pct    = pdff_map * 100            # convert to %
 pdff_liver  = pdff_pct[liver_mask]
 
@@ -421,7 +421,7 @@ print(f"  Fraction of liver voxels above threshold: "
 # the fat spectrum as well), and both differ from the biased all-echo fit.
 print(f"\n  R2* (liver mean): all-echo fit {r2_liver.mean():.1f} s⁻¹  |  "
       f"Dixon in-phase {r2star_ip[liver_mask].mean():.1f} s⁻¹  |  "
-      f"multi-peak {pdff_mp_out.r2star_map[liver_mask].mean():.1f} s⁻¹")
+      f"multi-peak {pdff_mp_out["r2star_map"][liver_mask].mean():.1f} s⁻¹")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
