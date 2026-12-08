@@ -7,6 +7,9 @@
 #
 # Placeholders: {root} {output} {subject} {session} {subject_dir} {prefix}
 #               {steps[NAME]}  (output folder of an earlier step)
+# Per-subject settings can come from the data: {from_sidecar: KEY} reads the
+# input's BIDS JSON sidecar, {from_bval: INPUT} its FSL .bval file.
+# The `results` section writes cohort_results.csv: ROI statistics of every map.
 # See `python -c "import mri_suite.pipeline as p; help(p)"` for the full format.
 
 name: relaxometry-diffusion
@@ -23,6 +26,8 @@ steps:
     params:
       model: ir4
       acq_params: {ti: [100, 300, 600, 1000, 2000, 3000]}
+      # or, when each subject's sidecar lists its TIs in seconds:
+      # acq_params: {ti: {from_sidecar: InversionTime, scale: 1000}}
       t1_max_ms: 5000
 
   - name: adc
@@ -30,12 +35,21 @@ steps:
     inputs:
       input_image: "{subject_dir}/dwi/{prefix}_dwi.nii.gz"
     params:
-      b_vals: [0, 50, 100, 200, 500, 1000]
+      b_vals: {from_bval: input_image}             # sub-XX_dwi.bval, per subject
 
   - name: ivim
     function: mapping.diffusion.dwi_mapping.calculate_ivim
     inputs:
       input_image: "{subject_dir}/dwi/{prefix}_dwi.nii.gz"
     params:
-      b_vals: [0, 50, 100, 200, 500, 1000]
+      b_vals: {from_bval: input_image}
       ivim_split_b: 200
+
+results:                                     # -> <output>/cohort_results.csv
+  rois:
+    lesion: "{subject_dir}/anat/{prefix}_label-lesion_mask.nii.gz"
+    # tissue: {path: "{subject_dir}/anat/{prefix}_dseg.nii.gz", labels: {1: gm, 2: wm}}
+  maps:                                      # default: every NIfTI of every step
+    t1: "*-t1.nii.gz"
+    adc: "*-adc.nii.gz"
+    ivim: ["*-D.nii.gz", "*-f.nii.gz"]

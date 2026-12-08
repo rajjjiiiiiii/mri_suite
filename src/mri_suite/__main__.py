@@ -523,6 +523,10 @@ def _add_run(sub):
         help="Check the pipeline and list what would run, without running it.",
     )
     p.add_argument("--force", action="store_true", help="Rerun finished steps.")
+    p.add_argument(
+        "--results-only", action="store_true",
+        help="Only rebuild the cohort results table from the outputs on disk.",
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
 
 
@@ -899,6 +903,10 @@ def _run_pipeline(args: argparse.Namespace) -> None:
         format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
     )
     pipe = Pipeline.from_yaml(args.config)
+    if args.results_only:
+        table = pipe.collect_results(args.participant)
+        print(f"{pipe.name}: {len(table)} result rows -> {pipe.results_path()}")
+        return
     if args.dry_run:
         plans = pipe.plan(args.participant)
         print(format_plan(plans))
@@ -910,6 +918,8 @@ def _run_pipeline(args: argparse.Namespace) -> None:
     counts = summary["status"].value_counts().to_dict()
     print(f"\n{pipe.name}: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
     print(f"  summary: {pipe.output / 'pipeline_summary.tsv'}")
+    if pipe.results:
+        print(f"  results: {pipe.results_path()}")
     if counts.get("failed"):
         raise PipelineError(f"{counts['failed']} step run(s) failed; see the summary")
 
