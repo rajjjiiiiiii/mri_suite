@@ -286,16 +286,34 @@ the summary as a DataFrame (`from mri_suite.pipeline import Pipeline`).
 
 ### Parallel voxel-wise fits
 
-The per-voxel curve fits (T1/T2/T1ρ/T2ρ, MOLLI, ADC, IVIM) run on all CPU cores
-through `mri_suite.core.parallel.map_voxels`.  Results are identical to a
-serial run.  On an 18-core machine (8,192 voxels):
+The per-voxel curve fits run on all CPU cores through
+`mri_suite.core.parallel.map_voxels`:
+- T1, T2, T1ρ and T2ρ;
+- MOLLI;
+- ADC and IVIM;
+- PDFF;
+- DCE (Tofts, extended Tofts, Patlak, 2CXM);
+- qMT;
+- CEST Lorentzian;
+- ASL multi-TI.
 
-| Fit | Before | After |
-|---|---|---|
-| MOLLI T1 | 27.9 s | 2.3 s |
-| T1 (IR, 4-parameter) | 8.9 s | 1.6 s |
-| IVIM | 5.0 s | 0.46 s |
-| ADC | 3.8 s | 0.36 s |
+Results are identical to a serial run.  On an 18-core machine:
+
+| Fit | Voxels | Before | After |
+|---|---|---|---|
+| MOLLI T1 | 8,192 | 27.9 s | 2.3 s |
+| T1 (IR, 4-parameter) | 8,192 | 8.9 s | 1.6 s |
+| IVIM | 8,192 | 5.0 s | 0.46 s |
+| ADC | 8,192 | 3.8 s | 0.36 s |
+| qMT | 4,096 | 23.6 s | 2.0 s |
+| CEST Lorentzian (3 pools) | 4,096 | 7.2 s | 0.66 s |
+| DCE extended Tofts | 4,096 | 6.5 s | 0.37 s |
+| DCE Tofts | 4,096 | 5.1 s | 0.40 s |
+| ASL multi-TI | 4,096 | 2.4 s | 0.23 s |
+
+DCE and qMT are also faster on one core (1.7× and 2.5×): the Tofts
+convolution is now O(N), and the qMT lineshape is computed for all
+offsets at once.
 
 Control the number of worker processes with the `n_jobs=` argument of those
 functions or the `MRI_SUITE_N_JOBS` environment variable (`1` = serial).

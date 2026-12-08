@@ -30,6 +30,8 @@ from scipy.ndimage import gaussian_filter
 from scipy.optimize import curve_fit
 from tqdm import tqdm
 
+from mri_suite.core.parallel import map_voxels
+
 from .models import tofts, tofts_extended
 
 # ============================================================================
@@ -170,6 +172,7 @@ def fit(
     delay_max_s: float = 30.0,
     fit_retry: bool = True,
     retry_bound_scale: float = 5.0,
+    n_jobs: int | None = None,
     **kwargs,
 ):
     """
@@ -201,6 +204,9 @@ def fit(
         On convergence failure, retry once with bounds scaled by retry_bound_scale.
     retry_bound_scale : float
         Factor to scale parameter bounds on retry.
+    n_jobs : int or None
+        Worker processes for the voxel fits (default: ``MRI_SUITE_N_JOBS`` or
+        all cores; ``1`` = serial).  Results do not depend on it.
     **kwargs
         Passed through to lmfit Model.fit().
 
@@ -242,75 +248,38 @@ def fit(
     else:
         kt_seed = None
 
-    # ── Per-voxel loop ───────────────────────────────────────────────────────
-    for idx in tqdm(range(N)):
-        params = model.make_params()
-        for param in param_names:
-            val0, lo0, hi0 = PARAM_DEFAULTS.get(param, (0.01, 0.0, 1.0))
-            if param == 'Kt' and kt_seed is not None:
-                val0 = float(kt_seed[idx])
-            params[param].set(value=val0, min=lo0, max=hi0)
-            if param in plims:
-                params[param].set(min=plims[param][0], max=plims[param][1])
-            if param in p0:
-                params[param].set(value=p0[param])
-
-        success = False
-
-        # First attempt
-        try:
-            lmres  = model.fit(ct[idx, :], params, t=t, Cp=cp, **kwargs)
-            ci_res = get_confidence_interval(lmres)
-            for param in param_names:
-                param_maps[param][idx] = lmres.best_values[param]
-                ci_maps[param][idx]    = ci_res[param]
-            success = True
-        except Exception:
-            pass
-
-        # Retry with widened bounds
-        if not success and fit_retry:
-            try:
-                params_retry = model.make_params()
-                for param in param_names:
-                    lo = params[param].min
-                    hi = params[param].max
-                    val = params[param].value
-                    lo_r = lo * retry_bound_scale if lo > 0 else lo
-                    hi_r = hi * retry_bound_scale
-                    params_retry[param].set(value=val, min=lo_r, max=hi_r)
-                lmres  = model.fit(ct[idx, :], params_retry, t=t, Cp=cp, **kwargs)
-                ci_res = get_confidence_interval(lmres)
-                for param in param_names:
-                    param_maps[param][idx] = lmres.best_values[param]
-                    ci_maps[param][idx]    = ci_res[param]
-                success = True
-            except Exception:
-                pass
-
-        if not success:
-            for param in param_names:
-                param_maps[param][idx] = np.nan
-                ci_maps[param][idx]    = np.nan
-            if fit_delay:
-                param_maps['tau'][idx] = np.nan
-                ci_maps['tau'][idx]    = np.nan
-            at_bound[idx] = np.nan
-            continue
-
-        # ── Bolus delay (second pass, seeded from the lmfit result) ────────
-        if fit_delay:
-            _fit_delay_voxel(idx, t, cp, ct[idx, :], param_names,
-                             param_maps, ci_maps, tau_max, params)
-
-        # ── Flag parameters that ended on a bound ──────────────────────────
-        for param in param_names:
-            lo, hi = params[param].min, params[param].max
-            v = param_maps[param][idx]
-            span = (hi - lo) if np.isfinite(hi - lo) else max(abs(v), 1.0)
-            if (np.isfinite(lo) and v - lo <= 1e-3 * span and lo > 0) or \
-               (np.isfinite(hi) and hi - v <= 1e-3 * span):
-                at_bound[idx] = 1.0
+    # ── Per-voxel fits (in parallel; same result as a serial loop) ────────────
+    # The parameter template is built once; lmfit copies it inside every fit,
+    # so voxels never share state.
+    template = model.make_params()
+    for param in param_names:
+        val0, lo0, hi0 = PARAM_DEFAULTS.get(param, (0.01, 0.0, 1.0))
+        template[param].set(value=val0, min=lo0, max=hi0)
+        if param in plims:
+            template[param].set(min=plims[param][0], max=plims[param][1])
+        if param in p0:
+            template[param].set(value=p0[param])
+    seeds = (
+        np.asarray(kt_seed, float).reshape(N, 1)
+        if kt_seed is not None and 'Kt' in param_names and 'Kt' not in p0
+        else np.full((N, 1), np.nan)
+    )
+    settings = {
+        "fit_delay": fit_delay,
+        "tau_max": tau_max,
+        "fit_retry": fit_retry,
+        "retry_bound_scale": retry_bound_scale,
+        "kwargs": kwargs,
+    }
+    rows = np.concatenate([np.asarray(ct, float), seeds], axis=1)
+    results = map_voxels(_fit_voxel, rows, before=(model, t, cp, template, settings),
+                         n_jobs=n_jobs, label="DCE")
+    for idx, (values, cis, bound) in enumerate(results):
+        for key, v in values.items():
+            param_maps[key][idx] = v
+        for key, v in cis.items():
+            ci_maps[key][idx] = v
+        at_bound[idx] = bound
 
     # ── Post-loop: warn if no voxels converged ───────────────────────────────
     n_finite = sum(
@@ -340,21 +309,77 @@ def fit(
     return param_maps, ci_maps
 
 
-def _fit_delay_voxel(idx, t, cp, ct_v, param_names, param_maps, ci_maps,
-                     tau_max, params):
+def _fit_voxel(model, t, cp, template, settings, row):
+    """Fit one voxel; ``row`` is its curve followed by its Kt seed (NaN: none).
+
+    Returns ``(values, cis, at_bound)`` with NaNs for a failed fit.
+    """
+    ct_v, seed = row[:-1], row[-1]
+    param_names = model.param_names
+    params = template
+    if np.isfinite(seed):
+        params = template.copy()
+        params['Kt'].set(value=float(seed))
+    kwargs = settings["kwargs"]
+    names = list(param_names) + (['tau'] if settings["fit_delay"] else [])
+
+    lmres = None
+    try:
+        lmres = model.fit(ct_v, params, t=t, Cp=cp, **kwargs)
+        ci_res = get_confidence_interval(lmres)
+    except Exception:
+        lmres = None
+    if lmres is None and settings["fit_retry"]:
+        # Retry with widened bounds
+        try:
+            scale = settings["retry_bound_scale"]
+            params_retry = model.make_params()
+            for param in param_names:
+                lo, hi, val = params[param].min, params[param].max, params[param].value
+                params_retry[param].set(value=val, min=lo * scale if lo > 0 else lo,
+                                        max=hi * scale)
+            lmres = model.fit(ct_v, params_retry, t=t, Cp=cp, **kwargs)
+            ci_res = get_confidence_interval(lmres)
+        except Exception:
+            lmres = None
+    if lmres is None:
+        nan = dict.fromkeys(names, np.nan)
+        return nan, dict(nan), np.nan
+
+    values = {p: lmres.best_values[p] for p in param_names}
+    cis = {p: ci_res[p] for p in param_names}
+
+    # ── Bolus delay (second pass, seeded from the lmfit result) ────────────
+    if settings["fit_delay"]:
+        _fit_delay(t, cp, ct_v, param_names, values, cis, settings["tau_max"], params)
+
+    # ── Flag parameters that ended on a bound ──────────────────────────────
+    bound = 0.0
+    for param in param_names:
+        lo, hi = params[param].min, params[param].max
+        v = values[param]
+        span = (hi - lo) if np.isfinite(hi - lo) else max(abs(v), 1.0)
+        if (np.isfinite(lo) and v - lo <= 1e-3 * span and lo > 0) or \
+           (np.isfinite(hi) and hi - v <= 1e-3 * span):
+            bound = 1.0
+    return values, cis, bound
+
+
+def _fit_delay(t, cp, ct_v, param_names, values, cis, tau_max, params):
     """Refine one voxel with a free bolus delay (t and tau in minutes).
 
     The AIF is delayed by tau; Kt/ve(/vp) are re-fitted jointly, seeded
-    from the delay-free fit.  tau is stored in seconds.
+    from the delay-free fit.  ``values``/``cis`` are updated in place;
+    tau is stored in seconds.
     """
     extended = 'vp' in param_names
-    Kt_est = param_maps['Kt'][idx]
-    ve_est = max(param_maps['ve'][idx], params['ve'].min)
+    Kt_est = values['Kt']
+    ve_est = max(values['ve'], params['ve'].min)
     lo_kt, hi_kt = params['Kt'].min, params['Kt'].max
     lo_ve, hi_ve = params['ve'].min, params['ve'].max
     try:
         if extended:
-            vp_est = param_maps['vp'][idx]
+            vp_est = values['vp']
             def _f(t_, tau, Kt, ve, vp):
                 return _tofts_extended_delayed(t_, tau, Kt, ve, vp, cp)
             p0_d = [0.0, Kt_est, ve_est, vp_est]
@@ -371,16 +396,16 @@ def _fit_delay_voxel(idx, t, cp, ct_v, param_names, param_maps, ci_maps,
         p0_d[0] = min(0.1 * tau_max, tau_max)
         popt_d, pcov_d = curve_fit(_f, t, ct_v, p0=p0_d,
                                    bounds=(lo_d, hi_d), maxfev=3000)
-        param_maps['tau'][idx] = float(popt_d[0]) * 60.0
-        param_maps['Kt'][idx]  = float(popt_d[1])
-        param_maps['ve'][idx]  = float(popt_d[2])
+        values['tau'] = float(popt_d[0]) * 60.0
+        values['Kt']  = float(popt_d[1])
+        values['ve']  = float(popt_d[2])
         if extended:
-            param_maps['vp'][idx] = float(popt_d[3])
+            values['vp'] = float(popt_d[3])
         perr_d = np.sqrt(np.diag(pcov_d))
-        ci_maps['tau'][idx] = float(perr_d[0]) * 1.96 * 60.0
+        cis['tau'] = float(perr_d[0]) * 1.96 * 60.0
     except Exception:
-        param_maps['tau'][idx] = np.nan
-        ci_maps['tau'][idx]    = np.nan
+        values['tau'] = np.nan
+        cis['tau']    = np.nan
 
 
 def fit_scipy(ct, cp, t, extended=False):
