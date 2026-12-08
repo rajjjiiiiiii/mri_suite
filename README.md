@@ -319,6 +319,37 @@ Control the number of worker processes with the `n_jobs=` argument of those
 functions or the `MRI_SUITE_N_JOBS` environment variable (`1` = serial).
 Volumes under 2,000 voxels always run serially.  During `mri-suite run --jobs N`
 each subject's fits share the remaining cores.
+
+### Batched solver for T1 and T2 (opt-in)
+
+`calculate_t1` and `calculate_t2` take `solver="batched"`.  It fits every
+voxel at once with a vectorised Levenberg–Marquardt solver
+(`mri_suite.core.batch_fit.batch_least_squares`) instead of calling
+`curve_fit` voxel by voxel.  It uses the same model, bounds, starting values
+and restarts.
+
+```python
+calculate_t1("sub01_IR.nii.gz", "ir4", {"ti": ti}, solver="batched")
+```
+
+On one core, for 4,096 voxels:
+
+| Model | `scipy` | `batched` |
+|---|---|---|
+| T1 IR 4-parameter | 3.5 s | 0.25 s |
+| T1 IR 2-parameter | 2.1 s | 0.16 s |
+| T1 Look-Locker | 2.7 s | 0.24 s |
+| T1 saturation recovery | 1.9 s | 0.04 s |
+| T1 VFA | 3.2 s | 0.06 s |
+| T2 spin echo | 1.8 s | 0.04 s |
+| T2* with offset | 3.4 s | 0.06 s |
+
+The maps agree with the default solver to within the fit tolerance: the
+median per-voxel difference is below 1e-6.  Fewer than 0.5 % of voxels
+differ by more than 0.1 %, and those are voxels where two minima fit almost
+equally well.  Standard errors agree as well.  The default stays `"scipy"`
+in 4.x so existing results do not change.  The multi-exponential NNLS model
+(`t2me`) always uses its own solver.
 <!-- --8<-- [end:pipelines] -->
 
 ---
