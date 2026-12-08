@@ -165,17 +165,23 @@ RANO_THRESHOLDS: dict[str, dict] = {
         # SD: anything between PR and PD
     },
     "RANO_BM": {
-        "CR":  {"change_pct": -100.0},
-        "PR":  {"change_pct": -30.0},   # ≥30% decrease (RECIST-like for mets)
-        "PD":  {"change_pct":  20.0},   # ≥20% increase
+        # Lin 2015: applied to the SUM OF LONGEST DIAMETERS (RECIST-like),
+        # not to bi-dimensional products.
+        "CR":  {"change_pct": -100.0, "requires_no_steroids": True},
+        "PR":  {"change_pct": -30.0},   # ≥30% decrease in sum of LD
+        "PD":  {"change_pct":  20.0},   # ≥20% increase in sum of LD (vs nadir)
     },
     "VOLUMETRIC": {
         # 3-D volumetric (Ellingson 2015 modified criteria)
-        "CR":  {"change_pct": -100.0},
+        "CR":  {"change_pct": -100.0, "requires_no_steroids": True},
         "PR":  {"change_pct": -65.0},   # ≥65% volume decrease ≈ 50% bi-dim
         "PD":  {"change_pct":  40.0},   # ≥40% volume increase ≈ 25% bi-dim
     },
 }
+
+# Minimum measurable lesion size (mm): RANO 2010 / RANO 2.0 require both
+# perpendicular diameters ≥ 10 mm; RANO-BM requires longest diameter ≥ 10 mm.
+RANO_MEASURABLE_MIN_MM: float = 10.0
 
 # Pseudoprogression vs true progression published thresholds
 PSEUDOPROG_THRESHOLDS: dict[str, Any] = {
@@ -502,6 +508,70 @@ def classify_pseudoprogression(
 # TumorMasks
 # ============================================================================
 
+
+def _feret_diameters(ij: np.ndarray, spacing2: np.ndarray) -> tuple[float, float]:
+    """
+    Longest (Feret) diameter of a 2-D voxel set and its perpendicular width.
+
+    Distances are measured between voxel centres and one voxel width is
+    added (each voxel spans ±½ voxel around its centre), so an
+    axis-aligned run of ``n`` voxels measures ``n`` voxels and diagonal
+    directions are not inflated by voxel corners.
+    """
+    if len(ij) == 0:
+        return 0.0, 0.0
+    vox = float(np.mean(spacing2))
+    pts = np.unique(ij * spacing2, axis=0)
+    if len(pts) == 1:
+        return vox, vox
+    try:
+        from scipy.spatial import ConvexHull
+        pts = pts[ConvexHull(pts).vertices]
+    except Exception:   # degenerate (collinear) sets: use all points
+        pass
+    d = pts[:, None, :] - pts[None, :, :]
+    dist2 = np.einsum("ijk,ijk->ij", d, d)
+    i, j = np.unravel_index(int(np.argmax(dist2)), dist2.shape)
+    span = float(np.sqrt(dist2[i, j]))
+    u = (pts[j] - pts[i]) / span
+    v = np.array([-u[1], u[0]])
+    return span + vox, _max_perpendicular_chord(pts, u, v) + vox
+
+
+def _pct_change(current: float, reference: float) -> float:
+    """Percent change; exact at threshold boundaries (no epsilon)."""
+    if reference == 0:
+        return 0.0 if current == 0 else float("inf")
+    return (current - reference) / abs(reference) * 100.0
+
+
+def _max_perpendicular_chord(hull: np.ndarray, u: np.ndarray, v: np.ndarray,
+                             n_samples: int = 256) -> float:
+    """Longest chord of the convex polygon ``hull`` along direction ``v``.
+
+    Lines ``{p : p·u = s}`` are swept across the polygon and the length of
+    each intersection is measured; the maximum is the RANO perpendicular
+    diameter.
+    """
+    if len(hull) < 3:
+        proj = hull @ v
+        return float(proj.max() - proj.min())
+    a = hull @ u
+    b = hull @ v
+    edges_a = np.stack([a, np.roll(a, -1)], axis=1)
+    edges_b = np.stack([b, np.roll(b, -1)], axis=1)
+    best = 0.0
+    for s in np.linspace(a.min(), a.max(), n_samples):
+        hits = []
+        for (a0, a1), (b0, b1) in zip(edges_a, edges_b):
+            if (a0 - s) * (a1 - s) <= 0 and a0 != a1:
+                hits.append(b0 + (s - a0) / (a1 - a0) * (b1 - b0))
+            elif a0 == a1 == s:
+                hits.extend([b0, b1])
+        if len(hits) >= 2:
+            best = max(best, max(hits) - min(hits))
+    return float(best)
+
 class TumorMasks:
     """
     Container for BraTS-compatible tumour sub-region masks.
@@ -581,23 +651,50 @@ class TumorMasks:
         """Maximum bounding-box diameter in mm."""
         return diameter_from_mask(self.get(region), self.spacing)
 
-    def bidim_product_mm2(self, region: str = "ET") -> float:
+    def bidim_diameters_mm(
+        self, region: str = "ET", slice_axis: int = 2,
+    ) -> tuple[float, float]:
         """
-        Bi-dimensional product (longest × perpendicular diameter, mm²).
+        RANO in-plane diameters ``(longest, perpendicular)`` in mm.
 
-        Approximates the RANO measurement convention.  The perpendicular
-        diameter is taken as the second-longest bounding-box axis.
+        For every slice along ``slice_axis`` (axial by default), the
+        longest in-plane (Feret) diameter is found and the lesion width
+        perpendicular to it is measured.  The slice with the largest
+        product is reported, matching the RANO convention of measuring
+        on the axial image with the largest cross-section.
         """
+        mask = self.get(region)
+        best = (0.0, 0.0)
+        if not np.any(mask):
+            return best
+        in_plane = [i for i in range(3) if i != slice_axis]
+        sp2 = np.array([float(self.spacing[i]) for i in in_plane])
+        for k in np.unique(np.argwhere(mask)[:, slice_axis]):
+            sl = np.take(mask, k, axis=slice_axis)
+            ld, pd = _feret_diameters(np.argwhere(sl), sp2)
+            if ld * pd > best[0] * best[1]:
+                best = (ld, pd)
+        return best
+
+    def bidim_product_mm2(self, region: str = "ET", slice_axis: int = 2) -> float:
+        """
+        Bi-dimensional product (longest × perpendicular in-plane
+        diameter, mm²) per RANO; see :meth:`bidim_diameters_mm`.
+        """
+        ld, pd = self.bidim_diameters_mm(region, slice_axis)
+        return ld * pd
+
+    def longest_diameter_mm(self, region: str = "ET", slice_axis: int = 2) -> float:
+        """Longest in-plane diameter (mm), as used by RANO-BM."""
         mask = self.get(region)
         if not np.any(mask):
             return 0.0
-        coords   = np.argwhere(mask)
-        extents  = coords.max(axis=0) - coords.min(axis=0) + 1
-        diameters = sorted(
-            [float(extents[i]) * float(self.spacing[i]) for i in range(3)],
-            reverse=True,
+        in_plane = [i for i in range(3) if i != slice_axis]
+        sp2 = np.array([float(self.spacing[i]) for i in in_plane])
+        return max(
+            _feret_diameters(np.argwhere(np.take(mask, k, axis=slice_axis)), sp2)[0]
+            for k in np.unique(np.argwhere(mask)[:, slice_axis])
         )
-        return diameters[0] * diameters[1]
 
     def summary(self) -> dict[str, float]:
         """Return a dict of volumes and diameters for all sub-regions."""
@@ -605,46 +702,67 @@ class TumorMasks:
         for region in ["ET", "TC", "WT", "PTOE", "NEC"]:
             result[f"vol_mm3_{region}"]        = self.volume_mm3(region)
             result[f"max_diam_mm_{region}"]    = self.max_diameter_mm(region)
-        result["bidim_product_mm2_ET"] = self.bidim_product_mm2("ET")
+        ld, pd = self.bidim_diameters_mm("ET")
+        result["longest_diam_mm_ET"]   = ld
+        result["perp_diam_mm_ET"]      = pd
+        result["bidim_product_mm2_ET"] = ld * pd
         result["bidim_product_mm2_WT"] = self.bidim_product_mm2("WT")
         return result
 
     # ── constructors ──────────────────────────────────────────────────────
 
     @classmethod
-    def from_brats_seg(cls, seg_path: str) -> TumorMasks:
+    def from_brats_seg(
+        cls, seg_path: str, convention: str = "auto",
+    ) -> TumorMasks:
         """
-        Build TumorMasks from a BraTS-style integer segmentation NIfTI.
+        Build TumorMasks from a BraTS integer segmentation NIfTI.
 
-        BraTS label convention
-        ----------------------
-        1 → enhancing tumour (ET)
-        2 → tumour core (TC, includes ET)
-        3 → whole tumour (WT, includes TC)
+        Label conventions
+        -----------------
+        ``'brats2021'`` (BraTS 2017–2021): 1 = NCR/NET, 2 = ED, 4 = ET
+        ``'brats2023'`` (BraTS 2023+):     1 = NCR,     2 = ED, 3 = ET
 
-        Note: in BraTS 2021 the label convention changed to
-        1=necrosis, 2=oedema, 4=ET.  This method handles both by
-        treating label 4 as ET when present.
+        In both, TC = NCR ∪ ET and WT = NCR ∪ ED ∪ ET.
+
+        ``convention='auto'`` picks ``'brats2021'`` when label 4 is present
+        and ``'brats2023'`` when label 3 is present.  With only labels 1/2
+        both conventions agree (no ET).  Pass the convention explicitly
+        when it is known.
 
         Parameters
         ----------
-        seg_path : str  Path to integer-label NIfTI.
+        seg_path   : str  Path to integer-label NIfTI.
+        convention : str  'auto', 'brats2021' or 'brats2023'.
         """
         _, seg, sp, or_ = _load(seg_path)
-        seg = seg.astype(int)
+        seg = np.rint(seg).astype(int)
+        labels = set(np.unique(seg).tolist()) - {0}
 
-        # Detect BraTS 2021 convention (label 4 = ET) vs original (label 1 = ET)
-        if 4 in np.unique(seg):
-            # BraTS 2021: 1=NCR/NEC, 2=ED (oedema), 4=ET
-            et = seg == 4
-            tc = (seg == 1) | (seg == 4)        # necrosis + ET
-            wt = (seg == 1) | (seg == 2) | (seg == 4)  # everything
-        else:
-            # BraTS 2015/2018/2019: 1=ET, 2=TC, 3=WT
-            et = seg == 1
-            tc = seg == 2
-            wt = seg == 3
+        if convention == "auto":
+            if 4 in labels and 3 in labels:
+                raise ValueError(
+                    "Segmentation contains both labels 3 and 4; "
+                    "pass convention='brats2021' or 'brats2023'."
+                )
+            convention = "brats2021" if 4 in labels else "brats2023"
+        if convention not in ("brats2021", "brats2023"):
+            raise ValueError(
+                f"Unknown convention '{convention}'; "
+                "use 'auto', 'brats2021' or 'brats2023'."
+            )
+        et_label = 4 if convention == "brats2021" else 3
+        unexpected = labels - {1, 2, et_label}
+        if unexpected:
+            raise ValueError(
+                f"Labels {sorted(unexpected)} are not part of the "
+                f"{convention} convention (1, 2, {et_label})."
+            )
 
+        et = seg == et_label
+        ncr = seg == 1
+        tc = ncr | et
+        wt = tc | (seg == 2)
         return cls(et=et, tc=tc, wt=wt, spacing=sp, origin=or_)
 
     @classmethod
@@ -937,12 +1055,13 @@ class RANOAssessor:
       * ``'RANO2010'``   — Updated RANO for high-grade glioma (Wen 2010).
                            Uses bi-dimensional product of the T1ce lesion.
       * ``'RANO_BM'``    — Brain metastases criteria (Lin 2015).
-                           Uses sum of bi-dimensional products (RECIST-like).
+                           Uses the sum of longest diameters (RECIST-like).
       * ``'VOLUMETRIC'`` — 3-D volumetric adaptation (Ellingson 2017).
                            More reproducible than bi-dimensional.
 
-    Steroid and neurological status are recorded but not auto-adjudicated
-    for CR/PR (they require clinical review).
+    CR additionally requires ``off_steroids=True`` and a clinically stable
+    patient.  Baselines below the 10 mm measurable-disease threshold are
+    reported as ``'NonMeasurable'`` instead of PR/PD.
 
     Parameters
     ----------
@@ -980,6 +1099,9 @@ class RANOAssessor:
         steroids_stable:    bool = True,
         clinically_stable:  bool = True,
         notes:              str = "",
+        sum_longest_diam_mm: float | None = None,
+        min_perp_diam_mm:   float | None = None,
+        off_steroids:       bool = False,
     ) -> None:
         """
         Record a tumour measurement at one timepoint.
@@ -998,6 +1120,13 @@ class RANOAssessor:
         steroids_stable    : bool   Steroid dose stable or decreasing.
         clinically_stable  : bool   No clinical deterioration.
         notes              : str
+        sum_longest_diam_mm: float  Sum of longest diameters (mm); the
+                                    RANO-BM metric.
+        min_perp_diam_mm   : float  Smaller of the two perpendicular
+                                    diameters (mm), used to check that the
+                                    baseline lesion is measurable (≥ 10 mm).
+        off_steroids       : bool   Off corticosteroids (or physiologic
+                                    dose only); required for CR.
         """
         self._timepoints.append({
             "timepoint_id":      timepoint_id,
@@ -1008,6 +1137,9 @@ class RANOAssessor:
             "steroids_stable":   steroids_stable,
             "clinically_stable": clinically_stable,
             "notes":             notes,
+            "sum_longest_diam_mm": sum_longest_diam_mm,
+            "min_perp_diam_mm":  min_perp_diam_mm,
+            "off_steroids":      off_steroids,
         })
         logger.info(
             f"[RANO] {self.subject_id} {timepoint_id}: "
@@ -1030,11 +1162,14 @@ class RANOAssessor:
         timepoint_id : str
         **kwargs     : Passed to ``add_timepoint`` (new_lesions, steroids_stable …)
         """
+        ld, pd = masks.bidim_diameters_mm("ET")
+        kwargs.setdefault("sum_longest_diam_mm", masks.longest_diameter_mm("ET"))
+        kwargs.setdefault("min_perp_diam_mm", min(ld, pd))
         self.add_timepoint(
             timepoint_id      = timepoint_id,
             et_volume_mm3     = masks.volume_mm3("ET"),
             nonenhancing_mm3  = masks.volume_mm3("PTOE"),
-            bidim_product_mm2 = masks.bidim_product_mm2("ET"),
+            bidim_product_mm2 = ld * pd,
             **kwargs,
         )
 
@@ -1057,24 +1192,27 @@ class RANOAssessor:
         baseline:  float,
         nadir:     float,
         new_lesions: bool,
-        steroids_stable: bool,
+        off_steroids: bool,
+        clinically_stable: bool = True,
+        thresholds: dict | None = None,
     ) -> str:
         """Apply RANO threshold rules and return CR/PR/SD/PD."""
+        thr = thresholds or self._thr
         if new_lesions:
             return "PD"
 
         # Percent change from nadir (for PR/SD/PD per RANO — compared to nadir)
-        pct_from_baseline = (current - baseline) / (abs(baseline) + 1e-9) * 100.0
-        pct_from_nadir    = (current - nadir)    / (abs(nadir)    + 1e-9) * 100.0
+        pct_from_baseline = _pct_change(current, baseline)
+        pct_from_nadir    = _pct_change(current, nadir)
 
-        if current <= 1.0:   # volume ≈ 0 or product ≈ 0
-            if steroids_stable:
-                return "CR"
+        # CR: complete disappearance, off steroids, clinically stable
+        if current <= 0.0 and off_steroids and clinically_stable:
+            return "CR"
 
-        if pct_from_nadir >= self._thr["PD"]["change_pct"]:
+        if pct_from_nadir >= thr["PD"]["change_pct"]:
             return "PD"
 
-        if pct_from_baseline <= self._thr["PR"]["change_pct"]:
+        if pct_from_baseline <= thr["PR"]["change_pct"]:
             return "PR"
 
         return "SD"
@@ -1100,13 +1238,43 @@ class RANOAssessor:
             return []
 
         # Choose the primary metric based on criteria
+        thr = self._thr
         if self.criteria == "VOLUMETRIC":
             metric = "et_volume_mm3"
+        elif self.criteria == "RANO_BM":
+            # Lin 2015: thresholds apply to the sum of longest diameters
+            metric = "sum_longest_diam_mm"
         else:
             metric = "bidim_product_mm2"
-            # Fall back to volume if bidim not available
-            if baseline.get(metric) is None:
+            if baseline.get(metric) is None and baseline.get("et_volume_mm3") is not None:
+                # Volume fallback must use the volumetric thresholds
+                warnings.warn(
+                    "RANOAssessor: no bi-dimensional product at baseline; "
+                    "falling back to ET volume with VOLUMETRIC thresholds "
+                    "(−65% / +40%).",
+                    UserWarning, stacklevel=2,
+                )
                 metric = "et_volume_mm3"
+                thr = RANO_THRESHOLDS["VOLUMETRIC"]
+
+        # Measurable-disease check at baseline (RANO 2010 / RANO-BM)
+        measurable = True
+        if self.criteria == "RANO2010" and metric == "bidim_product_mm2":
+            mpd = baseline.get("min_perp_diam_mm")
+            if mpd is not None and mpd < RANO_MEASURABLE_MIN_MM:
+                measurable = False
+        elif self.criteria == "RANO_BM":
+            sld = baseline.get("sum_longest_diam_mm")
+            if sld is not None and sld < RANO_MEASURABLE_MIN_MM:
+                measurable = False
+        if not measurable:
+            warnings.warn(
+                "RANOAssessor: baseline lesion is below the 10 mm "
+                "measurable-disease threshold; percentage-based PR/PD "
+                "is not assessed (only new lesions → PD and complete "
+                "response → CR).",
+                UserWarning, stacklevel=2,
+            )
 
         baseline_val = baseline.get(metric)
         if baseline_val is None or baseline_val == 0:
@@ -1139,13 +1307,16 @@ class RANOAssessor:
                 continue
 
             running_nadir = min(running_nadir, current_val)
-            pct_bl = (current_val - baseline_val) / (abs(baseline_val) + 1e-9) * 100.0
-            pct_nd = (current_val - running_nadir) / (abs(running_nadir) + 1e-9) * 100.0
+            pct_bl = _pct_change(current_val, baseline_val)
+            pct_nd = _pct_change(current_val, running_nadir)
 
             response = self._classify(
                 current_val, baseline_val, running_nadir,
-                tp["new_lesions"], tp["steroids_stable"],
+                tp["new_lesions"], tp.get("off_steroids", False),
+                tp["clinically_stable"], thr,
             )
+            if not measurable and response in ("PR", "PD") and not tp["new_lesions"]:
+                response = "NonMeasurable"
 
             results.append({
                 "subject_id":                self.subject_id,
@@ -1159,6 +1330,8 @@ class RANOAssessor:
                 "steroids_stable":           tp["steroids_stable"],
                 "clinically_stable":         tp["clinically_stable"],
                 "criteria":                  self.criteria,
+                "metric":                    metric,
+                "measurable_baseline":       measurable,
                 "notes":                     tp["notes"],
             })
 
@@ -1166,11 +1339,12 @@ class RANOAssessor:
 
     def best_response(self) -> str:
         """Return the best response classification across all timepoints."""
-        order = {"CR": 0, "PR": 1, "SD": 2, "PD": 3, "Unknown": 4}
+        order = {"CR": 0, "PR": 1, "SD": 2, "NonMeasurable": 3, "PD": 4,
+                 "Unknown": 5}
         results = self.assess()
         if not results:
             return "Unknown"
-        return min((r["response"] for r in results), key=lambda x: order.get(x, 4))
+        return min((r["response"] for r in results), key=lambda x: order.get(x, 5))
 
     def save_csv(self, outfile: str) -> str:
         """Write the response table to CSV."""

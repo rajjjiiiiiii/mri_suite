@@ -164,16 +164,28 @@ class TestB1Mapping:
         alpha_inv = np.rad2deg(np.arccos(np.clip(cos_alpha_inv, -1, 1)))
         assert abs(alpha_inv - nominal_fa) < 0.5, f"AFI inversion: {alpha_inv:.2f} ≠ {nominal_fa}"
 
-    def test_dream_formula_recovers_fa(self):
-        """DREAM arctan formula: if inputs are consistent, recovers FA."""
-        # tan(alpha_true) = sqrt(2) * FID / STE
-        nominal = 30.0
-        alpha   = np.deg2rad(nominal)
-        FID = np.full((4, 4, 2), np.sin(alpha), np.float32)
-        STE = np.full((4, 4, 2), np.sqrt(2) * np.cos(alpha), np.float32)
-        tan_arg  = np.sqrt(2) * FID / STE
-        recovered = np.rad2deg(np.arctan(np.abs(tan_arg)))
-        np.testing.assert_allclose(recovered, nominal, rtol=1e-4)
+    def test_dream_recovers_true_b1(self, tmp_path):
+        """dream() recovers B1 from physically simulated FID/STE signals.
+
+        Nehrke & Börner 2012: STE ∝ ½·sin²α, FID ∝ cos²α.
+        """
+        import ants
+
+        from mri_suite.mapping.fieldmaps.b1_mapping import dream
+        nominal = 60.0
+        b1_true = np.ones((12, 12, 6), np.float32)
+        b1_true[:6] = 0.8
+        b1_true[6:] = 1.2
+        alpha = np.deg2rad(nominal) * b1_true
+        fid = (1000.0 * np.cos(alpha) ** 2).astype(np.float32)
+        ste = (1000.0 * 0.5 * np.sin(alpha) ** 2).astype(np.float32)
+        pf, ps = str(tmp_path / "fid.nii.gz"), str(tmp_path / "ste.nii.gz")
+        ants.from_numpy(fid).to_file(pf)
+        ants.from_numpy(ste).to_file(ps)
+        mask = str(tmp_path / "mask.nii.gz")
+        ants.from_numpy(np.ones_like(fid)).to_file(mask)
+        out = dream(pf, ps, nominal, outdir=str(tmp_path), smooth_mm=0, mask=mask)
+        np.testing.assert_allclose(out["b1_ratio"], b1_true, rtol=1e-4)
 
 
 # ============================================================================
