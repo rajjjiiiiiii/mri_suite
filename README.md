@@ -220,6 +220,7 @@ mri-suite run pipeline.yaml --dry-run            # check functions, arguments an
 mri-suite run pipeline.yaml --jobs 4             # 4 subjects at a time
 mri-suite run pipeline.yaml --participant 01 07  # just these subjects
 mri-suite run pipeline.yaml --force              # rerun finished steps too
+mri-suite run pipeline.yaml --results-only       # rebuild the cohort results table
 ```
 
 - **Checked before anything runs:** unknown functions, misspelled or missing
@@ -235,6 +236,37 @@ mri-suite run pipeline.yaml --force              # rerun finished steps too
   subjects carry on.  A failing fit is recorded as `failed` with its error.
 - **Summary:** `pipeline_summary.tsv` lists every subject × step with its status,
   run time and output folder.
+- **Acquisition settings from the data:** any parameter can be read per subject
+  from the input's BIDS JSON sidecar or FSL `.bval`/`.bvec` instead of being
+  written into the pipeline, so subjects scanned with different echo times,
+  TIs or b-values run from one file:
+
+  ```yaml
+  params:
+    acq_params: {ti: {from_sidecar: InversionTime, scale: 1000}}   # s -> ms
+    b_vals: {from_bval: input_image}
+    tr: {from_sidecar: RepetitionTime, file: "{subject_dir}/anat/{prefix}_T1w.json"}
+  ```
+
+  A list input gives one value per file; `default:` covers a missing key.
+  Otherwise a subject without the value is marked `missing` for that step.
+  The values read are shown by `--dry-run`, are part of the rerun check and
+  are recorded in `provenance.json`.
+- **Cohort results table:** a `results` section gives the ROI statistics
+  (n, mean, SD, median, quartiles, range) of every step's output maps for
+  every subject in one tidy `cohort_results.csv`, one row per subject × map × ROI:
+
+  ```yaml
+  results:
+    rois:
+      tumour: "{subject_dir}/anat/{prefix}_label-tumour_mask.nii.gz"
+      organs: {path: "{root}/derivatives/seg/{subject}/{prefix}_dseg.nii.gz",
+               labels: {1: liver, 2: spleen}}
+    maps: {t1: "*-t1.nii.gz", adc: "*-adc.nii.gz"}   # default: every NIfTI output
+  ```
+
+  It is rebuilt after every run, and on demand with `--results-only`.  Missing
+  ROI files or mismatched grids give a row with a `note`, not an error.
 
 The same from Python: `Pipeline.from_yaml("pipeline.yaml").run(jobs=4)` returns
 the summary as a DataFrame (`from mri_suite.pipeline import Pipeline`).

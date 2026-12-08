@@ -25,6 +25,19 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `"single_peak"`, so existing calls are unchanged.
 - `pdff_mapping.FAT_PEAKS_LIVER` (also top-level): the six-peak liver fat
   spectrum from Hamilton et al., NMR Biomed 2011;24:784, Table 3.
+- **Pipelines: acquisition settings from the data.**  A step parameter can
+  be `{from_sidecar: KEY}` (BIDS JSON sidecar of an input, or a `file:`),
+  `{from_bval: INPUT}` or `{from_bvec: INPUT}`, with optional `scale` and
+  `default`, so per-subject echo times, TIs, flip angles, TR and b-values
+  come from each subject's own files.  A subject without the value is marked
+  `missing` for that step.  The values are shown by `--dry-run`, are part of
+  the rerun check and are recorded in `provenance.json` (`FromMetadata`).
+- **Pipelines: cohort results table.**  A `results` section (`rois`: masks or
+  label images with `labels`; optional `maps` per step; `file`) writes
+  `cohort_results.csv` after every run: n, mean, SD, median, quartiles and
+  range of each output map in each ROI for each subject.
+  `Pipeline.collect_results()` and `mri-suite run --results-only` rebuild it
+  from the outputs on disk.
 
 ### Fixed (changes numerical outputs)
 - **Default fat spectrum:** `fit_pdff_complex_multipeak`,

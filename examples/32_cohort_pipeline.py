@@ -2,9 +2,11 @@
 Example 32 — Cohort pipelines and parallel fitting
 ==================================================
 Run several mapping steps for every subject of a BIDS dataset from one YAML
-file, and fit voxels on every core.  Runnable as is: it builds a small
-synthetic BIDS dataset (3 subjects, inversion-recovery T1 and multi-b DWI) in
-a temporary folder.
+file, read each subject's acquisition settings from its own sidecars, collect
+ROI statistics for the whole cohort into one table, and fit voxels on every
+core.  Runnable as is: it builds a small synthetic BIDS dataset (3 subjects,
+inversion-recovery T1 and multi-b DWI, with JSON sidecars, .bval files and a
+mask) in a temporary folder.
 
 Sections
 --------
@@ -14,7 +16,8 @@ Sections
   4.  Run it, from Python and from the command line
   5.  Rerun: finished steps are skipped; changed settings rerun
   6.  The outputs: per-step folders, provenance, summary table
-  7.  Parallel voxel fitting (``n_jobs`` / ``MRI_SUITE_N_JOBS``)
+  7.  Cohort results table: ROI statistics of every map, every subject
+  8.  Parallel voxel fitting (``n_jobs`` / ``MRI_SUITE_N_JOBS``)
 
 Notes
 -----
@@ -24,6 +27,9 @@ Notes
     {steps[NAME]} (output folder of an earlier step NAME, same subject).
   - A subject missing a scan gets status ``missing`` for that step; the
     other steps and subjects still run.
+  - ``{from_sidecar: KEY, scale: ...}`` and ``{from_bval: INPUT}`` read a
+    parameter from each subject's own files, so subjects scanned with
+    different TIs or b-values share one pipeline file.
   - ``jobs`` subjects run at a time; each step's voxel fits share the rest
     of the cores.  Parallel fits give the same numbers as serial ones.
   - Full format: ``help(mri_suite.pipeline)``; the template for a real
@@ -65,22 +71,36 @@ print("=" * 70)
 (root / "dataset_description.json").write_text(
     json.dumps({"Name": "synthetic", "BIDSVersion": "1.9.0"})
 )
+# sub-02 was scanned with other TIs and b-values: the pipeline reads each
+# subject's own from its sidecar (.json) and .bval file.
+TI_BY_SUB = {"sub-02": [150, 400, 800, 1600, 3200]}
+B_BY_SUB = {"sub-02": [0, 100, 300, 600, 900]}
+mask = np.zeros(SHAPE, np.uint8)
+mask[6:18, 6:18] = 1  # a square "lesion" ROI
 for i, sub in enumerate(["sub-01", "sub-02", "sub-03"]):
+    ti = np.asarray(TI_BY_SUB.get(sub, TI_MS), float)
     t1 = np.full(SHAPE, 900.0 + 150 * i)  # ms, differs by subject
-    ir = np.abs(1000 * (1 - 2 * np.exp(-np.asarray(TI_MS) / t1[..., None])))
+    ir = np.abs(1000 * (1 - 2 * np.exp(-ti / t1[..., None])))
     ir += rng.normal(0, 5, ir.shape)
-    (root / sub / "anat").mkdir(parents=True)
-    save_nifti(ir, root / sub / "anat" / f"{sub}_IRT1.nii.gz", geometry=geometry,
+    anat = root / sub / "anat"
+    anat.mkdir(parents=True)
+    save_nifti(ir, anat / f"{sub}_IRT1.nii.gz", geometry=geometry, provenance=False)
+    (anat / f"{sub}_IRT1.json").write_text(
+        json.dumps({"InversionTime": (ti / 1000).tolist(), "RepetitionTime": 6.0})
+    )
+    save_nifti(mask, anat / f"{sub}_label-lesion_mask.nii.gz", geometry=geometry,
                provenance=False)
     if sub == "sub-03":
         continue  # no diffusion scan for this subject
+    b = np.asarray(B_BY_SUB.get(sub, B_VALS), float)
     adc = np.full(SHAPE, 0.8e-3 + 0.2e-3 * i)  # mm^2/s
-    dwi = 800 * np.exp(-np.asarray(B_VALS) * adc[..., None])
+    dwi = 800 * np.exp(-b * adc[..., None])
     dwi = np.abs(dwi + rng.normal(0, 4, dwi.shape))
     (root / sub / "dwi").mkdir(parents=True)
     save_nifti(dwi, root / sub / "dwi" / f"{sub}_dwi.nii.gz", geometry=geometry,
                provenance=False)
-for path in sorted(root.rglob("*.nii.gz")):
+    (root / sub / "dwi" / f"{sub}_dwi.bval").write_text(" ".join(f"{v:g}" for v in b))
+for path in sorted(root.rglob("sub-*/*/*.*")):
     print(" ", path.relative_to(root))
 
 # ---------------------------------------------------------------------------
@@ -97,13 +117,20 @@ steps:
       input_image: "{{subject_dir}}/anat/{{prefix}}_*IRT1.nii.gz"
     params:
       model: ir4
-      acq_params: {{ti: {TI_MS}}}
+      acq_params:
+        ti: {{from_sidecar: InversionTime, scale: 1000}}   # sidecar: s -> ms
   - name: adc
     function: mapping.diffusion.dwi_mapping.calculate_adc
     inputs:
       input_image: "{{subject_dir}}/dwi/{{prefix}}_dwi.nii.gz"
     params:
-      b_vals: {B_VALS}
+      b_vals: {{from_bval: input_image}}
+results:
+  rois:
+    lesion: "{{subject_dir}}/anat/{{prefix}}_label-lesion_mask.nii.gz"
+  maps:
+    t1: "*-t1.nii.gz"
+    adc: "*-adc.nii.gz"
 """)
 print("\n" + "=" * 70)
 print("2. Pipeline file")
@@ -119,7 +146,7 @@ print("=" * 70)
 pipe = Pipeline.from_yaml(config)
 problems = pipe.validate()  # unknown functions/arguments, bad templates
 print("problems:", problems or "none")
-print(format_plan(pipe.plan()))
+print(format_plan(pipe.plan()))  # "(from data)": the TIs and b-values read per subject
 # Same from the shell:  mri-suite run pipeline.yaml --dry-run
 
 # ---------------------------------------------------------------------------
@@ -162,10 +189,25 @@ record = json.loads(next(pipe.output.rglob("t1/provenance.json")).read_text())
 print("a step's provenance.json records:", ", ".join(sorted(record)))
 
 # ---------------------------------------------------------------------------
-# 7. Parallel voxel fitting
+# 7. Cohort results table
 # ---------------------------------------------------------------------------
 print("\n" + "=" * 70)
-print("7. Parallel voxel fitting")
+print("7. Cohort results table")
+print("=" * 70)
+# Written after every run (cohort_results.csv); rebuild it from the outputs on
+# disk with pipe.collect_results() or `mri-suite run pipeline.yaml --results-only`.
+results = pd.read_csv(pipe.results_path())
+cols = ["subject", "step", "map", "roi", "n", "mean", "sd", "median"]
+print(results[cols].to_string(index=False, float_format=lambda v: f"{v:.4g}"))
+t1_rows = results[results.step == "t1"].set_index("subject")["median"]
+print("T1 medians (true 900 / 1050 / 1200 ms):",
+      " / ".join(f"{t1_rows[s]:.0f}" for s in ["sub-01", "sub-02", "sub-03"]))
+
+# ---------------------------------------------------------------------------
+# 8. Parallel voxel fitting
+# ---------------------------------------------------------------------------
+print("\n" + "=" * 70)
+print("8. Parallel voxel fitting")
 print("=" * 70)
 # Fit functions take n_jobs: None (default) reads MRI_SUITE_N_JOBS and is
 # serial without it; -1 uses every core.  Small images stay serial (process
