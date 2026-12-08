@@ -172,6 +172,7 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
     "mri_suite.mapping.body.pdff_mapping": [
         "FAT_PEAKS_6",
         "FAT_PEAKS_7",
+        "FAT_PEAKS_LIVER",
         "PDFFResult",
         "STEATOSIS_GRADES",
         "bootstrap_pdff_ci",

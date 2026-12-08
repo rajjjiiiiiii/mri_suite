@@ -352,7 +352,7 @@ def _fat_echoes(pdff, sigma, n=300, seed=25):
     from mri_suite.mapping.body import pdff_mapping as P
 
     te = np.array([2.30, 3.45, 4.60, 5.75, 6.90, 8.05])
-    psi = P._fat_phasor(te / 1000, P.FAT_PEAKS_7, 3.0)
+    psi = P._fat_phasor(te / 1000, P.FAT_PEAKS_LIVER, 3.0)
     s = (100 * (1 - pdff) + 100 * pdff * psi) * np.exp(-50 * te / 1000)
     return te, _rician(s, sigma, (n, 1, 1, 6), seed)
 

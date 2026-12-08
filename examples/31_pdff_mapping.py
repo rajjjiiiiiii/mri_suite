@@ -40,9 +40,9 @@ Signal model
 
   PDFF = |F| / (|W| + |F|)     [dimensionless, 0–1]
 
-  The phasor Ψ encodes the fat spectrum.  The Hamilton 2011 7-peak model
-  (FAT_PEAKS_7) assigns relative amplitudes and chemical-shift offsets to
-  seven distinct fat proton environments (e.g. methylene, methyl, olefinic),
+  The phasor Ψ encodes the fat spectrum.  The Hamilton 2011 liver fat
+  spectrum (FAT_PEAKS_LIVER) assigns relative amplitudes and chemical-shift
+  offsets to the six fat peaks seen in liver (methyl, methylene, olefinic…),
   making PDFF independent of T2* when complex data are available.
 
 3-point Dixon (magnitude only)
@@ -138,7 +138,7 @@ Analysis notes
 
 References
 ----------
-  Hamilton G et al. (2011) NMR Biomed 24:784–790.       — 7-peak fat model
+  Hamilton G et al. (2011) NMR Biomed 24:784–790.       — liver fat spectrum
   Reeder SB et al. (2011) JMRI 34:729–749.              — PDFF review
   Yu H et al. (2008) Magn Reson Med 60:1122–1134.       — IDEAL algorithm
   Hernando D et al. (2012) Magn Reson Med 67:638–647.   — CRLB for Dixon
@@ -170,7 +170,7 @@ from mri_suite.mapping.body.pdff_mapping import (
     # Data container
     PDFFResult,
     # Fat spectral models
-    FAT_PEAKS_7,
+    FAT_PEAKS_LIVER,
     FAT_PEAKS_6,
     # Constants
     STEATOSIS_GRADES,
@@ -384,7 +384,7 @@ result_mmp = fit_pdff_magnitude_multipeak(
     multi_echo_image = gre_arr,
     te_ms            = TE_MS,
     b0_T             = FIELD_T,
-    fat_peaks        = FAT_PEAKS_7,
+    fat_peaks        = FAT_PEAKS_LIVER,
     mask             = liver_mask,
     outdir           = OUTDIR,
     n_jobs           = -1,
@@ -408,11 +408,12 @@ print("\n" + "=" * 60)
 print("4. Method C — Complex multi-peak NLLS (Hamilton 2011)")
 print("=" * 60)
 
-# The 7-peak fat model assigns 7 distinct resonances to fat protons:
-#   Peak 1: olefinic              (−3.80 ppm, relative amp 0.087)
-#   Peak 2: methylene (main CH₂) (−3.40 ppm, relative amp 0.693) ← dominant
-#   Peak 3: β-carboxyl           (−2.60 ppm, relative amp 0.128)
-#   ... (see FAT_PEAKS_7 constant)
+# The liver fat spectrum (Hamilton 2011, Table 3) has six peaks, relative to
+# water:
+#   0.90 ppm methyl              (−3.80 ppm, 8.8 %)
+#   1.30 ppm methylene (CH₂)n    (−3.40 ppm, 70.0 %) ← dominant
+#   2.10 ppm α-carboxyl/olefinic (−2.60 ppm, 12.0 %)
+#   ... (see FAT_PEAKS_LIVER)
 #
 # Using the multi-peak model instead of a single-peak approximation reduces
 # PDFF bias by up to 5 pp at high fat fractions (Hamilton 2011).
@@ -423,7 +424,7 @@ print("=" * 60)
 # smooth_window sets the neighbourhood (voxels); n_jobs parallelises the NLLS.
 # Requires complex-valued input (magnitude input falls back to Method B2).
 #
-# FAT_PEAKS_7 frequencies are defined at 3 T; they scale as B0/3T for other
+# FAT_PEAKS_LIVER frequencies are defined at 3 T; they scale as B0/3T for other
 # field strengths via the b0_T argument.
 
 if has_complex:
@@ -431,7 +432,7 @@ if has_complex:
         multi_echo_image = echo_complex,
         te_ms            = TE_MS,
         b0_T             = FIELD_T,
-        fat_peaks        = FAT_PEAKS_7,    # Hamilton 2011 (default)
+        fat_peaks        = FAT_PEAKS_LIVER,  # Hamilton 2011 (default)
         mask             = liver_mask,
         max_iter         = 300,
         smooth_window    = (5, 5, 3),
@@ -490,7 +491,7 @@ if has_complex:
         multi_echo_image = echo_complex,
         te_ms            = TE_MS,
         b0_T             = FIELD_T,
-        fat_peaks        = FAT_PEAKS_7,
+        fat_peaks        = FAT_PEAKS_LIVER,
         n_iterations     = 10,
         mask             = liver_mask,
         outdir           = OUTDIR,

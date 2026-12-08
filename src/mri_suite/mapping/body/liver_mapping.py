@@ -460,7 +460,7 @@ def compute_pdff_dixon(
     multi_echo_image: str | np.ndarray,
     te_ms: list[float] | np.ndarray,
     b0_T: float = 3.0,
-    fat_model: str = "single_peak",
+    fat_model: str | list[tuple[float, float]] = "single_peak",
     mask: np.ndarray | None = None,
     outdir: str = "./",
 ) -> dict:
@@ -512,7 +512,22 @@ def compute_pdff_dixon(
     b0_T:
         Main field strength in Tesla.  Selects Δf from FAT_WATER_SHIFT_HZ.
     fat_model:
-        Only ``"single_peak"`` is currently implemented.
+        ``"single_peak"`` (default): one fat peak at −3.4 ppm, the paths
+        described above.  Real liver fat has several peaks, so this
+        underestimates PDFF (simulated 3 T liver, six echoes: true 0.20 →
+        0.15, true 0.40 → 0.32).
+
+        ``"multi_peak"``: the Hamilton 2011 liver fat spectrum
+        (:data:`~mri_suite.mapping.body.pdff_mapping.FAT_PEAKS_LIVER`).
+        Complex input uses
+        :func:`~mri_suite.mapping.body.pdff_mapping.fit_pdff_complex_multipeak`
+        (PDFF 0–1); magnitude input uses
+        :func:`~mri_suite.mapping.body.pdff_mapping.fit_pdff_magnitude_multipeak`,
+        which needs ≥ 3 echoes at any spacing but cannot tell fat from water,
+        so it reports PDFF ≤ 0.5.  Recommended for liver.
+
+        A list of ``(relative_amplitude, hz_offset_at_3T)`` pairs: the same
+        fits with a custom spectrum.
     mask:
         Optional binary mask.
     outdir:
@@ -527,8 +542,7 @@ def compute_pdff_dixon(
         ``r2star_map``  — R2* from the Dixon/NLLS fit (s⁻¹).
         ``field_map_hz``— B0 field map in Hz (zeros for magnitude path).
     """
-    if fat_model != "single_peak":
-        raise NotImplementedError("Only fat_model='single_peak' is supported.")
+    fat_peaks = _resolve_fat_model(fat_model)
 
     data = _load_image(multi_echo_image, keep_complex=True)
     _geom = image_geometry(multi_echo_image)
@@ -568,7 +582,12 @@ def compute_pdff_dixon(
 
     is_complex = np.iscomplexobj(data)
 
-    if is_complex:
+    if fat_peaks is not None:
+        _fill_pdff_multipeak(
+            data, te_ms, b0_T, fat_peaks, mask, is_complex,
+            pdff_map, water_map, fat_map, r2star_map, field_map,
+        )
+    elif is_complex:
         _fill_pdff_complex(
             data, te_ms, b0_T, delta_f, mask,
             pdff_map, water_map, fat_map, r2star_map, field_map,
@@ -601,6 +620,67 @@ def compute_pdff_dixon(
 # ----------------------------------------------------------------------------
 # Internal Dixon fitters
 # ----------------------------------------------------------------------------
+
+def _resolve_fat_model(fat_model) -> list[tuple[float, float]] | None:
+    """None for the single-peak paths, else the fat spectrum to fit."""
+    from mri_suite.mapping.body.pdff_mapping import FAT_PEAKS_LIVER
+
+    if isinstance(fat_model, str):
+        if fat_model == "single_peak":
+            return None
+        if fat_model == "multi_peak":
+            return list(FAT_PEAKS_LIVER)
+        raise ValueError(
+            f"fat_model={fat_model!r}: use 'single_peak', 'multi_peak' or a "
+            "list of (relative_amplitude, hz_offset_at_3T) pairs."
+        )
+    try:
+        peaks = [(float(a), float(f)) for a, f in fat_model]
+    except (TypeError, ValueError):
+        raise ValueError(
+            "fat_model must be 'single_peak', 'multi_peak' or a list of "
+            "(relative_amplitude, hz_offset_at_3T) pairs."
+        ) from None
+    if not peaks or any(a < 0 for a, _ in peaks) or sum(a for a, _ in peaks) <= 0:
+        raise ValueError("fat_model peaks need non-negative amplitudes with a positive sum.")
+    return peaks
+
+
+def _fill_pdff_multipeak(
+    data: np.ndarray,
+    te_ms,
+    b0_T: float,
+    fat_peaks: list[tuple[float, float]],
+    mask: np.ndarray,
+    is_complex: bool,
+    pdff_map: np.ndarray,
+    water_map: np.ndarray,
+    fat_map: np.ndarray,
+    r2star_map: np.ndarray,
+    field_map: np.ndarray,
+) -> None:
+    """Multi-peak fat fit (modifies maps in place): complex or magnitude NLLS."""
+    from mri_suite.mapping.body.pdff_mapping import (
+        fit_pdff_complex_multipeak,
+        fit_pdff_magnitude_multipeak,
+    )
+
+    if is_complex:
+        res = fit_pdff_complex_multipeak(
+            data, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=""
+        )
+        field_map[...] = res.field_map_hz
+    else:
+        if data.shape[-1] < 3:
+            raise ValueError("fat_model='multi_peak' needs at least 3 echoes.")
+        res = fit_pdff_magnitude_multipeak(
+            data, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=""
+        )
+    pdff_map[...] = res.pdff_map
+    water_map[...] = res.water_map
+    fat_map[...] = res.fat_map
+    r2star_map[...] = np.clip(res.r2star_map, 0.0, _R2STAR_MAX)
+
 
 def _fill_pdff_magnitude(
     data: np.ndarray,

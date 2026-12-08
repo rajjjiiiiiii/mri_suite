@@ -26,7 +26,7 @@ where
     Ψ(TE_k) = Σ_p  a_p · e^{i·2π·f_p·TE_k}     (multi-peak fat phasor)
 
 and  {a_p, f_p} are the relative amplitudes and chemical-shift frequencies
-of the fat spectral peaks (see FAT_PEAKS_7 below).
+of the fat spectral peaks (see FAT_PEAKS_LIVER below).
 
 PDFF is defined as:
 
@@ -67,7 +67,7 @@ Steatosis grading (PDFF %)
 
 References
 ----------
-Hamilton G et al. (2011) NMR Biomed 24:784–790.   — 7-peak fat model
+Hamilton G et al. (2011) NMR Biomed 24:784–790.   — liver fat spectrum
 Bydder M et al. (2008) Magn Reson Imaging 26:141–145.
 Reeder SB et al. (2011) JMRI 34:729–749.           — PDFF review
 Yu H et al. (2008) Magn Reson Med 60:1122–1134.   — IDEAL
@@ -134,7 +134,7 @@ __all__ = [
     # Data containers
     "PDFFResult",
     # Constants
-    "FAT_PEAKS_7",
+    "FAT_PEAKS_LIVER",
     "FAT_PEAKS_6",
     "STEATOSIS_GRADES",
 ]
@@ -142,17 +142,21 @@ __all__ = [
 
 # ── Fat spectral models ───────────────────────────────────────────────────────
 
-# Hamilton 2011 7-peak fat model (relative amplitudes & frequency offsets in Hz
-# at 3 T; scale offsets by B0/3 for other field strengths)
+# Liver fat spectrum of Hamilton et al. 2011 (NMR Biomed 24:784-790,
+# doi:10.1002/nbm.1622), Table 3: the six peaks observed at 3 T, as a fraction
+# of the total fat signal, at their observed shift relative to water
+# (4.7 ppm).  Offsets in Hz at 3 T (ppm × 42.577 MHz/T × 3 T); they are scaled
+# by B0/3 for other field strengths.  Hamilton found the liver spectrum
+# independent of fat fraction and valid at any field strength.
 # Format: list of (relative_amplitude, frequency_offset_hz_at_3T)
-FAT_PEAKS_7: list[tuple[float, float]] = [
-    (0.087,  -3.80 * 128.0),   # peak 1  (at 3 T: Δf in Hz = ppm × γ/2π × B0)
-    (0.693,  -3.40 * 128.0),   # peak 2  (main methylene peak)
-    (0.128,  -2.60 * 128.0),   # peak 3
-    (0.004,  -1.94 * 128.0),   # peak 4
-    (0.039,  -0.49 * 128.0),   # peak 5
-    (0.010,   0.49 * 128.0),   # peak 6
-    (0.039,  -4.20 * 128.0),   # peak 7
+_HZ_PER_PPM_3T = 42.577 * 3.0
+FAT_PEAKS_LIVER: list[tuple[float, float]] = [
+    (0.088, -3.80 * _HZ_PER_PPM_3T),   # 0.90 ppm  CH3
+    (0.700, -3.40 * _HZ_PER_PPM_3T),   # 1.30 ppm  (CH2)n, main peak
+    (0.120, -2.60 * _HZ_PER_PPM_3T),   # 2.10 ppm  α-carboxyl / α-olefinic
+    (0.006, -1.95 * _HZ_PER_PPM_3T),   # 2.75 ppm  diacyl
+    (0.039, -0.50 * _HZ_PER_PPM_3T),   # 4.20 ppm  glycerol
+    (0.047,  0.60 * _HZ_PER_PPM_3T),   # 5.30 ppm  olefinic + glycerol
 ]
 
 # Bydder 2008 6-peak model (slightly simpler, also widely used)
@@ -547,7 +551,7 @@ def fit_pdff_magnitude_multipeak(
 
         |S(TE_k)| = |W + F·Ψ(TE_k)| · exp(−R2*·TE_k)
 
-    where Ψ is the multi-peak fat phasor (Hamilton 2011 7-peak model by
+    where Ψ is the multi-peak fat phasor (Hamilton 2011 liver spectrum by
     default).  Free parameters: W ≥ 0, F ≥ 0, 0 ≤ R2* ≤ 2000 s⁻¹.  This is the
     recommended method for **magnitude** data: the closed-form Dixon methods
     (:func:`fit_pdff_3point`, :func:`fit_pdff_multiecho`) assume a single fat
@@ -569,7 +573,7 @@ def fit_pdff_magnitude_multipeak(
     b0_T : float
         Main field strength in Tesla (scales the fat peak offsets).
     fat_peaks : list of (amplitude, hz_offset_at_3T), optional
-        Fat spectrum; default :data:`FAT_PEAKS_7`.
+        Fat spectrum; default :data:`FAT_PEAKS_LIVER`.
     mask : np.ndarray (x, y, z) bool, optional
     outdir : str
         Directory for NIfTI output.  Pass ``""`` to skip saving.
@@ -593,7 +597,7 @@ def fit_pdff_magnitude_multipeak(
     """
     from mri_suite.core.parallel import map_voxels
 
-    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
+    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_LIVER
     data = np.abs(_load(multi_echo_image)).astype(np.float64)
     data = _rician_echoes(data, noise_sigma)
     _geom = image_geometry(multi_echo_image)
@@ -789,7 +793,7 @@ def fit_pdff_complex_multipeak(
 
         S(TE_k) = e^{iφ} · (W + F·Ψ(TE_k)) · exp((−R2* + i·2π·f_B0)·TE_k)
 
-    where Ψ is the multi-peak fat phasor (Hamilton 2011 7-peak model, or
+    where Ψ is the multi-peak fat phasor (Hamilton 2011 liver spectrum, or
     *fat_peaks*).  Free parameters: W ≥ 0, F ≥ 0, the receive phase φ,
     0 ≤ R2* ≤ 2000 s⁻¹ and the field offset f_B0.  Because the phase is
     resolved, PDFF over the full 0–1 range is recoverable.
@@ -824,7 +828,7 @@ def fit_pdff_complex_multipeak(
     b0_T : float
         Main field strength in Tesla (scales fat chemical-shift offsets).
     fat_peaks : list of (amplitude, hz_offset_at_3T), optional
-        Override the default Hamilton 2011 7-peak model.
+        Override the default Hamilton 2011 liver spectrum.
         Each entry is (relative_amplitude, frequency_offset_Hz_at_3T).
     mask : np.ndarray (x, y, z) bool, optional
     max_iter : int
@@ -845,7 +849,7 @@ def fit_pdff_complex_multipeak(
     """
     from mri_suite.core.parallel import map_voxels
 
-    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
+    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_LIVER
 
     data = _load(multi_echo_image)
     _geom = image_geometry(multi_echo_image)
@@ -953,7 +957,7 @@ def fit_pdff_ideal(
     PDFFResult
         All five maps populated.  Method tag: ``"ideal_t2star"``.
     """
-    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_7
+    peaks = fat_peaks if fat_peaks is not None else FAT_PEAKS_LIVER
 
     data = _load(multi_echo_image)
     _geom = image_geometry(multi_echo_image)
@@ -1395,3 +1399,19 @@ def roi_pdff_summary(
         out["mean_ci_width_pct"] = np.nan
 
     return out
+
+
+def __getattr__(name: str):
+    # FAT_PEAKS_7 (3.x) was labelled Hamilton 2011 but had a spurious
+    # −4.2 ppm peak and a 1 % (not 4.7 %) +0.6 ppm peak.
+    if name == "FAT_PEAKS_7":
+        import warnings
+        warnings.warn(
+            "FAT_PEAKS_7 is deprecated (removed in 5.0): use FAT_PEAKS_LIVER, "
+            "the Hamilton 2011 liver spectrum.  FAT_PEAKS_7 now returns it; "
+            "the 3.x table had a spurious -4.2 ppm peak.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        return FAT_PEAKS_LIVER
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
