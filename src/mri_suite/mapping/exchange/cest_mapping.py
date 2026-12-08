@@ -66,6 +66,8 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.optimize import curve_fit
 
+from mri_suite.core.parallel import map_voxels
+
 logger = logging.getLogger(__name__)
 
 # ============================================================================
@@ -420,11 +422,25 @@ def _make_lorentzian_model(centers: list[float]):
     return model
 
 
+def _fit_lorentzian_voxel(centers, offsets_ppm, p0, lb, ub, z_vox):
+    """Fit one Z-spectrum; returns the start values ``p0`` when the fit fails."""
+    try:
+        popt, _ = curve_fit(
+            _make_lorentzian_model(centers), offsets_ppm, z_vox,
+            p0=p0, bounds=(lb, ub),
+            maxfev=2000,
+        )
+    except (RuntimeError, ValueError):
+        return np.array(p0, dtype=np.float64)
+    return popt
+
+
 def fit_lorentzian(
     z_spectrum:        np.ndarray,
     offsets_ppm:       np.ndarray,
     pool_centers_ppm:  list[float] | None = None,
     mask:              np.ndarray | None = None,
+    n_jobs:            int | None = None,
 ) -> dict:
     """
     Fit a multi-pool Lorentzian model to the Z-spectrum.
@@ -447,6 +463,9 @@ def fit_lorentzian(
         (water, amide, NOE).
     mask : np.ndarray or None
         Boolean (x, y, z).
+    n_jobs : int or None
+        Worker processes for the voxel fits (default: ``MRI_SUITE_N_JOBS`` or
+        all cores; ``1`` = serial).  Results do not depend on it.
 
     Returns
     -------
@@ -498,36 +517,24 @@ def fit_lorentzian(
     # Initial guess: A=0.5, dw=1.0 for all pools
     p0 = [0.5, 1.0] * n_pools
 
-    for ix in range(nx):
-        for iy in range(ny):
-            for iz in range(nz):
-                if not mask[ix, iy, iz]:
-                    continue
+    # A voxel whose fit fails (no convergence, or invalid values) keeps the
+    # start values, as before.
+    voxels = np.argwhere(mask)
+    fits = map_voxels(_fit_lorentzian_voxel, z_spectrum[mask],
+                      before=(list(pool_centers_ppm), offsets_ppm, p0, lb, ub),
+                      n_jobs=n_jobs, label="CEST Lorentzian")
+    for (ix, iy, iz), popt in zip(voxels, fits):
+        for k, lbl in enumerate(pool_labels):
+            amp_maps[f"amplitude_{lbl}"][ix, iy, iz]  = popt[2 * k]
+            width_maps[f"width_{lbl}"][ix, iy, iz]    = popt[2 * k + 1]
+            center_maps[f"center_{lbl}"][ix, iy, iz]  = pool_centers_ppm[k]
 
-                z_vox = z_spectrum[ix, iy, iz, :]
-                try:
-                    popt, _ = curve_fit(
-                        model_fn, offsets_ppm, z_vox,
-                        p0=p0, bounds=(lb, ub),
-                        maxfev=2000,
-                    )
-                except RuntimeError:
-                    logger.debug(
-                        "curve_fit did not converge at voxel (%d,%d,%d).",
-                        ix, iy, iz,
-                    )
-                    popt = np.array(p0, dtype=np.float64)
-
-                for k, lbl in enumerate(pool_labels):
-                    amp_maps[f"amplitude_{lbl}"][ix, iy, iz]  = popt[2 * k]
-                    width_maps[f"width_{lbl}"][ix, iy, iz]    = popt[2 * k + 1]
-                    center_maps[f"center_{lbl}"][ix, iy, iz]  = pool_centers_ppm[k]
-
-                z_hat                        = model_fn(offsets_ppm, *popt)
-                z_fit[ix, iy, iz, :]         = z_hat.astype(np.float32)
-                fit_residual[ix, iy, iz]     = float(
-                    np.sqrt(np.mean((z_vox - z_hat) ** 2))
-                )
+        z_vox                        = z_spectrum[ix, iy, iz, :]
+        z_hat                        = model_fn(offsets_ppm, *popt)
+        z_fit[ix, iy, iz, :]         = z_hat.astype(np.float32)
+        fit_residual[ix, iy, iz]     = float(
+            np.sqrt(np.mean((z_vox - z_hat) ** 2))
+        )
 
     logger.info("Lorentzian fitting complete (%d pools).", n_pools)
 

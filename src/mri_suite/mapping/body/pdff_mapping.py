@@ -860,7 +860,8 @@ def fit_pdff_complex_multipeak(
         )
         # pass the original input (not the loaded array) so geometry is kept
         return fit_pdff_magnitude_multipeak(
-            multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir
+            multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir,
+            n_jobs=n_jobs,
         )
 
     te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0

@@ -75,11 +75,16 @@ def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
             (c1 - (c1 - c0) * (1.0 - E) / np.where(small, 1.0, x)
              - c0 * E) / np.where(small, 1.0, K),
         )
-    # out[i] = Σ_{j≤i} exp(-K (t_i - t_j)) · g_j   (g_j ends at t_{j+1})
-    tau = t[1:, None] - t[None, 1:]      # (N-1, N-1)
-    with np.errstate(over="ignore"):
-        decay = np.where(tau >= 0, np.exp(-K * np.maximum(tau, 0.0)), 0.0)
-    out[1:] = (decay * g[None, :]).sum(axis=1)
+    # out[i+1] = Σ_{j≤i} exp(-K (t_{i+1} - t_{j+1})) · g_j   (g_j ends at t_{j+1}),
+    # computed by the recursion out[i+1] = E_i · out[i] + g_i: O(N) instead of
+    # an (N-1)² decay matrix, equal to it within rounding (~1e-15 relative).
+    acc = 0.0
+    E_list, g_list = E.tolist(), g.tolist()
+    vals = [0.0] * N
+    for i in range(N - 1):
+        acc = acc * E_list[i] + g_list[i]
+        vals[i + 1] = acc
+    out[:] = vals
     return out
 
 

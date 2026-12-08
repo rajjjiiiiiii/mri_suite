@@ -54,9 +54,9 @@ from pathlib import Path
 import ants
 import numpy as np
 from scipy.optimize import curve_fit
-from tqdm import tqdm
 
 from mri_suite.core.io import load_ants, save_nifti
+from mri_suite.core.parallel import map_voxels
 
 logger = logging.getLogger(__name__)
 
@@ -217,25 +217,28 @@ def _super_lorentzian(offset_hz: np.ndarray, t2f_s: float) -> np.ndarray:
     -------
     G : (N,) lineshape values (normalised)
     """
-    # Integration over theta from 0 to pi/2 (powder average by symmetry)
-    n_theta   = 200
-    theta     = np.linspace(0, np.pi / 2, n_theta)
-    dtheta    = theta[1] - theta[0]
-    cos2theta = np.cos(theta) ** 2
-
-    G = np.zeros(len(offset_hz))
-    for i, df in enumerate(offset_hz):
-        # Effective offset for each orientation: df_eff = df / |3cos²θ - 1|
-        denom = np.abs(3 * cos2theta - 1.0)
-        safe  = denom > 1e-6
+    # Integration over theta from 0 to pi/2 (powder average by symmetry),
+    # for all offsets at once: rows = offsets, columns = orientations.
+    denom, safe, sin_theta, dtheta = _THETA_GRID
+    df = np.asarray(offset_hz, dtype=float)[:, None]
+    # Effective offset for each orientation: df_eff = df / |3cos²θ - 1|
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         gauss = np.where(
             safe,
             np.sqrt(2.0 / np.pi) * t2f_s / denom
             * np.exp(-2.0 * (2 * np.pi * df * t2f_s / denom) ** 2),
             0.0,
         )
-        G[i] = np.sum(gauss * np.sin(theta) * dtheta) * 2.0
-    return G
+    return np.sum(gauss * sin_theta * dtheta, axis=1) * 2.0
+
+
+def _theta_grid(n_theta: int = 200):
+    theta = np.linspace(0, np.pi / 2, n_theta)
+    denom = np.abs(3 * np.cos(theta) ** 2 - 1.0)
+    return denom, denom > 1e-6, np.sin(theta), theta[1] - theta[0]
+
+
+_THETA_GRID = _theta_grid()
 
 
 def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
@@ -274,6 +277,28 @@ def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
     return Mz
 
 
+def _fit_qmt_voxel(offsets_hz, ref_hz, T1obs, T2free, w1_hz, zspec):
+    """Fit one normalised Z-spectrum; (0, 0, 0) when the fit fails."""
+    offsets_all = np.append(offsets_hz, ref_hz)
+
+    def _model_fn(off, F, kf, T2f):
+        # one model call for the offsets and the large-offset reference
+        sig = _qmt_model(offsets_all, F, kf, T2f, T1obs, T2free, w1_hz)
+        # Normalise to value at large offset
+        return sig[:-1] / max(sig[-1], 1e-9)
+
+    try:
+        popt, _ = curve_fit(
+            _model_fn, offsets_hz, zspec,
+            p0     = [0.10, 20.0, 10e-6],
+            bounds = ([0.01, 1.0, 1e-7], [0.3, 200.0, 50e-6]),
+            maxfev = 2000,
+        )
+    except (RuntimeError, ValueError):
+        return 0.0, 0.0, 0.0
+    return float(popt[0]), float(popt[1]), float(popt[2])
+
+
 def calculate_qmt(
     zspec_image:  str,
     offsets_ppm:  list[float],
@@ -281,6 +306,7 @@ def calculate_qmt(
     acq_params:   dict | None = None,
     outdir:       str = "./",
     mask:         np.ndarray | None = None,
+    n_jobs:       int | None = None,
 ) -> dict:
     """
     Quantitative MT mapping using the two-pool Ramani/Sled model.
@@ -307,6 +333,9 @@ def calculate_qmt(
         Output directory.
     mask : np.ndarray or None
         Boolean (x,y,z) mask.
+    n_jobs : int or None
+        Worker processes for the voxel fits (default: ``MRI_SUITE_N_JOBS`` or
+        all cores; ``1`` = serial).  Results do not depend on it.
 
     Returns
     -------
@@ -345,34 +374,17 @@ def calculate_qmt(
     z_flat = arr.reshape(N, -1)
     m0_flat = m0_vol.ravel()
 
-    voxels = np.where(mask.ravel())[0]
+    voxels = np.where(mask.ravel() & (m0_flat > 0))[0]
     logger.info(f"[qMT] Fitting {len(voxels):,} voxels …")
 
-    for idx in tqdm(voxels):
-        if m0_flat[idx] <= 0:
-            continue
-        zspec = z_flat[idx] / m0_flat[idx]   # normalise to M0
-
-        def _model_fn(off, F, kf, T2f):
-            sig = _qmt_model(off, F, kf, T2f, T1obs, T2free, w1_hz)
-            # Normalise to value at large offset
-            sig0 = _qmt_model(
-                np.array([offsets_hz[m0_idx]]), F, kf, T2f, T1obs, T2free, w1_hz
-            )[0]
-            return sig / max(sig0, 1e-9)
-
-        try:
-            popt, _ = curve_fit(
-                _model_fn, offsets_hz, zspec,
-                p0     = [0.10, 20.0, 10e-6],
-                bounds = ([0.01, 1.0, 1e-7], [0.3, 200.0, 50e-6]),
-                maxfev = 2000,
-            )
-            F_map[idx]   = popt[0]
-            kf_map[idx]  = popt[1]
-            T2f_map[idx] = popt[2]
-        except (RuntimeError, ValueError):
-            pass
+    zspecs = z_flat[voxels] / m0_flat[voxels, None]   # normalise to M0
+    fits = np.asarray(
+        map_voxels(_fit_qmt_voxel, zspecs,
+                   before=(offsets_hz, offsets_hz[m0_idx], T1obs, T2free, w1_hz),
+                   n_jobs=n_jobs, label="qMT"),
+        dtype=float,
+    ).reshape(-1, 3)
+    F_map[voxels], kf_map[voxels], T2f_map[voxels] = fits.T
 
     F_map   = F_map.reshape(nx, ny, nz)
     kf_map  = kf_map.reshape(nx, ny, nz)

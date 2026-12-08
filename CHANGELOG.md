@@ -51,6 +51,32 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   - a gallery of every map on a shared colour scale with the ROI outlined;
   - each step's provenance, including the values read per subject.
 
+### Changed
+- **Faster fits.**
+  - Run on all CPU cores (`n_jobs=` or `MRI_SUITE_N_JOBS`, as for the other
+    voxel-wise fits): DCE kinetic fits (`dce.fitting.fit`), qMT
+    (`calculate_qmt`), the CEST Lorentzian fit (`fit_lorentzian`) and ASL
+    multi-TI (`calculate_cbf(model="multi")`).  On 18 cores and 4,096 voxels
+    they run 10–17× faster.
+  - Also faster on one core:
+    - The Tofts convolution is O(N) instead of building an (N−1)² decay
+      matrix.  It is equal to the old one within 1e-15 relative, so fitted
+      parameters agree with 4.0 to within the optimiser's tolerance: Kt, ve
+      and vp within 1e-7 on simulated data, and within 1e-5 with
+      `fit_delay=True`.
+    - lmfit parameters are built once per fit instead of once per voxel.
+    - The qMT lineshape is computed for all offsets in one array operation,
+      giving bit-identical values.
+  - qMT, CEST and ASL maps are bit-identical to 4.0.  Every one of these maps
+    is the same whatever `n_jobs` is.
+
+### Fixed
+- `fit_lorentzian` stopped the whole map when one voxel's fit raised a
+  `ValueError` (e.g. NaN in its Z-spectrum).  That voxel now keeps the start
+  values, as a voxel whose fit does not converge already did.
+- `fit_pdff_complex_multipeak` now passes `n_jobs` on when real-valued input
+  sends it to the magnitude fit.
+
 ### Fixed (changes numerical outputs)
 - **Default fat spectrum:** `fit_pdff_complex_multipeak`,
   `fit_pdff_magnitude_multipeak` and `fit_pdff_ideal` defaulted to

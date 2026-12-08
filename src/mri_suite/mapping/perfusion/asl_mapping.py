@@ -59,7 +59,6 @@ from pathlib import Path
 
 import numpy as np
 from scipy.optimize import curve_fit
-from tqdm import tqdm
 
 # ============================================================================
 # Physical constants (Alsop et al. 2015 consensus values — HUMAN 3T DEFAULTS)
@@ -92,6 +91,7 @@ __all__ = [
 # this module stays in sync with the central constant table.
 # Callers should override via acq_params['t1b_s'] for other species/fields.
 from mri_suite.core.io import load_ants, save_nifti
+from mri_suite.core.parallel import map_voxels
 from mri_suite.core.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
 
 logger = logging.getLogger(__name__)
@@ -216,6 +216,11 @@ def _fit_multi_ti_pixel(ti_s, delta_m, m0_val, tau_s, t1b_s, alpha, lam):
         return 0.0, 0.0
 
 
+def _fit_multi_ti_row(ti_s, tau_s, t1b_s, alpha, lam, row):
+    """``row`` = the voxel's ΔM curve followed by its M0."""
+    return _fit_multi_ti_pixel(ti_s, row[:-1], float(row[-1]), tau_s, t1b_s, alpha, lam)
+
+
 # ============================================================================
 # Public API
 # ============================================================================
@@ -227,6 +232,7 @@ def calculate_cbf(
     outdir:     str = "./",
     mask:       np.ndarray | None = None,
     cbf_max:    float = 300.0,
+    n_jobs:     int | None = None,
 ) -> dict:
     """
     Quantify cerebral blood flow from an ASL difference image.
@@ -264,6 +270,10 @@ def calculate_cbf(
         Boolean (x, y, z) mask.  Defaults to M0 > 0.
     cbf_max : float
         Upper clipping limit for CBF (mL/100g/min).  Default 300.
+    n_jobs : int or None
+        Worker processes for the multi-TI voxel fits (default:
+        ``MRI_SUITE_N_JOBS`` or all cores; ``1`` = serial).  Results do not
+        depend on it.
 
     Returns
     -------
@@ -342,14 +352,16 @@ def calculate_cbf(
         )
         voxels = np.where(mask_flat)[0]
         logger.info(f"[ASL-multi] Fitting {len(voxels):,} voxels …")
-        for idx in tqdm(voxels):
-            dm    = im_arr.reshape(N, -1)[idx]
-            m0v   = float(m0_flat[idx])
-            cbf_v, att_v = _fit_multi_ti_pixel(
-                ti_s, dm, m0v, tau, t1b, alpha, lam
-            )
-            cbf_flat[idx] = cbf_v
-            att_flat[idx] = att_v
+        rows = np.concatenate(
+            [im_arr.reshape(N, -1)[voxels].astype(float),
+             np.asarray(m0_flat[voxels], float)[:, None]], axis=1,
+        )
+        fits = np.asarray(
+            map_voxels(_fit_multi_ti_row, rows, before=(ti_s, tau, t1b, alpha, lam),
+                       n_jobs=n_jobs, label="ASL-multi"),
+            dtype=float,
+        ).reshape(-1, 2)
+        cbf_flat[voxels], att_flat[voxels] = fits.T
     else:
         raise ValueError(
             f"Unknown ASL model '{model}'. Choose from: pcasl, pasl, multi."
