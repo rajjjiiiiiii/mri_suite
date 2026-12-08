@@ -13,6 +13,21 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-08
+
+New features: a liver multi-peak fat model; cohort pipelines that read each
+subject's acquisition settings from its own files and collect ROI statistics
+into one table; an HTML QC report; and faster DCE, qMT, CEST and ASL fits.
+Existing calls keep working.  **Upgrade notes:**
+
+- **PDFF changes when the default fat spectrum is used.**
+  `fit_pdff_complex_multipeak`, `fit_pdff_magnitude_multipeak` and
+  `fit_pdff_ideal` now default to the corrected Hamilton 2011 liver spectrum
+  (up to ~0.8 PDFF points).  Recompute results made with the default.
+- DCE fits agree with 4.0 to within the optimiser's tolerance; qMT, CEST and
+  ASL maps are bit-identical.
+- `FAT_PEAKS_7` is deprecated (removed in 5.0); use `FAT_PEAKS_LIVER`.
+
 ### Added
 - **Liver multi-peak fat model:** `liver_mapping.compute_pdff_dixon` accepts
   `fat_model="multi_peak"` (the Hamilton 2011 liver fat spectrum) or a custom
@@ -834,7 +849,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.1...v4.0.0
 [3.5.1]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...v3.5.0
