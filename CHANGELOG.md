@@ -37,7 +37,19 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `cohort_results.csv` after every run: n, mean, SD, median, quartiles and
   range of each output map in each ROI for each subject.
   `Pipeline.collect_results()` and `mri-suite run --results-only` rebuild it
-  from the outputs on disk.
+  from the outputs on disk.  The `map` column drops the `sub-XX[_ses-YY]_`
+  prefix, so a map has the same name for every subject.
+- **QC report:** `mri_suite.qc.report.cohort_report` (`Pipeline.report()`,
+  `mri-suite run --report` / `--report-only`) writes `qc_report.html`, a
+  self-contained page, and `qc_flags.csv`.  It shows:
+  - flags for failed and missing steps, cohort outliers (robust z-score of
+    subject ROI medians), ROIs with many non-finite values, missing or
+    mismatched ROI files, and outputs made by different versions or from
+    uncommitted code;
+  - a subject × step status grid;
+  - cohort strip plots;
+  - a gallery of every map on a shared colour scale with the ROI outlined;
+  - each step's provenance, including the values read per subject.
 
 ### Fixed (changes numerical outputs)
 - **Default fat spectrum:** `fit_pdff_complex_multipeak`,

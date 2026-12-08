@@ -527,6 +527,14 @@ def _add_run(sub):
         "--results-only", action="store_true",
         help="Only rebuild the cohort results table from the outputs on disk.",
     )
+    p.add_argument(
+        "--report", action="store_true",
+        help="Also write the HTML QC report (qc_report.html) after the run.",
+    )
+    p.add_argument(
+        "--report-only", action="store_true",
+        help="Only write the HTML QC report from the outputs on disk.",
+    )
     p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
 
 
@@ -907,6 +915,9 @@ def _run_pipeline(args: argparse.Namespace) -> None:
         table = pipe.collect_results(args.participant)
         print(f"{pipe.name}: {len(table)} result rows -> {pipe.results_path()}")
         return
+    if args.report_only:
+        print(f"{pipe.name}: QC report -> {pipe.report(args.participant)}")
+        return
     if args.dry_run:
         plans = pipe.plan(args.participant)
         print(format_plan(plans))
@@ -914,12 +925,14 @@ def _run_pipeline(args: argparse.Namespace) -> None:
         print(f"\n{len(plans)} step runs planned, {n_missing} with missing inputs "
               f"-> output: {pipe.output}")
         return
-    summary = pipe.run(args.participant, jobs=args.jobs, force=args.force)
+    summary = pipe.run(args.participant, jobs=args.jobs, force=args.force, report=args.report)
     counts = summary["status"].value_counts().to_dict()
     print(f"\n{pipe.name}: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
     print(f"  summary: {pipe.output / 'pipeline_summary.tsv'}")
     if pipe.results:
         print(f"  results: {pipe.results_path()}")
+    if args.report:
+        print(f"  report:  {pipe.output / 'qc_report.html'}")
     if counts.get("failed"):
         raise PipelineError(f"{counts['failed']} step run(s) failed; see the summary")
 

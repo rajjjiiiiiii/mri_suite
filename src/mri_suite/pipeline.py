@@ -104,7 +104,19 @@ A mask ROI is its non-zero voxels; a label ROI gives one row per listed
 label.  ROI paths take the same placeholders as inputs (``{steps[NAME]}``
 for a mask made by a step).  The table (``subject, session, step, map, roi,
 n, n_nonfinite, mean, sd, median, p25, p75, min, max, file, note``) is
-written after every run and by ``mri-suite run --results-only``.
+written after every run and by ``mri-suite run --results-only``.  ``map`` is
+the file name without the subject/session prefix, so the same map has the
+same name for every subject.
+
+QC report
+---------
+``mri-suite run pipeline.yaml --report`` (or ``--report-only``, or
+:meth:`Pipeline.report`) writes ``qc_report.html``: a self-contained page with
+the run status of every subject and step, automatic flags (failed or missing
+steps, cohort outliers, non-finite ROI values, mixed software versions),
+cohort strip plots, a gallery of every map on a shared colour scale with the
+ROI outlined, and the provenance of each step.  See
+:func:`mri_suite.qc.report.cohort_report`.
 """
 
 from __future__ import annotations
@@ -132,6 +144,7 @@ _PLACEHOLDERS = {"root", "output", "subject", "session", "subject_dir", "prefix"
 _META_KINDS = ("from_sidecar", "from_bval", "from_bvec")
 _META_OPTIONS = {"input", "file", "scale", "default"}
 RESULTS_FILE = "cohort_results.csv"
+REPORT_FILE = "qc_report.html"
 RESULT_COLUMNS = [
     "subject",
     "session",
@@ -468,13 +481,15 @@ class Pipeline:
         *,
         jobs: int = 1,
         force: bool = False,
+        report: bool = False,
     ):
         """
         Run all steps for all units; return the summary as a DataFrame.
 
         ``jobs`` units run at a time (each step's voxel-wise fits share the
         remaining cores).  Finished steps whose inputs and settings have not
-        changed are skipped unless ``force``.
+        changed are skipped unless ``force``.  ``report`` also writes the
+        HTML QC report (:meth:`report`).
         """
         import pandas as pd
 
@@ -509,7 +524,15 @@ class Pipeline:
         summary.to_csv(self.output / SUMMARY_FILE, sep="\t", index=False)
         if self.results:
             self.collect_results(participants)
+        if report:
+            self.report(participants)
         return summary
+
+    def report(self, participants: Iterable[str] | None = None, **kwargs) -> Path:
+        """Write the HTML QC report from the outputs on disk; return its path."""
+        from mri_suite.qc.report import cohort_report
+
+        return cohort_report(self, participants, **kwargs)
 
     # ── cohort results ─────────────────────────────────────────────────────
     def results_path(self) -> Path:
@@ -915,11 +938,18 @@ def _parse_results(raw: Any, step_names: set[str]) -> Results | None:
     return Results(rois, maps, file)
 
 
-def _map_name(path: Path) -> str:
+def _map_name(path: Path, unit: Unit | None = None) -> str:
+    """File name without the NIfTI suffix or the unit's ``sub-XX[_ses-YY]_`` prefix."""
+    name = path.name
     for suffix in _NIFTI_SUFFIXES:
-        if path.name.endswith(suffix):
-            return path.name[: -len(suffix)]
-    return path.stem
+        if name.endswith(suffix):
+            name = name[: -len(suffix)]
+            break
+    else:
+        name = path.stem
+    if unit is not None and name.startswith(f"{unit.prefix}_"):
+        name = name[len(unit.prefix) + 1 :]
+    return name
 
 
 def _load_array(path: str | Path):
@@ -983,7 +1013,7 @@ def _unit_results(pipe: Pipeline, unit: Unit) -> list[dict[str, Any]]:
         rel = os.path.relpath(map_path, pipe.output)
         for roi, roi_path in rois:
             names = list(roi.labels.values()) if roi.labels else [roi.name]
-            where = {**base, "step": step_name, "map": _map_name(map_path), "file": rel}
+            where = {**base, "step": step_name, "map": _map_name(map_path, unit), "file": rel}
             note = ""
             if roi_path is None:
                 note = f"no ROI file for {roi.name}"
