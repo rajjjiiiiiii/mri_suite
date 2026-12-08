@@ -13,9 +13,21 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [4.0.0] - 2026-12-07
+
 Correctness fixes from a review of B1 mapping, magnetisation transfer, the
-intracranial-tumour module and DCE.  **These fixes change numerical outputs** of
-the functions listed below; results from earlier versions should be recomputed.
+intracranial-tumour module and DCE, and removal of the APIs deprecated for 4.0.
+**These fixes change numerical outputs** of the functions listed below; results
+from earlier versions should be recomputed.  **Upgrade notes:**
+
+- The 3.0 import paths of modules moved in 3.1 no longer import; use the new
+  paths ("Upgrading" in the docs).  Top-level imports are unaffected.
+- `calculate_ihmtr` now takes the dual-frequency image(s):
+  `calculate_ihmtr(mt_pos, mt_neg, mt_dual, mt_off, ...)`.
+- `correct_rician_bias(method="vst")` and `correct_noise_bias` are gone.
+- DCE: TR may be given in ms or s, FixedT1 in ms or s; `fit()` returns an
+  `AtBound` map; the DCE command line runs motion correction by default.
+- Recompute DCE, DREAM B1, qMT, ihMTR and RANO results made with 3.x.
 
 ### Removed (deprecated since 3.1 / 3.2)
 - **3.0 import paths of the modules moved in 3.1** (`mri_suite.fieldmaps.*`,
@@ -740,7 +752,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.1...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.1...v4.0.0
 [3.5.1]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.0...v3.5.1
 [3.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.4.0...v3.5.0
 [3.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.3.0...v3.4.0

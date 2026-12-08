@@ -1008,6 +1008,7 @@ Full details, including every fix that changes numerical results, are in
 
 | Release | Highlights |
 |---------|-----------|
+| **4.0** | Correctness release: DCE (TR/T1 units, 2CXM, bolus delay, fit bounds, AIF arrival, pipeline crashes), DREAM B1, qMT, ihMTR and RANO measurement fixes, all with ground-truth tests.  **Changes numerical results.**  Removes the 3.0 module paths, `method="vst"` and `correct_noise_bias`; `calculate_ihmtr` takes the dual-frequency image. |
 | **3.5** | EPI distortion correction without a field map or reverse phase-encode scan (SyN-SDC) and with a field map; defacing.  Fixes: template and longitudinal registration now save usable composite transforms; `moving_mask` is used; fieldmap distortion correction works (it returned its input before). |
 | **3.4** | Phantom-based map calibration, cross-session intensity calibration; motion correction, framewise displacement, b-vector rotation and slice-dropout repair for 4-D series.  Fixes: fMRI motion parameters, DWI b-vector rotation in the ANTs eddy path. |
 | **3.3** | Intensity normalization (z-score, WhiteStripe, Nyúl–Udupa, reference tissue); resample, reorient, crop/pad, foreground mask, phase unwrapping.  Fix: QSM and B0 phase unwrapping (it did nothing). |
