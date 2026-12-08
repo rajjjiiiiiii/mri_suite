@@ -243,8 +243,10 @@ def bids_meta(tmp_path):
         (anat / f"{sub}_IRT1.json").write_text(json.dumps(sidecar))
 
         b = np.array(B_BY_SUBJECT.get(sub, B_BY_SUBJECT["sub-01"]), float)
-        _write(dwi_dir / f"{sub}_dwi.nii.gz",
-               1000 * np.exp(-b * ADC_TRUE.get(sub, 1e-3)) * np.ones(shape + b.shape))
+        _write(
+            dwi_dir / f"{sub}_dwi.nii.gz",
+            1000 * np.exp(-b * ADC_TRUE.get(sub, 1e-3)) * np.ones(shape + b.shape),
+        )
         (dwi_dir / f"{sub}_dwi.bval").write_text(" ".join(f"{v:g}" for v in b) + "\n")
         bvec = np.zeros((3, b.size))
         bvec[0, 1:] = 1
@@ -327,7 +329,7 @@ def test_sidecar_lookup_options(bids_meta):
                 "ti": {"from_sidecar": "InversionTime", "default": [1, 2]},
                 "tr": {"from_sidecar": "RepetitionTime", "file": f"{anat}_IRT1.json"},
                 "fa": {"from_sidecar": "FlipAngle", "file": f"{anat}_nope.json", "default": 90},
-            }
+            },
         },
     }
     pipe = Pipeline.from_dict({"root": str(bids_meta), "steps": [step]})
@@ -400,19 +402,37 @@ def test_cohort_results_table(bids_meta, capsys):
     summary = pipe.run()
     status = {(r.subject, r.step): r.status for r in summary.itertuples()}
     assert status == {
-        ("sub-01", "t1"): "done", ("sub-01", "adc"): "done",
-        ("sub-02", "t1"): "done", ("sub-02", "adc"): "done",
-        ("sub-03", "t1"): "missing", ("sub-03", "adc"): "done",
+        ("sub-01", "t1"): "done",
+        ("sub-01", "adc"): "done",
+        ("sub-02", "t1"): "done",
+        ("sub-02", "adc"): "done",
+        ("sub-03", "t1"): "missing",
+        ("sub-03", "adc"): "done",
     }
     prov = json.loads((pipe.output / "sub-02" / "t1" / "provenance.json").read_text())
-    assert prov["Pipeline"]["FromMetadata"] == {"acq_params.ti": [150.0, 400.0, 800.0, 1600.0,
-                                                                  3200.0]}
+    assert prov["Pipeline"]["FromMetadata"] == {
+        "acq_params.ti": [150.0, 400.0, 800.0, 1600.0, 3200.0]
+    }
 
     path = pipe.output / "cohort_results.csv"
     table = pd.read_csv(path).fillna({"session": "", "note": ""})
     assert list(table.columns) == [
-        "subject", "session", "step", "map", "roi", "n", "n_nonfinite",
-        "mean", "sd", "median", "p25", "p75", "min", "max", "file", "note",
+        "subject",
+        "session",
+        "step",
+        "map",
+        "roi",
+        "n",
+        "n_nonfinite",
+        "mean",
+        "sd",
+        "median",
+        "p25",
+        "p75",
+        "min",
+        "max",
+        "file",
+        "note",
     ]
     rows = {(r.subject, r.step, r.roi): r for r in table.itertuples()}
     # ground truth: each subject was fitted with its own TIs and b-values

@@ -133,8 +133,22 @@ _META_KINDS = ("from_sidecar", "from_bval", "from_bvec")
 _META_OPTIONS = {"input", "file", "scale", "default"}
 RESULTS_FILE = "cohort_results.csv"
 RESULT_COLUMNS = [
-    "subject", "session", "step", "map", "roi", "n", "n_nonfinite",
-    "mean", "sd", "median", "p25", "p75", "min", "max", "file", "note",
+    "subject",
+    "session",
+    "step",
+    "map",
+    "roi",
+    "n",
+    "n_nonfinite",
+    "mean",
+    "sd",
+    "median",
+    "p25",
+    "p75",
+    "min",
+    "max",
+    "file",
+    "note",
 ]
 _NIFTI_SUFFIXES = (".nii.gz", ".nii")
 
