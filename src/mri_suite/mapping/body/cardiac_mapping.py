@@ -71,6 +71,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from scipy.optimize import curve_fit
 
+from mri_suite.core.batch_fit import batch_least_squares, check_solver
 from mri_suite.core.fitting import loglinear_r2star
 from mri_suite.core.io import image_geometry, save_nifti
 from mri_suite.core.parallel import map_voxels
@@ -207,6 +208,32 @@ def _fit_molli_pixel(
     return t1_corrected, float(t1_star), float(A), float(B), fit_quality
 
 
+def _fit_molli_batched(ti: np.ndarray, signals: np.ndarray) -> np.ndarray:
+    """
+    :func:`_fit_molli_pixel` for every voxel at once (``solver="batched"``):
+    the same start, bounds, T1 correction and zeros on failure.
+
+    Returns ``(n_vox, 5)``: t1_corrected, t1_star, A, B, fit_quality.
+    """
+    n = signals.shape[0]
+    out = np.zeros((n, 5))
+    if n == 0:
+        return out
+    s_max = np.max(np.abs(signals), axis=1)
+    p0 = np.column_stack([s_max, 2.0 * s_max, np.full(n, 800.0)])
+    fit = batch_least_squares(
+        _molli_func, ti, signals, p0, ([0.0, 0.0, 1.0], [np.inf, np.inf, np.inf])
+    )
+    ok = fit.ok
+    A, B, t1_star = fit.popt.T
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = np.where(A > 0, B / A, 0.0)
+        t1c = np.where((A > 0) & (ratio > 1.0), t1_star * (ratio - 1.0), 0.0)
+        quality = np.sqrt(fit.sse / ti.size)
+    out[ok] = np.column_stack([t1c, t1_star, A, B, quality])[ok]
+    return out
+
+
 # ============================================================================
 # fit_molli_t1
 # ============================================================================
@@ -218,6 +245,7 @@ def fit_molli_t1(
     outdir: str = "./",
     method: str = "MOLLI",
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> dict:
     """Fit pixel-wise T1 map from MOLLI (or ShMOLLI) inversion-recovery data.
 
@@ -243,6 +271,12 @@ def fit_molli_t1(
     n_jobs : int or None
         Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
         or all cores; ``1``: serial).  Results do not depend on it.
+    solver:
+        ``"scipy"`` (default): ``curve_fit`` voxel by voxel.  ``"batched"``:
+        all voxels at once with
+        :func:`mri_suite.core.batch_fit.batch_least_squares`, about 10× faster
+        on one core; same model, start and bounds, and the same maps to
+        within the fit tolerance.  ``n_jobs`` is not used.
 
     Returns
     -------
@@ -254,6 +288,7 @@ def fit_molli_t1(
         ``fit_quality_map``— RMS residual of fit (lower = better).
         ``method``         — String label (``"MOLLI"`` or ``"ShMOLLI"``).
     """
+    solver = check_solver(solver)
     data = _load_image(ir_image)        # (x, y, z, n_ti)
     _geom = image_geometry(ir_image)
     ti   = np.asarray(ti_ms, dtype=np.float64)
@@ -284,8 +319,11 @@ def fit_molli_t1(
     logger.info("[%s] Fitting %d voxels …", method.upper(), n_vox)
 
     signals = data[mask].astype(np.float64)             # (n_vox, n_ti), C order
-    fits = np.asarray(map_voxels(_fit_molli_pixel, signals, before=(ti,),
-                                 n_jobs=n_jobs, label=method.upper()), dtype=np.float64)
+    if solver == "batched":
+        fits = _fit_molli_batched(ti, signals)
+    else:
+        fits = np.asarray(map_voxels(_fit_molli_pixel, signals, before=(ti,),
+                                     n_jobs=n_jobs, label=method.upper()), dtype=np.float64)
     if n_vox:
         t1_map[mask], t1star_map[mask], A_map[mask], B_map[mask], fit_quality_map[mask] = fits.T
 

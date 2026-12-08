@@ -59,6 +59,7 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import curve_fit
 
+from mri_suite.core.batch_fit import batch_least_squares, check_solver
 from mri_suite.core.io import load_ants, save_nifti, to_ants
 from mri_suite.core.parallel import map_voxels
 
@@ -340,6 +341,83 @@ def _fit_ivim_pixel(
         return 0.0, 0.0, 0.0, 0.0, 0.0
 
 
+def _adc_loglin_batched(b_vals: np.ndarray, signals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """
+    :func:`_adc_loglin` for every row of ``signals`` at once: the same
+    signal-weighted log-linear fit over the positive samples, solved through
+    its 2×2 normal equations.  Returns ``(S0, ADC)``; ``(0, 0)`` where the
+    fit fails, as in :func:`_adc_loglin`.
+    """
+    pos = signals > 0
+    w2 = np.where(pos, signals, 0.0) ** 2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ln_s = np.log(np.where(pos, signals, 1.0))
+        s_w, s_b, s_bb = w2.sum(1), (w2 * b_vals).sum(1), (w2 * b_vals**2).sum(1)
+        s_y, s_by = (w2 * ln_s).sum(1), (w2 * b_vals * ln_s).sum(1)
+        # minimise sum w^2 (ln S - c0 + b c1)^2 -> [[s_w, -s_b], [-s_b, s_bb]] c = [s_y, -s_by]
+        det = s_w * s_bb - s_b**2
+        c0 = (s_bb * s_y - s_b * s_by) / det
+        adc = (s_b * s_y - s_w * s_by) / det
+        s0 = np.exp(c0)
+    ok = (
+        (pos.sum(1) >= 2)
+        & (det > 1e-12 * s_w * s_bb)
+        & np.isfinite(adc)
+        & np.isfinite(s0)
+        & (adc >= 0)
+    )
+    return np.where(ok, s0, 0.0), np.where(ok, adc, 0.0)
+
+
+def _fit_ivim_batched(
+    b_vals: np.ndarray,
+    signals: np.ndarray,
+    split_b: float,
+    d_max: float,
+    d_star_max: float,
+) -> np.ndarray:
+    """
+    :func:`_fit_ivim_pixel` for every voxel at once (``solver="batched"``):
+    the same two stages, starts and bounds (the D* lower bound is each
+    voxel's own D) and zeros wherever the per-voxel fit would fail.
+
+    Returns ``(n_vox, 5)``: D, D_star, f, S0, D_std.
+    """
+    n = signals.shape[0]
+    out = np.zeros((n, 5))
+    hi = b_vals >= split_b
+    if n == 0 or hi.sum() < 2:
+        return out
+    _, D = _adc_loglin_batched(b_vals[hi], signals[:, hi])
+    lowest = b_vals == b_vals.min()
+    s0_guess = signals[:, lowest].mean(axis=1)
+    lower = np.column_stack([np.zeros(n), np.zeros(n), D])
+    upper = np.tile([np.inf, 0.7, d_star_max], (n, 1))
+    p0 = np.column_stack([s0_guess, np.full(n, 0.1), np.full(n, 10e-3)])
+    # rows curve_fit would refuse: bad D, empty or inverted bounds, a start outside them
+    go = (
+        (D > 0)
+        & (D <= d_max)
+        & np.all(lower < upper, axis=1)
+        & np.all((p0 >= lower) & (p0 <= upper), axis=1)
+        & np.all(np.isfinite(signals), axis=1)
+    )
+    idx = np.flatnonzero(go)
+    if idx.size == 0:
+        return out
+    fit = batch_least_squares(
+        _ivim_func_fixed_D, b_vals, signals[idx], p0[idx], (lower[idx], upper[idx]),
+        extra=(D[idx],),
+    )
+    ok = idx[fit.ok]
+    popt = fit.popt[fit.ok]
+    out[ok, 0] = D[ok]
+    out[ok, 1] = popt[:, 2]
+    out[ok, 2] = np.clip(popt[:, 1], 0.0, 1.0)
+    out[ok, 3] = popt[:, 0]
+    return out
+
+
 def calculate_ivim(
     input_image: str,
     b_vals: list[float] | np.ndarray,
@@ -349,6 +427,7 @@ def calculate_ivim(
     d_star_max: float = 0.1,
     mask: np.ndarray | None = None,
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> dict:
     """
     Bi-exponential IVIM mapping (two-stage fit).
@@ -375,6 +454,12 @@ def calculate_ivim(
     n_jobs : int or None
         Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
         or all cores; ``1``: serial).  Results do not depend on it.
+    solver : {"scipy", "batched"}
+        ``"scipy"`` (default): ``curve_fit`` voxel by voxel.  ``"batched"``:
+        all voxels at once with
+        :func:`mri_suite.core.batch_fit.batch_least_squares`; the same two
+        stages, starts and bounds, and the same maps to within the fit
+        tolerance.  ``n_jobs`` is not used.
 
     Returns
     -------
@@ -388,6 +473,7 @@ def calculate_ivim(
         'im'      : raw image array
         'model'   : 'ivim'
     """
+    solver = check_solver(solver)
     os.makedirs(outdir, exist_ok=True)
     b_vals   = np.asarray(b_vals, dtype=float)
     img_path = Path(input_image)
@@ -411,9 +497,13 @@ def calculate_ivim(
     voxels = np.argwhere(mask)
     logger.info(f"[IVIM] Fitting {len(voxels):,} voxels (split b={ivim_split_b} s/mm²) …")
 
-    fits = np.asarray(map_voxels(_fit_ivim_pixel, im_arr[mask], before=(b_vals,),
-                                 after=(ivim_split_b, d_max, d_star_max),
-                                 n_jobs=n_jobs, label="IVIM"), dtype=np.float64)
+    if solver == "batched":
+        fits = _fit_ivim_batched(b_vals, im_arr[mask].astype(np.float64),
+                                 ivim_split_b, d_max, d_star_max)
+    else:
+        fits = np.asarray(map_voxels(_fit_ivim_pixel, im_arr[mask], before=(b_vals,),
+                                     after=(ivim_split_b, d_max, d_star_max),
+                                     n_jobs=n_jobs, label="IVIM"), dtype=np.float64)
     if len(voxels):
         D_map[mask], Ds_map[mask], f_map[mask], s0_map[mask] = fits[:, :4].T
 

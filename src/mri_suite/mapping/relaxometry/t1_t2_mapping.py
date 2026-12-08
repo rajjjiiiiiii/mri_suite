@@ -61,6 +61,12 @@ from pathlib import Path
 import numpy as np
 from scipy.optimize import curve_fit, nnls
 
+from mri_suite.core.batch_fit import CHUNK_ROWS as _BATCH_ROWS
+from mri_suite.core.batch_fit import (
+    SOLVERS,  # noqa: F401  (re-exported)
+    batch_least_squares,
+)
+from mri_suite.core.batch_fit import check_solver as _check_solver
 from mri_suite.core.io import load_ants, save_nifti
 from mri_suite.core.parallel import map_voxels
 
@@ -558,15 +564,6 @@ def _fit_pixel(
 # Batched fitter (solver="batched")
 # ============================================================================
 
-SOLVERS = ("scipy", "batched")
-_BATCH_ROWS = 50_000  # rows per batch: bounds memory (Jacobian is rows x samples x params)
-
-
-def _check_solver(solver: str) -> str:
-    solver = str(solver).lower()
-    if solver not in SOLVERS:
-        raise ValueError(f"solver must be one of {SOLVERS}, not {solver!r}")
-    return solver
 
 
 def _batch_sse(spec: ModelSpec, x_data, signals, p) -> np.ndarray:
@@ -584,8 +581,6 @@ def _fit_batched(spec: ModelSpec, x_data: np.ndarray, signals: np.ndarray):
 
     Returns ``(popt, perr, primary)`` arrays, one row per voxel.
     """
-    from mri_suite.core.batch_fit import batch_least_squares
-
     signals = np.asarray(signals, dtype=np.float64)
     n = signals.shape[0]
     popt = np.zeros((n, spec.n_params))
