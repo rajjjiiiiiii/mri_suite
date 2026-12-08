@@ -189,7 +189,7 @@ print(f"Gibbs corrected → {out_gibbs['corrected_image']}")
 # Three methods:
 #   'gudbjartsson' — √(max(M² - σ², 0)) (Gudbjartsson & Patz 1995).  For raw
 #                    magnitude samples; near-unbiased per voxel at SNR ≥ 2.
-#                    Default.  ('vst' is a deprecated alias.)
+#                    Default.
 #   'koay'         — inverts the exact Rician mean (Koay & Basser 2006).  For
 #                    data that already estimate E[M]: denoised or averaged.
 #   'moments'      — √(max(M² - 2σ², 0)).  Unbiased for the mean of M²

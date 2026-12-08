@@ -124,7 +124,6 @@ __all__ = [
     "fit_pdff_ideal",
     # Corrections
     "correct_t1_bias",
-    "correct_noise_bias",
     "estimate_noise_sigma",
     # Uncertainty
     "compute_crlb_maps",
@@ -358,7 +357,7 @@ def fit_pdff_3point(
         magnitude echo is corrected for the Rician noise floor
         (√(M² − σ²), Gudbjartsson & Patz 1995) before fitting.  This reduces
         the low-SNR PDFF bias; correcting the fitted amplitudes afterwards
-        (:func:`correct_noise_bias`) does not.
+        does not.
 
     Returns
     -------
@@ -454,7 +453,7 @@ def fit_pdff_multiecho(
         magnitude echo is corrected for the Rician noise floor
         (√(M² − σ²), Gudbjartsson & Patz 1995) before fitting.  This reduces
         the low-SNR PDFF bias; correcting the fitted amplitudes afterwards
-        (:func:`correct_noise_bias`) does not.
+        does not.
 
     Returns
     -------
@@ -583,7 +582,7 @@ def fit_pdff_magnitude_multipeak(
         magnitude echo is corrected for the Rician noise floor
         (√(M² − σ²), Gudbjartsson & Patz 1995) before fitting.  This reduces
         the low-SNR PDFF bias; correcting the fitted amplitudes afterwards
-        (:func:`correct_noise_bias`) does not.
+        does not.
 
     Returns
     -------
@@ -1080,7 +1079,7 @@ def correct_t1_bias(
     return out
 
 
-# ── correct_noise_bias ────────────────────────────────────────────────────────
+# ── noise σ ───────────────────────────────────────────────────────────────────
 
 def estimate_noise_sigma(
     magnitude_image: str | np.ndarray,
@@ -1134,70 +1133,6 @@ def estimate_noise_sigma(
     threshold = np.percentile(data, percentile)
     vals = data[(data <= threshold) & (data > 0)]
     return float(np.sqrt(np.mean(vals**2) / 2.0)) if vals.size > 1 else 0.0
-
-
-def correct_noise_bias(
-    result: PDFFResult,
-    sigma:  float,
-) -> PDFFResult:
-    """
-    Deprecated: subtract σ² from the fitted water and fat amplitudes.
-
-    .. deprecated:: 3.2
-        Removed in 4.0.  Pass ``noise_sigma=`` to the magnitude fit
-        (:func:`fit_pdff_3point`, :func:`fit_pdff_multiecho`,
-        :func:`fit_pdff_magnitude_multipeak`) instead, which corrects the
-        echoes before fitting.  In simulation (SNR 8-20, PDFF 2-50 %),
-        correcting the fitted amplitudes made PDFF bias *larger* (e.g. −0.5 →
-        −5.1 points at PDFF 10 %, SNR 8), while correcting the echoes reduced
-        it (−5.9 → −0.9 points at PDFF 50 %, SNR 8).  The fitted amplitudes
-        are not Rician: the noise floor acts on each echo before the fit.
-        Complex fits (common phase) have no noise floor to correct.
-
-    Corrects each amplitude map A by:
-
-        A_corr = sqrt(max(0, A² − σ²))
-
-    then recomputes PDFF = A_fat_corr / (A_water_corr + A_fat_corr).
-
-    Parameters
-    ----------
-    result : PDFFResult
-    sigma : float
-        Background noise standard deviation (in same units as the signal
-        amplitudes).  Obtain from :func:`estimate_noise_sigma`.
-
-    Returns
-    -------
-    PDFFResult
-        New PDFFResult with corrected maps and ``noise_corrected = True``.
-    """
-    import warnings
-
-    warnings.warn(
-        "correct_noise_bias is deprecated (removed in 4.0): correcting fitted "
-        "amplitudes increases PDFF bias.  Pass noise_sigma= to the magnitude "
-        "PDFF fit instead, which corrects the echoes before fitting.",
-        DeprecationWarning,
-        stacklevel=2,
-    )
-    sigma2 = sigma ** 2
-    wat_corr = np.sqrt(np.maximum(0.0, result.water_map.astype(np.float64) ** 2 - sigma2))
-    fat_corr = np.sqrt(np.maximum(0.0, result.fat_map.astype(np.float64) ** 2 - sigma2))
-
-    denom = wat_corr + fat_corr
-    safe_denom = np.where(denom > 0, denom, 1.0)          # avoid divide-by-zero
-    pdff_corr = np.where(denom > 0, fat_corr / safe_denom, 0.0)
-    pdff_corr = np.clip(pdff_corr, _PDFF_MIN, _PDFF_MAX).astype(np.float32)
-
-    import copy
-    out = copy.copy(result)
-    out.pdff_map       = pdff_corr
-    out.water_map      = wat_corr.astype(np.float32)
-    out.fat_map        = fat_corr.astype(np.float32)
-    out.noise_corrected= True
-    out.meta           = {**result.meta, "noise_sigma": sigma}
-    return out
 
 
 # ── compute_crlb_maps ─────────────────────────────────────────────────────────

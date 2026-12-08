@@ -62,6 +62,6 @@ def test_migration_table_2_0_paths_are_gone():
 
 
 def test_migration_table_lists_every_3_1_move():
-    from mri_suite._moved import MOVED_MODULES
+    from tests.test_moved import MOVED_MODULES
 
     assert dict(_migration_rows("From 3.0: modules regrouped (3.1)")) == MOVED_MODULES

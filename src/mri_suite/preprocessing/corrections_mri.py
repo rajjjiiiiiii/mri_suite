@@ -457,8 +457,6 @@ def correct_rician_bias(
         magnitudes.  Unbiased down to SNR ≈ 0.5 for such input.
     'moments' — √(max(M² − 2σ², 0))
         Unbiased for the mean of M²; per voxel it over-corrects at SNR 1-5.
-    'vst' — deprecated alias of 'gudbjartsson' (the formula it always
-        computed; it is not Foi's variance-stabilising transform).
 
     Parameters
     ----------
@@ -487,14 +485,10 @@ def correct_rician_bias(
         rician_bias_correct,
     )
 
-    if method == "vst":
-        warnings.warn(
-            "correct_rician_bias(method='vst') is renamed 'gudbjartsson' (same "
-            "formula, √(M² − σ²)); 'vst' will be removed in 4.0.",
-            DeprecationWarning,
-            stacklevel=2,
+    if method not in ("gudbjartsson", "koay", "moments"):
+        raise ValueError(
+            f"Unknown method '{method}'. Choose 'gudbjartsson', 'koay' or 'moments'."
         )
-        method = "gudbjartsson"
     os.makedirs(outdir, exist_ok=True)
     arr, sp, or_, meta = _load(image)
 

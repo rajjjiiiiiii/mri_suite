@@ -580,7 +580,7 @@ print("=" * 60)
 # PDFF 50 %).  The floor acts on the echoes, so the correction belongs there,
 # before the fit: pass noise_sigma= to the magnitude fits and each echo is
 # corrected with sqrt(M² − σ²) (Gudbjartsson 1995).  Correcting the fitted
-# water/fat amplitudes afterwards (the deprecated correct_noise_bias) makes
+# water/fat amplitudes afterwards (correct_noise_bias, removed in 4.0) makes
 # PDFF bias larger, not smaller.  Complex fits (common phase) have no noise
 # floor: their water/fat amplitudes are real least-squares estimates.
 #
