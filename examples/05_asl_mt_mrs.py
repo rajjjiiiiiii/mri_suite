@@ -197,11 +197,12 @@ print(f"  Mean: {out_mtr['mtr'][out_mtr['mtr']>0].mean():.1f} %")
 # ── B2. ihMTR (myelin-specific) ──────────────────────────────────────────────
 # Dual-frequency irradiation isolates dipolar-coupled protons in myelin lipids.
 # ihMTR is more specific to myelin than simple MTR.
-# Requires 3 acquisitions: MT+, MT-, and unsaturated M0.
+# Requires single-frequency MT+ and MT-, dual-frequency MT±, and unsaturated M0.
 
 out_ihmtr = calculate_ihmtr(
-    mt_pos  = "data/sub01_MT_pos.nii.gz",   # positive frequency offset
-    mt_neg  = "data/sub01_MT_neg.nii.gz",   # negative frequency offset
+    mt_pos  = "data/sub01_MT_pos.nii.gz",   # single frequency, +offset
+    mt_neg  = "data/sub01_MT_neg.nii.gz",   # single frequency, −offset
+    mt_dual = "data/sub01_MT_dual.nii.gz",  # dual frequency, ±offset
     mt_off  = "data/sub01_MT_off.nii.gz",
     outdir  = "./mt/",
 )

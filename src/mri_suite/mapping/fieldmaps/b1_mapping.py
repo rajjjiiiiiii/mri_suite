@@ -82,6 +82,25 @@ def _mask_from_magnitude(arr: np.ndarray, pctile: float = 10.0) -> np.ndarray:
     return arr > thresh
 
 
+def _finalise_b1(b1_ratio, brain, clip, smooth_mm, spacing):
+    """Clip, mask and (optionally) smooth a B1 ratio map.
+
+    Clipping happens before masking so the background stays exactly 0.
+    Smoothing is normalised by the smoothed mask, i.e.
+    ``G(b1·m) / G(m)``, so voxels near the mask edge are not pulled
+    towards the zero background.
+    """
+    b1_ratio = np.where(brain, np.clip(b1_ratio, *clip), 0.0)
+    if smooth_mm > 0:
+        sigma = smooth_mm / (2.355 * np.asarray(spacing, dtype=float))
+        m = brain.astype(float)
+        num = ndimage.gaussian_filter(b1_ratio * m, sigma=sigma)
+        den = ndimage.gaussian_filter(m, sigma=sigma)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            b1_ratio = np.where(brain & (den > 0), num / den, 0.0)
+    return b1_ratio
+
+
 # ============================================================================
 # 1. Double-Angle Method (DAM)
 # ============================================================================
@@ -150,12 +169,7 @@ def double_angle(
     else:
         brain = _mask_from_magnitude(s1)
 
-    b1_ratio = np.where(brain, b1_ratio, 0.0)
-    b1_ratio = np.clip(b1_ratio, *clip)
-
-    if smooth_mm > 0:
-        sigma = smooth_mm / (2.355 * np.mean(sp))
-        b1_ratio = ndimage.gaussian_filter(b1_ratio, sigma=sigma) * brain
+    b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa1
     logger.info(f"[B1map/DAM] ratio range [{b1_ratio[brain].min():.2f}, "
@@ -247,11 +261,7 @@ def afi(
     else:
         brain = _mask_from_magnitude(s1)
 
-    b1_ratio = np.where(brain, np.clip(b1_ratio, *clip), 0.0)
-
-    if smooth_mm > 0:
-        sigma = smooth_mm / (2.355 * np.mean(sp))
-        b1_ratio = ndimage.gaussian_filter(b1_ratio, sigma=sigma) * brain
+    b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa
     logger.info(f"[B1map/AFI] n={n:.1f}  ratio range "
@@ -285,7 +295,7 @@ def dream(
     magnetisation components in the FID and STE (stimulated echo) pathways.
     The B1 ratio is estimated from the ratio:
 
-        B1_ratio = arctan(√2 · S_FID / S_STE) / nominal_fa
+        B1_ratio = arctan(√(2 · S_STE / S_FID)) / nominal_fa
 
     DREAM is the fastest B1 mapping method (one TR, single-shot), making it
     suitable for breath-hold body imaging and high-field applications (≥ 7T)
@@ -315,10 +325,11 @@ def dream(
     _, fid, sp, or_, meta = _load(fid_image)
     _, ste, _,  _,  _     = _load(ste_image)
 
+    # Nehrke & Börner 2012: STE ∝ ½·sin²α, FID ∝ cos²α  →  tan α = √(2·STE/FID)
     with np.errstate(divide="ignore", invalid="ignore"):
-        tan_arg = np.where(ste > 0, np.sqrt(2.0) * fid / ste, 0.0)
+        tan_sq = np.where(fid > 0, 2.0 * np.clip(ste, 0.0, None) / fid, 0.0)
 
-    alpha_true = np.arctan(np.abs(tan_arg))
+    alpha_true = np.arctan(np.sqrt(tan_sq))
     b1_ratio   = alpha_true / np.deg2rad(nominal_fa)
 
     if mask is not None:
@@ -327,11 +338,7 @@ def dream(
     else:
         brain = _mask_from_magnitude(fid)
 
-    b1_ratio = np.where(brain, np.clip(b1_ratio, *clip), 0.0)
-
-    if smooth_mm > 0:
-        sigma = smooth_mm / (2.355 * np.mean(sp))
-        b1_ratio = ndimage.gaussian_filter(b1_ratio, sigma=sigma) * brain
+    b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa
     logger.info(f"[B1map/DREAM] ratio range "

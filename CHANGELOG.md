@@ -13,6 +13,55 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+Correctness fixes from a review of B1 mapping, magnetisation transfer, the
+intracranial-tumour module and DCE.  **These fixes change numerical outputs** of
+the functions listed below; results from earlier versions should be recomputed.
+
+### Changed (breaking)
+- **`calculate_ihmtr` takes the dual-frequency image(s):**
+  `calculate_ihmtr(mt_pos, mt_neg, mt_dual, mt_off, ...)`.  It previously
+  computed `(S+ − S−)/M0`, which is MT asymmetry and is 0 for real ihMT data.
+  It now uses the Varma 2015 definition `(S+ + S− − S+− − S−+)/M0`; `mt_dual`
+  is one dual-frequency image or the pair `(S+−, S−+)`.  Negative values
+  (noise) are no longer clipped to 0.
+
+### Fixed
+- **`b1_mapping.dream`:** the flip angle used `arctan(√2·FID/STE)`; the DREAM
+  signal model (Nehrke & Börner 2012) gives `arctan(√(2·STE/FID))`.  B1 maps
+  from DREAM were wrong everywhere (e.g. true 0.8/1.0/1.2 came out as
+  1.11/0.72/0.30).
+- **B1 maps (`double_angle`, `afi`, `dream`):** background voxels are 0 again
+  in `double_angle` (they were set to the lower clip, 0.3, which polluted
+  `b1_stats`), and smoothing is normalised by the mask, removing a bias of up
+  to −22 % at the brain edge with 5 mm smoothing.
+- **`mt_mapping.calculate_qmt`:** the two-pool model used an inverted exchange
+  rate (`kb = kf·F/(1−F)` instead of `kf·(1−F)/F`) and a wrong steady-state
+  numerator; fits ran into the parameter bounds.  The model now matches the
+  Bloch–McConnell steady state and recovers simulated F, kf and T2b.
+- **`TumorMasks.from_brats_seg`:** label handling without label 4 assumed a
+  scheme (1 = ET, 2 = TC, 3 = WT) that no BraTS release uses.  It now supports
+  BraTS 2021 (4 = ET) and BraTS 2023 (3 = ET) via `convention=` (auto-detected
+  by default), and always builds TC = NCR ∪ ET and WT = NCR ∪ ED ∪ ET.
+- **`TumorMasks.bidim_product_mm2`:** now measures RANO's longest in-plane
+  diameter and the longest perpendicular chord on the axial slice with the
+  largest product.  It previously multiplied the two largest bounding-box
+  extents, which could include the slice direction and overestimated oblique
+  lesions.  New `bidim_diameters_mm()` and `longest_diameter_mm()`; the
+  summary adds `longest_diam_mm_ET` and `perp_diam_mm_ET`.
+- **`RANOAssessor`:**
+  - RANO-BM thresholds (−30 % / +20 %) now apply to the sum of longest
+    diameters (new `sum_longest_diam_mm` input), as in Lin 2015, not to the
+    bi-dimensional product.
+  - When RANO 2010 falls back to ET volume it now uses the volumetric
+    thresholds (−65 % / +40 %) and warns, instead of the bi-dimensional ones.
+  - Baselines below the 10 mm measurable-disease size (new
+    `min_perp_diam_mm` input) are reported as `NonMeasurable` instead of PR/PD.
+  - CR now requires `off_steroids=True` and a clinically stable patient, and
+    complete disappearance (0) rather than any value ≤ 1.
+  - Changes of exactly −50 % / +25 % (etc.) now meet the thresholds; a 1e-9
+    denominator offset made them miss.
+  - Results include `metric` and `measurable_baseline`.
+
 ### Fixed — DCE (changes numerical outputs)
 - **Units:** TR is now held in seconds everywhere. `VFAImage` kept the DICOM
   value in ms, giving R10 in ms⁻¹ and concentrations ~1000× too low;

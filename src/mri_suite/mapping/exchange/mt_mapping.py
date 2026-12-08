@@ -135,36 +135,51 @@ def calculate_mtr(
 # ============================================================================
 
 def calculate_ihmtr(
-    mt_pos: str,
-    mt_neg: str,
-    mt_off: str,
-    outdir: str = "./",
-    mask:   np.ndarray | None = None,
+    mt_pos:  str,
+    mt_neg:  str,
+    mt_dual: str | tuple[str, str],
+    mt_off:  str,
+    outdir:  str = "./",
+    mask:    np.ndarray | None = None,
 ) -> dict:
     """
-    Compute the inhomogeneous MT Ratio (ihMTR).
+    Compute the inhomogeneous MT Ratio (ihMTR; Varma et al. 2015).
 
-        ihMTR (%) = (MT+ - MT-) / M0 * 100
+        ihMTR (%) = (S+ + S− − S+− − S−+) / M0 × 100
 
-    Dual-frequency irradiation selectively saturates dipolar-coupled
-    protons (myelin lipids), making ihMTR specific to myelinated tissue.
+    S+ and S− are single-frequency saturated images at +Δ and −Δ;
+    S+− and S−+ are dual-frequency images (alternating ±Δ).  The
+    difference between single- and dual-frequency saturation isolates
+    dipolar-coupled protons (myelin lipids), making ihMTR specific to
+    myelinated tissue.  When only one dual-frequency image is acquired,
+    it is used for both dual terms (``2·S_dual``).
 
     Parameters
     ----------
-    mt_pos : str    Positive-offset MT image.
-    mt_neg : str    Negative-offset MT image.
-    mt_off : str    Unsaturated M0 reference.
-    outdir : str    Output directory.
-    mask : np.ndarray or None
+    mt_pos  : str  Single-frequency image at +Δ (S+).
+    mt_neg  : str  Single-frequency image at −Δ (S−).
+    mt_dual : str or (str, str)
+        Dual-frequency image, or the pair (S+−, S−+).
+    mt_off  : str  Unsaturated M0 reference.
+    outdir  : str  Output directory.
+    mask    : np.ndarray or None
 
     Returns
     -------
-    dict: 'ihmtr' (x,y,z), 'model': 'ihmtr'
+    dict: 'ihmtr' (x,y,z) in percent, 'model': 'ihmtr'
     """
     os.makedirs(outdir, exist_ok=True)
     mp, sp, or_ = _load(mt_pos)
     mn,  _,  _  = _load(mt_neg)
     m0,  _,  _  = _load(mt_off)
+    if isinstance(mt_dual, (list, tuple)):
+        if len(mt_dual) != 2:
+            raise ValueError("mt_dual must be one path or a pair (S+-, S-+)")
+        d1, _, _ = _load(mt_dual[0])
+        d2, _, _ = _load(mt_dual[1])
+    else:
+        d1, _, _ = _load(mt_dual)
+        d2 = d1
     img_path     = Path(mt_pos)
 
     if mask is None:
@@ -172,8 +187,9 @@ def calculate_ihmtr(
 
     with np.errstate(divide="ignore", invalid="ignore"):
         ihmtr = np.where(mask & (m0 > 0),
-                         (mp - mn) / m0 * 100.0, 0.0)
-    ihmtr = np.clip(ihmtr, 0.0, 100.0)
+                         (mp + mn - d1 - d2) / m0 * 100.0, 0.0)
+    # No lower clip: negative values are noise and must stay visible in stats.
+    ihmtr = np.clip(ihmtr, -100.0, 100.0)
 
     _save(ihmtr, sp, or_, _out(outdir, img_path, "-ihmtr"),
           {"SeriesDescription": "ihMTR (%)", "Units": "%"})
@@ -236,7 +252,9 @@ def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
     T2free: float  free pool T2 (s)
     w1_hz : float  B1 amplitude in Hz (= flip_angle / (2π * pulse_duration))
     """
-    kb = kf * F / max(1.0 - F, 1e-6)
+    # Detailed balance: kf·M0f = kb·M0b  →  kb = kf·(1−F)/F
+    M0f, M0b = 1.0 - F, F
+    kb = kf * M0f / max(M0b, 1e-6)
     R1obs = 1.0 / T1obs
 
     # Bound pool saturation rate (super-Lorentzian lineshape)
@@ -246,11 +264,13 @@ def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
     # Free pool direct saturation (Lorentzian)
     Wf = (w1_hz / (2 * np.pi * offset_hz)) ** 2 / T2free
 
-    # Steady-state solution (Ramani 2002 Eq. 3)
-    Mz = ((R1obs + kf + Wf) * (1.0 - F)
-          / ((R1obs + kf + Wf) * (R1obs + kb + Wb)
-             - kf * kb))
-    # Normalise to unsaturated signal (large offset)
+    # Two-pool Bloch–McConnell steady state (Henkelman 1993; Ramani 2002):
+    #   0 = R1(M0f − Mf) − kf·Mf + kb·Mb − Wf·Mf
+    #   0 = R1(M0b − Mb) − kb·Mb + kf·Mf − Wb·Mb
+    Mf = ((R1obs * M0f * (R1obs + kb + Wb) + kb * R1obs * M0b)
+          / ((R1obs + kf + Wf) * (R1obs + kb + Wb) - kf * kb))
+    # Normalise to the unsaturated free-pool signal (Wf = Wb = 0 → Mf = M0f)
+    Mz = Mf / max(M0f, 1e-6)
     return Mz
 
 
