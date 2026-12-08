@@ -11,7 +11,7 @@ __all__ = [
 import os
 import pickle
 import re
-from datetime import date, datetime, time
+from datetime import time
 from os.path import exists, join
 
 import ants
@@ -194,12 +194,12 @@ class DCE:
         Returns
         -------
         t10 : np.array
-            Fixed T1 map
+            Fixed T1 map in seconds (FixedT1 values > 20 are read as ms)
         '''
-        t10 = np.ones(self.DCE.array.shape[:-1]) * self.params['FixedT1']['Tissue']
+        t10 = np.ones(self.DCE.array.shape[:-1]) * _t1_seconds(self.params['FixedT1']['Tissue'])
         if self.params['IDIF']['enabled']:
             mask = self.IDIF.get_mask()
-            t10[mask] = self.params['FixedT1']['IDIF']
+            t10[mask] = _t1_seconds(self.params['FixedT1']['IDIF'])
         return t10
 
     def __read_vfa(self, vfafile):
@@ -304,7 +304,13 @@ class DCE:
             name = self.params['AIF']
             cidx = self.params['PreContrastIndex']
             if name == 'Parker':
-                cb = aif.population_aif(t / 60.0)
+                # Parker's t = 0 is bolus arrival: anchor it at the last
+                # pre-contrast frame.  The curve is already ~0.06 mM at its
+                # t = 0, so keep it zero up to and including that frame or
+                # contrast leaks into the baseline.
+                t0 = t[cidx] if cidx is not None else t[0]
+                cb = aif.population_aif(np.clip(t - t0, 0.0, None) / 60.0)
+                cb = np.where(t > t0, cb, 0.0)
                 return cb/(1 - self.params['Hematocrit'])
             # NOTE: Checkley, Yankeelov, and Beaumont models are *plasma* models (not blood)
             # so we don't need to do the Hematocrit correction that we do for the Parker model
@@ -412,6 +418,16 @@ class DCE:
                 print(f'Pre-contrast index: {contrast_tp}')
             else:
                 contrast_tp = self.params['PreContrastIndex']
+        contrast_tp = int(contrast_tp)
+        if not 0 <= contrast_tp < self.DCE.array.shape[-1] - 1:
+            raise ValueError(
+                f'Pre-contrast index {contrast_tp} is out of range: it must '
+                'point at the last baseline frame (0 ≤ index < n_frames − 1).'
+            )
+        # Model AIFs (Parker, Checkley, Yankeelov) read the index from params
+        self.params['PreContrastIndex'] = contrast_tp
+        if self.DCE.FrameDuration is None:
+            raise ValueError('FrameDuration is unknown: set params["FrameDuration"] (s).')
 
         # Motion correct (if not performed)
         if self.params['MotionCorrection']['enabled'] and not self.DCE.motion_corrected:
@@ -452,7 +468,7 @@ class DCE:
             idif_mask = self.IDIF.get_mask().reshape(mask_size)
             full_mask = full_mask | idif_mask
             # Average concentration across all IDIF voxels to form Cp(t)
-            Cp = dce.Conc[idif_mask[full_mask], :].mean(axis=0)
+            Cp = np.nanmean(dce.Conc[idif_mask[full_mask], :], axis=0)
         else:
             # Use a population or bi-exponential model AIF
             Cp = self.calculate_modelled_aif(t)
@@ -480,9 +496,12 @@ class DCE:
         # Get model
         model = self.__get_model()
         # ── Noise sigma for chi-squared normalisation ────────────────────
-        noise_sigma = estimate_noise_sigma(self.DCE.array, contrast_tp)
-        # Subset to ROI voxels to match Ct shape
-        noise_sigma_roi = noise_sigma.reshape(mask_size)[roi_mask]
+        # Estimated from the baseline concentration (same units as Ct);
+        # frames 0..contrast_tp inclusive are pre-contrast.
+        noise_sigma_roi = estimate_noise_sigma(Ct, contrast_tp + 1)
+        # Patlak integrates the AIF from the last baseline frame
+        model_kwargs = ({'contrast_index': contrast_tp}
+                        if self.params['Model'] == 'Patlak' else {})
 
         # ── Fitting options from params ───────────────────────────────────
         si_cfg  = self.params.get('SpatialInit',  {})
@@ -505,12 +524,14 @@ class DCE:
             delay_max_s         = bd_cfg.get('tau_max_s', 30.0),
             fit_retry           = ret_cfg.get('enabled', True),
             retry_bound_scale   = ret_cfg.get('bound_scale', 5.0),
+            **model_kwargs,
             **kwargs,
         )
 
         # Calculate the chi-squared metric (noise-normalised)
         chisq = calculate_chisq(model, t_min, Cp, Ct,
-                                noise_sigma=noise_sigma_roi, **res)
+                                noise_sigma=noise_sigma_roi,
+                                model_kwargs=model_kwargs, **res)
 
         # ── AIC-based model selection (optional) ─────────────────────────
         _aic_result = None
@@ -590,22 +611,25 @@ class DCE:
                 bmap[roi_mask] = _bin_values[:, b]
                 maps[label] = bmap.reshape(omap_size)
 
-        # Add kep
-        maps['kep'] = maps['Kt'] / maps['ve']
+        # Add kep (Tofts-family models only)
+        if 'Kt' in maps and 've' in maps:
+            with np.errstate(divide='ignore', invalid='ignore'):
+                maps['kep'] = np.where(maps['ve'] > 0, maps['Kt'] / maps['ve'], 0.0)
 
         # Add R² map
-        r2 = calculate_r2(model, t_min, Cp, Ct, **res)
+        r2 = calculate_r2(model, t_min, Cp, Ct, model_kwargs=model_kwargs, **res)
         maps['R2'] = np.zeros(mask_size, dtype=r2.dtype)
         maps['R2'][roi_mask] = r2
         maps['R2'] = maps['R2'].reshape(omap_size)
 
         # Add Ktrans-ve correlation / conditioning mask
-        _ci_roi  = {k: ci_maps[k][roi_mask] for k in ('Kt', 've') if k in ci_maps}
-        _map_roi = {k: maps[k].reshape(mask_size)[roi_mask] for k in ('Kt', 've') if k in maps}
-        corr_mask = calculate_kt_ve_correlation(_ci_roi, _map_roi)
-        maps['KtveCondMask'] = np.zeros(mask_size, dtype=np.float32)
-        maps['KtveCondMask'][roi_mask] = corr_mask
-        maps['KtveCondMask'] = maps['KtveCondMask'].reshape(omap_size)
+        if 'Kt' in maps and 've' in maps:
+            _ci_roi  = {k: ci_maps[k].reshape(mask_size)[roi_mask] for k in ('Kt', 've')}
+            _map_roi = {k: maps[k].reshape(mask_size)[roi_mask] for k in ('Kt', 've')}
+            corr_mask = calculate_kt_ve_correlation(_ci_roi, _map_roi)
+            maps['KtveCondMask'] = np.zeros(mask_size, dtype=np.float32)
+            maps['KtveCondMask'][roi_mask] = corr_mask
+            maps['KtveCondMask'] = maps['KtveCondMask'].reshape(omap_size)
 
         # ── AIC model selection maps (if enabled) ───────────────────────
         if _aic_result is not None:
@@ -622,7 +646,7 @@ class DCE:
         # ── Exchange regime annotation (optional) ─────────────────────────
         _exch_result = None
         exch_cfg = self.params.get('ExchangeAnnotation', {})
-        if exch_cfg.get('enabled', False):
+        if exch_cfg.get('enabled', False) and 'Kt' in maps and 've' in maps:
             _exch_result = annotate_exchange_regime(
                 maps['Kt'],
                 maps['ve'],
@@ -957,13 +981,55 @@ class DCEResult:
         return outfiles
 
 
+def _acq_time_seconds(value):
+    """Seconds since midnight from a DICOM AcquisitionTime (str, element or time)."""
+    value = getattr(value, 'value', value)      # pydicom DataElement
+    if value is None:
+        return None
+    if isinstance(value, time):
+        return value.hour * 3600 + value.minute * 60 + value.second + value.microsecond / 1e6
+    text = str(value).strip()
+    if ':' in text:                              # HH:MM:SS(.ffffff)
+        parts = text.split(':')
+        try:
+            return int(parts[0]) * 3600 + int(parts[1]) * 60 + float(parts[2])
+        except (ValueError, IndexError):
+            return None
+    try:                                          # DICOM TM: HHMMSS.FFFFFF
+        hh, mm = int(text[0:2]), int(text[2:4] or 0)
+        ss = float(text[4:] or 0)
+    except ValueError:
+        return None
+    return hh * 3600 + mm * 60 + ss
+
+
+def _tr_seconds(TR):
+    """Return TR in seconds.  Values > 1 are taken to be milliseconds."""
+    if TR is None:
+        return None
+    TR = float(TR)
+    if TR <= 0:
+        raise ValueError(f"TR must be positive, got {TR}")
+    return TR / 1000.0 if TR > 1.0 else TR
+
+
+def _t1_seconds(T1):
+    """Return T1 in seconds.  Values > 20 are taken to be milliseconds."""
+    if T1 is None:
+        return None
+    T1 = float(T1)
+    if T1 <= 0:
+        raise ValueError(f"T1 must be positive, got {T1}")
+    return T1 / 1000.0 if T1 > 20.0 else T1
+
+
 class DCEImage:
     '''Class for processing a DCE image
     '''
     def __init__(self, array, TR=None, FlipAngle=None, Spacing=None, Direction=None, Origin=None, FrameDuration=None, header=None):
         self.array = array
         self.FlipAngle = FlipAngle
-        self.TR = TR
+        self.TR = _tr_seconds(TR)
         self.Spacing = Spacing
         self.Direction = Direction
         self.Origin = Origin
@@ -982,8 +1048,8 @@ class DCEImage:
         filename : str
             Path to input file
         TR : float, optional
-            TR (in ms) for the image. If not provided, will be pulled from the
-            RepetitionTime field of the DICOM header. If the DICOM header does
+            TR for the image, in ms or s (values > 1 are read as ms). If not
+            provided, will be pulled from the RepetitionTime field of the DICOM header. If the DICOM header does
             not contain this field and no TR is provided, you will get an error
         FlipAngle : float, optional
             Flip angle (in degrees) for the image. If not provided, will be
@@ -1004,8 +1070,8 @@ class DCEImage:
             hdr = [hdr]
         if TR is None:
             if 'RepetitionTime' in hdr[0]:
-                # RepetitionTime in units of ms in header
-                TR = float(hdr[0].get('RepetitionTime'))/1000
+                # DICOM stores ms, BIDS JSON stores s; __init__ normalises
+                TR = float(hdr[0].get('RepetitionTime'))
             else:
                 raise ValueError('RepetitionTime not found in DICOM header. Please rerun and provide a TR value')
         if FlipAngle is None:
@@ -1014,6 +1080,8 @@ class DCEImage:
                 FlipAngle = float(hdr[0].get('FlipAngle')) * np.pi / 180
             else:
                 raise ValueError('FlipAngle not found in DICOM header. Please rerun and provide a FlipAngle value')
+        else:
+            FlipAngle = float(FlipAngle) * np.pi / 180
 
         # Spacing
         if Spacing is None:
@@ -1042,25 +1110,15 @@ class DCEImage:
                 header[key] = hdr[0].get(key)
 
         # Get the frame duration (if AcquisitionTime is in the header)
+        frame_duration = None
         if 'AcquisitionTime' in hdr[0] and len(hdr) > 1:
-            times = sorted([x['AcquisitionTime'] for x in hdr])
-            if isinstance(times[0], time):
-                # Calculate frame durations
-                today = date.today()
-                frame_durations = np.array([
-                    (datetime.combine(today, times[y]) - datetime.combine(today, times[x])).total_seconds()
-                    for x,y in zip(range(len(times)), range(1, len(times)))
-                ])
-
+            secs = [_acq_time_seconds(x.get('AcquisitionTime')) for x in hdr]
+            secs = sorted({v for v in secs if v is not None})
+            if len(secs) > 1:
+                frame_durations = np.round(np.diff(secs), 3)
                 # Use the "mode" of the frame durations as the global frame duration
                 vals, counts = np.unique(frame_durations, return_counts=True)
-                if len(vals) > 1:
-                    idx = np.argmax(counts)
-                    frame_duration = vals[idx]
-                else:
-                    frame_duration = vals[0]
-        else:
-            frame_duration = None
+                frame_duration = float(vals[np.argmax(counts)])
 
         return cls(im, TR=TR, FlipAngle=FlipAngle, Spacing=Spacing, Direction=Direction, Origin=Origin, FrameDuration=frame_duration, header=header)
 
@@ -1074,7 +1132,7 @@ class DCEImage:
         array : np.array
             4D numpy array containing the image data
         TR : float
-            TR (in ms) for the image
+            TR for the image, in ms or s (values > 1 are read as ms)
         FlipAngle : float
             Flip angle (in degrees) for the image
 
@@ -1131,7 +1189,10 @@ class DCEImage:
 
         # Get S and S0
         S = self.array.reshape(osz)
-        S0 = S[:,0:contrast_tp].mean(axis=1)
+        if contrast_tp is None or contrast_tp < 0:
+            raise ValueError('contrast_tp (index of the last baseline frame) must be ≥ 0')
+        # Frames 0..contrast_tp inclusive are pre-contrast
+        S0 = S[:, 0:contrast_tp + 1].mean(axis=1)
 
         # NOTE: If T10 is an array, then we assume it's the same shape as self.array
         if isinstance(T10, np.ndarray):
@@ -1173,8 +1234,8 @@ class DCEImage:
             self.FlipAngle,
             self.TR,
         )
-        # Map any NaN R1 values to 0
-        R1[np.isnan(R1)] = 0
+        # NaN R1 (saturated or invalid signal) stays NaN: mapping it to 0
+        # would give Conc = −R10/r, a plausible-looking but wrong value.
         Conc = convert_r1_to_conc(
             R1,
             1/T10,
@@ -1251,7 +1312,7 @@ class VFAImage:
     def __init__(self, array, TR=None, FlipAngle=None):
         self.array = array
         self.FlipAngle = FlipAngle
-        self.TR = TR
+        self.TR = _tr_seconds(TR)
 
     @classmethod
     def from_file(cls, filename, TR=None, FlipAngle=None, **kwargs):
@@ -1307,7 +1368,7 @@ class VFAImage:
         array : np.array
             4-D array containing the image (3D x FlipAngle)
         TR : float
-            TR value (in ms)
+            TR, in ms or s (values > 1 are read as ms)
         FlipAngle : list, array-like
             Flip angle values. Length must equal array.shape[3]
         '''

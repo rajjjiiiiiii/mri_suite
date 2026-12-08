@@ -10,7 +10,7 @@ __all__ = [
 
 import numpy as np
 
-from .util import pad_to_size
+from .util import last_baseline_index, pad_to_size
 
 # np.trapz removed in NumPy 2.0; np.trapezoid added in 2.0
 try:
@@ -57,8 +57,11 @@ def convert_signal_to_r1(s, s0, r10, theta, tr):
 
     # Invert the Ernst equation to recover R1(t) from the observed signal ratio A.
     # This is the QIBA-recommended approach (Tofts et al. 1999 appendix).
-    r1 = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
-    return r1
+    # A ≥ 1 means the signal is at or above full saturation recovery: no
+    # finite R1 explains it, so return NaN rather than a log of a negative.
+    with np.errstate(divide='ignore', invalid='ignore'):
+        r1 = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
+    return np.where(A < 1, r1, np.nan)
 
 def convert_r1_to_conc(r1, r10, r=4.5, hct=0.45):
     # r=4.5 is Gd-DTPA at 3T (see pydce/params.py RELAXIVITY_TABLE).
@@ -126,27 +129,26 @@ def convert_dce_to_conc(dce, tpidx, r10, theta, tr, r, hct, s0=None):
     # S0: mean pre-contrast signal intensity per voxel, used as the
     # reference baseline for normalising the dynamic signal.
     if s0 is None:
-        s0 = np.mean(s[:,0:tpidx], axis=1)
-        s0 = s0.reshape((np.prod(s0.shape),))
-        s0 = np.tile(s0, (s.shape[-1], 1)).T
-    else:
-        s0 = np.tile(s0, s.shape)
+        # frames 0..tpidx inclusive are pre-contrast
+        s0 = np.mean(s[:, 0:tpidx + 1], axis=1)
+    s0 = np.asarray(s0, dtype=float)
+    s0 = s0.reshape(-1)[:, None] if s0.ndim else s0
 
-    # Pad r10 to be the same size as s
-    r10 = r10.reshape((np.prod(r10.shape),))
-    r10 = np.tile(r10, (s.shape[-1], 1)).T
+    r10 = np.asarray(r10, dtype=float)
+    r10 = r10.reshape(-1)[:, None] if r10.ndim else r10
 
     # Ernst equation factors (same derivation as convert_signal_to_r1)
     E10 = np.exp(-tr * r10)
     B   = (1 - E10) / (1 - np.cos(theta) * E10)
     A   = B * s / s0
 
-    # Invert Ernst equation → time-varying R1(t) at each frame
-    t1t = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
-    t1t = 1 / t1t   # R1(t) = 1 / T1(t)
+    # Invert Ernst equation → time-varying R1(t); NaN where saturated (A ≥ 1)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        r1t = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
+    r1t = np.where(A < 1, r1t, np.nan)
 
     # ΔR1 → [Gd] via the linear relaxivity relationship
-    ct = ((1 / t1t) - r10) / (r * (1 - hct))
+    ct = (r1t - r10) / (r * (1 - hct))
     ct = ct.reshape(dcesz)   # restore original 4-D spatial shape
 
     return ct
@@ -178,7 +180,9 @@ def beaumont(dce, tpidx, r10, theta, tr, r, hct):
     s = dce.reshape((np.prod(dce.shape[0:3]), dce.shape[3]))
 
     # Pre-contrast baseline signal per voxel
-    s_baseline = np.mean(s[:, 0:tpidx], axis=1)
+    s_baseline = np.mean(s[:, 0:tpidx + 1], axis=1)[:, None]
+    r10 = np.asarray(r10, dtype=float)
+    r10 = r10.reshape(-1)[:, None] if r10.ndim else r10
 
     # Beaumont's simplified S0 estimate assumes fully relaxed magnetisation.
     # Unlike the QIBA method, this does NOT require a separate T10 map —
@@ -187,13 +191,14 @@ def beaumont(dce, tpidx, r10, theta, tr, r, hct):
     s0 = s_baseline / (1 - np.exp(-tr * r10))
 
     # Invert the saturation-recovery-like model to get T1(t) at each frame
-    t1 = -tr / np.log(1 - (s / s0))
-    r1 = 1 / t1
+    with np.errstate(divide='ignore', invalid='ignore'):
+        r1 = -np.log(1 - (s / s0)) / tr
+    r1 = np.where(s < s0, r1, np.nan)
 
     # ΔR1 → [Gd] via linear relaxivity (no Hct correction for tissue voxels)
     ct = (r1 - r10) / (r * (1 - hct))
 
-    return ct
+    return ct.reshape(dce.shape)
 
 
 def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
@@ -232,8 +237,8 @@ def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
     final_index = np.where(tdiff <= tf)[0][-1]
 
     # Vascular input function AUC from ti -> tf seconds post-baseline
-    cp_auc = _trapz(cp[start_index:final_index], t[start_index:final_index])
-    ct_auc = _trapz(ct[:, start_index:final_index], t[start_index:final_index])
+    cp_auc = _trapz(cp[start_index:final_index + 1], t[start_index:final_index + 1])
+    ct_auc = _trapz(ct[:, start_index:final_index + 1], t[start_index:final_index + 1])
     return ct_auc / cp_auc
 
 
@@ -258,25 +263,8 @@ def determine_contrast_index(y):
         y = np.squeeze(y)
         y = np.reshape(y, (np.prod(y.shape[:-1]), y.shape[-1]))
         y = np.mean(y, axis=0)
-    # First derivative of the mean curve
-    ydiff = np.diff(y)
-
-    # Start at the frame of steepest signal rise — this is near (but usually
-    # slightly after) the true contrast arrival because the bolus needs a few
-    # frames to ramp up.
-    max_idx = np.where(ydiff == np.max(ydiff))[0][0]
-
-    # Walk backwards from the peak derivative to find where the rise began:
-    # keep stepping left as long as there are earlier frames where the
-    # derivative is less than half the peak.  This heuristic locates the
-    # frame just before the signal starts climbing.
-    while True:
-        new_idx = np.where(ydiff[0:max_idx] < ydiff[max_idx] / 2)[0]
-        if new_idx.size > 0:
-            max_idx = new_idx[-1]
-        else:
-            break
-    return max_idx
+    # Last baseline frame, robust to baseline noise
+    return last_baseline_index(y)
 
 
 def calculate_iaugcbn_bins(t, cp, ct, bins, contrast_index=None):

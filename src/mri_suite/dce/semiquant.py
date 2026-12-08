@@ -56,6 +56,7 @@ __all__ = [
 
 
 import csv
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -116,11 +117,10 @@ def compute_semiquant(
         contrast_index = int(determine_contrast_index(sig_flat.mean(axis=0)))
 
     # ── Baseline: mean of all pre-contrast frames ────────────────────────────
-    if contrast_index == 0:
-        # No true pre-contrast frames; use first frame as baseline
-        s0 = sig_flat[:, 0:1]
-    else:
-        s0 = sig_flat[:, :contrast_index].mean(axis=1, keepdims=True)
+    # contrast_index is the last baseline frame: frames 0..index inclusive
+    with np.errstate(invalid="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        s0 = np.nanmean(sig_flat[:, :contrast_index + 1], axis=1, keepdims=True)
 
     # Guard against zero baseline (avoid divide-by-zero)
     s0 = np.where(np.abs(s0) < 1e-9, np.nan, s0)
@@ -133,10 +133,15 @@ def compute_semiquant(
     t_post = t[contrast_index:]                             # (N_post,)
 
     # ── Metrics ──────────────────────────────────────────────────────────────
-    min_enh = np.nanmin(post, axis=1)                       # (N,)
-    max_enh = np.nanmax(post, axis=1)                       # (N,)
+    # Rows with no finite value (zero baseline, background) give NaN metrics
+    # instead of an All-NaN error.
+    valid = np.isfinite(post).any(axis=1)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)
+        min_enh = np.nanmin(post, axis=1)                   # (N,)
+        max_enh = np.nanmax(post, axis=1)                   # (N,)
 
-    peak_idx_local = np.nanargmax(post, axis=1)             # index into t_post
+    peak_idx_local = np.argmax(np.where(np.isfinite(post), post, -np.inf), axis=1)
     t_peak   = t_post[peak_idx_local]                       # time of peak (s)
     t_start  = t_post[0]                                    # contrast arrival time
     t_end    = t_post[-1]                                   # last frame time
@@ -164,7 +169,9 @@ def compute_semiquant(
             np.nan,
         )
 
-    time_to_max = t_peak - t_start                          # s from contrast arrival
+    time_to_max = np.where(valid, t_peak - t_start, np.nan)  # s from contrast arrival
+    wash_in  = np.where(valid, wash_in, np.nan)
+    wash_out = np.where(valid, wash_out, np.nan)
     time_to_end = float(t_end - t_start)                    # scalar; same for all vox
 
     # ── Apply ROI mask ───────────────────────────────────────────────────────

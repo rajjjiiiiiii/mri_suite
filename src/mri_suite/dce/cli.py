@@ -18,7 +18,7 @@ __all__ = [
 
 
 import os
-from argparse import ArgumentParser
+from argparse import ArgumentParser, BooleanOptionalAction
 from pprint import pformat
 
 from mri_suite.dce.params import init_params
@@ -63,13 +63,13 @@ def parse_arguments():
     )
     t1_group.add_argument(
         '--t1-tissue', type=float, required=False, default=None,
-        help='Fixed pre-contrast T1 in tissue (seconds). '
+        help='Fixed pre-contrast T1 in tissue (s, or ms if > 20). '
              'Used when no VFA series is available.',
     )
 
     p.add_argument(
         '--t1-idif', type=float, required=False, default=None,
-        help='Fixed pre-contrast T1 in blood / IDIF voxels (seconds). '
+        help='Fixed pre-contrast T1 in blood / IDIF voxels (s, or ms if > 20). '
              'Only relevant when --t1-tissue is set and an IDIF is used.',
     )
 
@@ -119,14 +119,16 @@ def parse_arguments():
 
     # ── Motion correction ─────────────────────────────────────────────────────
     p.add_argument(
-        '--motion-correction', action='store_true',
-        help='Enable frame-by-frame rigid motion correction (ANTs QuickRigid). '
-             'The first frame is used as the reference.',
+        '--motion-correction', action=BooleanOptionalAction,
+        default=None,
+        help='Frame-by-frame rigid motion correction (ANTs QuickRigid), '
+             'first frame as reference. On by default, as in the library; '
+             'use --no-motion-correction to skip it.',
     )
     p.add_argument(
         '--motion-correction-options', nargs='*', required=False, default=[],
-        help='Additional key=value options passed to ants.registration, '
-             'e.g. verbose true.',
+        help='Additional options passed to ants.registration, as key=value '
+             'or key value pairs, e.g. verbose=false aff_sampling=32.',
     )
 
     # ── Corrections ───────────────────────────────────────────────────────────
@@ -152,6 +154,41 @@ def parse_arguments():
     )
 
     return p.parse_args()
+
+
+def _parse_option_value(text: str):
+    """Turn a CLI option string into a bool, int, float or (else) str."""
+    low = text.strip().lower()
+    if low in ('true', 'yes', 'on'):
+        return True
+    if low in ('false', 'no', 'off'):
+        return False
+    if low in ('none', 'null'):
+        return None
+    for cast in (int, float):
+        try:
+            return cast(text)
+        except ValueError:
+            pass
+    return text
+
+
+def _parse_options(opts) -> dict:
+    """Parse ['k=v', ...] or ['k', 'v', ...] into a typed dict."""
+    out = {}
+    opts = list(opts or [])
+    if opts and all('=' in o for o in opts):
+        for o in opts:
+            k, v = o.split('=', 1)
+            out[k] = _parse_option_value(v)
+        return out
+    if len(opts) % 2:
+        raise ValueError(
+            f'Options must be key=value or key value pairs, got {opts}'
+        )
+    for k, v in zip(opts[0::2], opts[1::2]):
+        out[k] = _parse_option_value(v)
+    return out
 
 
 def _file_provided(f) -> bool:
@@ -205,11 +242,12 @@ def validate(args) -> dict:
         params['ROI']['label']   = args.roi_label
 
     # Motion correction
-    params['MotionCorrection']['enabled'] = args.motion_correction
-    if args.motion_correction and args.motion_correction_options:
-        opts = args.motion_correction_options
-        for i in range(0, len(opts), 2):
-            params['MotionCorrection']['kwargs'][opts[i]] = opts[i + 1]
+    if args.motion_correction is not None:
+        params['MotionCorrection']['enabled'] = args.motion_correction
+    if params['MotionCorrection']['enabled'] and args.motion_correction_options:
+        params['MotionCorrection']['kwargs'].update(
+            _parse_options(args.motion_correction_options)
+        )
 
     # B1 correction
     if _file_provided(args.b1_map):

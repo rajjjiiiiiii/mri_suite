@@ -477,25 +477,25 @@ class TestQCNumerical:
         assert icc["n_sess"] == 2
 
     def test_exchange_regime_flow_limited(self):
-        """High Kt relative to F → should be classified as flow-limited."""
+        """E = Kt/F near 1 is flow-limited; E small is permeability-limited."""
         import warnings
 
         from mri_suite.dce.qc import annotate_exchange_regime
 
         kt = np.array([[[0.4]]])   # Kt = 0.4 min⁻¹
         ve = np.array([[[0.2]]])
-        # F = 50 mL/min/100g → 0.5 min⁻¹; E = Kt/F = 0.8 → permeability-limited
+        # F = 50 mL/min/100g → 0.5 min⁻¹; E = Kt/F = 0.8 → flow-limited
         with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
             r = annotate_exchange_regime(kt, ve, flow_rate_ml_min=50.0)
-        assert r["regime_map"][0,0,0] == 3   # permeability-limited
+        assert r["regime_map"][0,0,0] == 1   # flow-limited
 
-        # Very low F → flow-limited
+        # High F → small extraction → permeability-limited
         with warnings.catch_warnings(record=True):
             warnings.simplefilter("always")
             r2 = annotate_exchange_regime(kt, ve, flow_rate_ml_min=200.0)
-        # E = 0.4/2.0 = 0.20 → flow-limited (< 0.3)
-        assert r2["regime_map"][0,0,0] == 1
+        # E = 0.4/2.0 = 0.20 → permeability-limited (< 0.3)
+        assert r2["regime_map"][0,0,0] == 3
 
 
 # ============================================================================

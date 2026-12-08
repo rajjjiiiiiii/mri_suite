@@ -125,8 +125,8 @@ DCE_DEFAULT_PARAMS = {
     # ── T1 mapping ───────────────────────────────────────────────────────────
     'FixedT1': {
         'enabled': False,
-        'Tissue':  None,     # ms — pre-contrast T1 in tissue
-        'IDIF':    None,     # ms — pre-contrast T1 in blood / IDIF voxels
+        'Tissue':  None,     # ms or s (> 20 read as ms) — pre-contrast T1 in tissue
+        'IDIF':    None,     # ms or s (> 20 read as ms) — T1 in blood / IDIF voxels
     },
     # VFA inter-frame registration: register each flip angle volume to the
     # first before fitting T1, to remove motion between acquisitions.

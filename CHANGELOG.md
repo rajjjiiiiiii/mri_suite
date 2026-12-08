@@ -13,9 +13,9 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
-Correctness fixes from a review of B1 mapping, magnetisation transfer and the
-intracranial-tumour module.  **These fixes change numerical outputs** of the
-functions listed below; results from earlier versions should be recomputed.
+Correctness fixes from a review of B1 mapping, magnetisation transfer, the
+intracranial-tumour module and DCE.  **These fixes change numerical outputs** of
+the functions listed below; results from earlier versions should be recomputed.
 
 ### Changed (breaking)
 - **`calculate_ihmtr` takes the dual-frequency image(s):**
@@ -61,6 +61,65 @@ functions listed below; results from earlier versions should be recomputed.
   - Changes of exactly −50 % / +25 % (etc.) now meet the thresholds; a 1e-9
     denominator offset made them miss.
   - Results include `metric` and `measurable_baseline`.
+
+### Fixed — DCE (changes numerical outputs)
+- **Units:** TR is now held in seconds everywhere. `VFAImage` kept the DICOM
+  value in ms, giving R10 in ms⁻¹ and concentrations ~1000× too low;
+  `DCEImage.from_file` divided by 1000 even for BIDS sidecars already in
+  seconds. TR > 1 is read as ms, FixedT1 values > 20 as ms. An explicit
+  `FlipAngle` passed to `DCEImage.from_file` is now converted from degrees.
+- **2CXM** used wrong eigenvalues and amplitudes; now follows Sourbron &
+  Buckley (2011) and matches an ODE solve to ~1e-8.
+- **Tofts / 2CXM convolution** is now exact for a piecewise-linear AIF on any
+  time grid (previously approximate weights; small change on uniform grids).
+- **Bolus delay** fitting never ran (its code sat inside the "no voxels
+  converged" branch) and shifted the AIF the wrong way. It now fits per voxel;
+  `tau` is reported in seconds. Goodness-of-fit maps use the delayed AIF.
+- **Fit bounds:** every parameter was bounded to [0, 1], so Ktrans > 1 min⁻¹
+  was clipped. Bounds are now model-specific (e.g. Kt ≤ 5, F ≤ 20) and a new
+  `AtBound` map flags voxels that ended on a bound.
+- **Parker AIF** ignored the contrast arrival and started at frame 0; it is now
+  anchored at the last baseline frame and is zero up to it. The bi-exponential
+  AIF is zero before t0.
+- **Baseline frames:** `PreContrastIndex` is the last baseline frame, but S0
+  excluded it; frames 0…index are now used (pipeline, `convert_dce_to_conc`,
+  `beaumont`, semi-quantitative metrics). Automatic detection no longer walks
+  back to frame 0 on a noisy baseline and never returns −1.
+- **Saturated signal** (SPGR ratio ≥ 1) now gives NaN instead of a NaN R1
+  being set to 0 (which produced Conc = −R10/r).
+- **ChiSq** is normalised by noise estimated from the baseline concentration,
+  not the raw signal.
+- **iAUGC** dropped the last frame of its window.
+- **Exchange-regime labels** were swapped: E = Kt/F < 0.3 is
+  permeability-limited, > 0.7 flow-limited.
+- **Patlak:** `contrast_index` was a free fitted parameter; it is now an input
+  (default 0) and the pipeline passes the baseline index.
+- **VFA T1:** a NaN anywhere crashed the fit, and skipped or failed voxels got
+  a made-up R10; they are now NaN.
+- **Study summary** dropped zero-valued estimates. `add_result()` takes a
+  `mask`, keeps zeros inside it, and adds an `n_failed` column per parameter.
+
+### Fixed — DCE crashes
+- `DCE.run()` raised IndexError on every 3-D volume (Kt/ve conditioning mask)
+  and KeyError for Patlak and 2CXM (kep).
+- `DCEImage.from_file` failed when AcquisitionTime was a string or DICOM
+  element.
+- Semi-quantitative metrics crashed on any zero-baseline voxel.
+- ROI erosion on a single-slice ROI removed the whole ROI; it now erodes
+  in-plane and raises if nothing is left.
+- Writing 4-D maps (binned IAUGCBN) failed on spacing/origin/direction.
+- `QIBAParameters('9')` set `model` instead of `Model`.
+- `aif_from_idif()` now takes `t=` (seconds); without it, it warns that t0, m1
+  and m2 are in frames. `fit_aif()` tries several t0 starts.
+
+### Changed — DCE
+- CLI: motion correction now defaults to on, as in the library
+  (`--no-motion-correction` to skip); `--motion-correction-options` accepts
+  `key=value` and converts values to bools and numbers.
+- The RF-spoiling T1 correction is marked experimental and warns when used: its
+  form and coefficients are not verified against Preibisch & Deichmann (2009).
+- The Beaumont AIF's citation (an unrelated magnetization-transfer paper) is
+  removed; its source is marked unverified.
 
 ## [3.5.1] - 2026-12-07
 

@@ -39,25 +39,55 @@ except ImportError:
 # Private convolution kernel
 # ============================================================================
 
+def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
+    """
+    Convolution of Cp with an exponential decay kernel exp(-K*t).
+
+        result(t_i) = integral_0^{t_i}  Cp(tau) * exp(-K*(t_i - tau)) dtau
+
+    Cp is treated as piecewise linear between samples and each interval is
+    integrated *exactly* against the exponential, so the result is accurate
+    for any time grid (uniform or not) and for fast kinetics (K·dt ≫ 1),
+    where a trapezoid rule on the product would be badly biased.
+
+    Parameters
+    ----------
+    t  : (N,) time (any unit; K in the inverse unit)
+    Cp : (N,) plasma concentration (mM)
+    K  : float  decay rate
+    """
+    t  = np.asarray(t, dtype=float)
+    Cp = np.asarray(Cp, dtype=float)
+    N  = len(t)
+    out = np.zeros(N)
+    if N < 2:
+        return out
+    dt = np.diff(t)                      # (N-1,)
+    c0, c1 = Cp[:-1], Cp[1:]
+    x = K * dt
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+        E = np.exp(-x)
+        # ∫_0^Δ [c0 + (c1-c0)s/Δ] e^{-K(Δ-s)} ds
+        small = np.abs(x) < 1e-6
+        g = np.where(
+            small,
+            dt * (c0 + c1) / 2.0,        # K → 0 limit (plain trapezoid)
+            (c1 - (c1 - c0) * (1.0 - E) / np.where(small, 1.0, x)
+             - c0 * E) / np.where(small, 1.0, K),
+        )
+    # out[i] = Σ_{j≤i} exp(-K (t_i - t_j)) · g_j   (g_j ends at t_{j+1})
+    tau = t[1:, None] - t[None, 1:]      # (N-1, N-1)
+    with np.errstate(over="ignore"):
+        decay = np.where(tau >= 0, np.exp(-K * np.maximum(tau, 0.0)), 0.0)
+    out[1:] = (decay * g[None, :]).sum(axis=1)
+    return out
+
+
 def _convolve_tofts(t, Cp, Kt, ve):
     """
-    Vectorised numerical convolution of Cp with the Tofts impulse response.
+    Convolution of Cp with the Tofts impulse response exp(-(Kt/ve)·t).
 
-    The Tofts tissue model requires computing the following integral at
-    every timepoint t_i:
-
-        C_t(t_i) = Kt * integral_0^{t_i}  exp(-(Kt/ve)*(t_i - tau)) * Cp(tau) dtau
-
-    Naively this requires an O(N) Python loop over timepoints, each calling
-    cumtrapz — an O(N²) algorithm overall.  Instead we build the full
-    (N, N) lower-triangular decay matrix in one shot:
-
-        decay[i, j] = exp(-(Kt/ve) * (t[i] - t[j]))   for j <= i
-                    = 0                                  for j >  i
-
-    then apply trapezoid weights and sum along axis=1 to get all N integrals
-    simultaneously.  This is a single vectorised NumPy call rather than N
-    calls to cumtrapz.
+    Kept for backward compatibility; delegates to :func:`_convolve_decay`.
 
     Parameters
     ----------
@@ -70,64 +100,7 @@ def _convolve_tofts(t, Cp, Kt, ve):
     -------
     integral : (N,)  convolution result (before multiplication by Kt)
     """
-    N  = len(t)
-    # dt[i] = t[i] - t[i-1]; dt[0] = 0 (first interval has no width)
-    dt = np.diff(t, prepend=t[0])           # (N,)
-
-    # Build the (N, N) matrix of time differences tau[i,j] = t[i] - t[j].
-    # Entries where j > i are negative (future times relative to row i);
-    # np.maximum(..., 0) clamps these to zero before the exp so they
-    # contribute zero decay, matching the causal lower-triangular structure.
-    tau   = t[:, None] - t[None, :]         # (N, N)  tau[i,j] = t[i]-t[j]
-    decay = np.exp(-(Kt / ve) * np.maximum(tau, 0.0))
-    decay = np.tril(decay)                  # zero the upper triangle explicitly
-
-    # Broadcast Cp across all rows: integrand[i,j] = decay[i,j] * Cp[j]
-    integrand = decay * Cp[None, :]         # (N, N)
-
-    # Trapezoid weights for each row's definite integral [0, t[i]]:
-    #   - Interior columns (0 < j < i): weight 1
-    #   - Left boundary (j = 0):        weight 0.5
-    #   - Right boundary (j = i):       weight 0.5
-    weights       = np.tril(np.ones((N, N)))
-    weights[:, 0] *= 0.5                    # halve the leftmost column
-    idx           = np.arange(N)
-    weights[idx, idx] *= 0.5               # halve the diagonal (right boundary)
-
-    # Sum dt-weighted integrand along columns → one integral per row
-    return np.sum(integrand * weights * dt[None, :], axis=1)
-
-
-# ============================================================================
-# Shared convolution kernel for exponential decay (used by 2CXM)
-# ============================================================================
-
-def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
-    """
-    Vectorised convolution of Cp with an exponential decay kernel exp(-K*t).
-
-        result(t_i) = integral_0^{t_i}  Cp(tau) * exp(-K*(t_i - tau)) dtau
-
-    Used by twocompartment() for each eigenvalue K_plus and K_minus.
-    Shares the trapezoid-weight approach of _convolve_tofts so both the
-    Tofts and 2CXM models have a single convolution implementation to maintain.
-
-    Parameters
-    ----------
-    t  : (N,) time in minutes
-    Cp : (N,) plasma concentration (mM)
-    K  : float  decay rate (min^-1)
-    """
-    N        = len(t)
-    dt       = np.diff(t, prepend=t[0])
-    tau      = t[:, None] - t[None, :]
-    with np.errstate(over='ignore'):   # exp(-K*tau) → 0 for large K*tau; handled by where
-        decay = np.where(tau >= 0, np.exp(-K * tau), 0.0)
-    w        = np.tril(np.ones((N, N)))
-    diag_idx = np.arange(N)
-    w[:, 0]               *= 0.5
-    w[diag_idx, diag_idx] *= 0.5
-    return np.sum(decay * Cp[None, :] * w * dt[None, :], axis=1)
+    return _convolve_decay(t, Cp, Kt / ve)
 
 
 # ============================================================================
@@ -246,7 +219,11 @@ def aif(t, t0, d, a1, m1, a2, m2):
     -------
     Cp : np.ndarray   Plasma concentration (mM).
     """
-    return d * (a1 * np.exp(-m1 * (t - t0)) + a2 * np.exp(-m2 * (t - t0)))
+    t = np.asarray(t, dtype=float)
+    dt = np.maximum(t - t0, 0.0)
+    return np.where(t >= t0,
+                    d * (a1 * np.exp(-m1 * dt) + a2 * np.exp(-m2 * dt)),
+                    0.0)
 
 
 # ============================================================================
@@ -352,10 +329,20 @@ def patlak(t: np.ndarray, Cp: np.ndarray, Ki: float = 0.1, Vp: float = 0.05,
 
     return Ki * cp_integral + Vp * Cp
 
-    return Ki * cp_integral + Vp * Cp
+
+class _PatlakModel(Model):
+    """lmfit Model whose contrast_index is an input (default 0), never a parameter."""
+
+    def fit(self, *args, **kwargs):
+        kwargs.setdefault("contrast_index", 0)
+        return super().fit(*args, **kwargs)
+
+    def eval(self, *args, **kwargs):
+        kwargs.setdefault("contrast_index", 0)
+        return super().eval(*args, **kwargs)
 
 
-MODEL_PATLAK = Model(patlak, independent_vars=["t", "Cp"])
+MODEL_PATLAK = _PatlakModel(patlak, independent_vars=["t", "Cp", "contrast_index"])
 
 
 # ============================================================================
@@ -371,12 +358,10 @@ def twocompartment(t: np.ndarray, Cp: np.ndarray,
     Separates plasma flow (F) and permeability-surface area product (PS)
     — parameters that Tofts lumps into a single Ktrans.
 
-    The model has the analytical solution (Sourbron & Buckley 2012):
+    Ct is the convolution of Cp with a bi-exponential impulse response
+    (Sourbron & Buckley 2011):
 
-        Ct(t) = (vp * F_plus + ve * F_minus) * (Cp ⊛ exp(-K_plus*t))
-              + (vp * F_minus + ve * F_plus) * (Cp ⊛ exp(-K_minus*t)) [simplified]
-
-    Here we use the numerical convolution approach for generality.
+        Ct(t) = A+ · (Cp ⊛ e^{-K+ t}) + A− · (Cp ⊛ e^{-K− t})
 
     Parameters
     ----------
@@ -393,39 +378,34 @@ def twocompartment(t: np.ndarray, Cp: np.ndarray,
 
     References
     ----------
-    Sourbron SP & Buckley DL (2012). On the scope and interpretation of the
+    Sourbron SP & Buckley DL (2011). On the scope and interpretation of the
     Tofts models for DCE-MRI. Magn Reson Med 66(3):735-745.
     """
-    # Transfer rate constants (Sourbron & Buckley 2012, Table I)
-    Fp     = F                          # plasma flow rate (min⁻¹)
-    Ep     = PS / (PS + F + 1e-12)      # extraction fraction
-    Ktrans = F * Ep                     # effective Ktrans (min⁻¹)
+    # Two-compartment exchange (Sourbron & Buckley 2011, MRM 66:735):
+    #   vp dCp/dt = Fp (Ca − Cp) − PS (Cp − Ce)
+    #   ve dCe/dt = PS (Cp − Ce),        Ct = vp Cp + ve Ce
+    Fp = F
+    if vp <= 0 or ve <= 0:
+        Ktrans = Fp * PS / (Fp + PS + 1e-12)
+        return tofts_extended(t, Cp, Kt=Ktrans, ve=max(ve, 1e-6), vp=max(vp, 0.0))
 
-    # Eigenvalues of the 2-compartment system
-    a    = (Fp + PS) / vp
-    b    = PS / ve
-    disc = np.sqrt(max((a - b) ** 2 + 4.0 * PS * Fp / (vp * ve), 0.0))
-    K_plus  = (a + b + disc) / 2.0
-    K_minus = (a + b - disc) / 2.0
+    a = (Fp + PS) / vp
+    b = PS / ve
+    disc = np.sqrt(max((a + b) ** 2 - 4.0 * Fp * PS / (vp * ve), 0.0))
+    K_plus  = 0.5 * (a + b + disc)
+    K_minus = 0.5 * (a + b - disc)
 
-    if K_plus < 1e-9 or K_minus < 1e-9:
-        # Degenerate — fall back to Extended Tofts
-        return tofts_extended(t, Cp, Kt=Ktrans, ve=ve, vp=vp)
+    if K_plus - K_minus < 1e-12:
+        # Degenerate (e.g. PS = 0): pure plasma compartment, h(t) = Fp·e^{-Fp t/vp}
+        return Fp * _convolve_decay(t, Cp, Fp / vp)
 
-    # Amplitude coefficients from Sourbron & Buckley (2012) eq. 17:
-    #   Ct(t) = A_plus * (Cp ⊛ exp(-K_plus*t)) + A_minus * (Cp ⊛ exp(-K_minus*t))
-    #   A_plus  = F * (K_plus  - PS/ve) / (K_plus  - K_minus)
-    #   A_minus = F * (PS/ve   - K_minus) / (K_plus - K_minus)
-    b_ve    = PS / ve   # b in the eigenvalue equation
-    A_plus  = Fp * (K_plus  - b_ve) / (K_plus - K_minus)
-    A_minus = Fp * (b_ve - K_minus) / (K_plus - K_minus)
+    # Impulse response h(t) = A+ e^{-K+ t} + A- e^{-K- t}, with h(0) = Fp and
+    # h'(0) = −Fp²/vp:  A± = Fp (±(Fp/vp − K∓)) / (K+ − K−)
+    A_plus  = Fp * (Fp / vp - K_minus) / (K_plus - K_minus)
+    A_minus = Fp * (K_plus - Fp / vp) / (K_plus - K_minus)
 
-    # Numerical convolution for each eigenvalue.
-    # Delegates to module-level _convolve_decay so both Tofts and 2CXM
-    # share one convolution implementation — any fix propagates to both.
-    Ct = (A_plus  * _convolve_decay(t, Cp, K_plus)
-        + A_minus * _convolve_decay(t, Cp, K_minus))
-    return Ct
+    return (A_plus  * _convolve_decay(t, Cp, K_plus)
+          + A_minus * _convolve_decay(t, Cp, K_minus))
 
 
 MODEL_2CXM = Model(twocompartment, independent_vars=["t", "Cp"])
