@@ -3,8 +3,9 @@ The batched Levenberg-Marquardt solver (``solver="batched"``).
 
 - ``batch_least_squares`` reaches the same minimum as ``curve_fit``, with the
   same standard errors, and respects bounds;
-- T1/T2 maps fitted with ``solver="batched"`` equal the default scipy maps
-  within fit tolerance;
+- the solver honours per-row bounds, and chunking does not change results;
+- T1/T2, MOLLI and IVIM maps fitted with ``solver="batched"`` equal the
+  default scipy maps within fit tolerance, with zeros in the same voxels;
 - an unknown solver is refused, and NNLS (t2me) keeps its own solver.
 """
 
@@ -154,3 +155,92 @@ def test_nnls_model_keeps_its_own_solver(tmp_path, monkeypatch):
         path, "t2me", {"te": te.tolist()}, outdir=str(tmp_path / "o"), n_jobs=1, solver="batched"
     )
     assert np.all(np.isfinite(out["t2"]))
+
+
+# --- per-row bounds, chunking, MOLLI and IVIM (4.2) -------------------------
+
+
+def test_per_row_bounds_and_chunks():
+    rng = np.random.default_rng(4)
+    x = np.linspace(5, 200, 10)
+    n = 60
+    y = _exp_offset(x, 1000.0, rng.uniform(30, 90, (n, 1)), 5.0) + rng.normal(0, 5, (n, 10))
+    p0 = np.tile([800.0, 50.0, 1.0], (n, 1))
+    t_max = rng.uniform(20, 60, n)  # some rows cap T below its true value
+    lower = np.zeros((n, 3))
+    upper = np.column_stack([np.full(n, np.inf), t_max, np.full(n, np.inf)])
+    fit = batch_least_squares(_exp_offset, x, y, p0, (lower, upper))
+    assert np.all(fit.popt[:, 1] <= t_max)
+    assert np.any(np.isclose(fit.popt[:, 1], t_max, rtol=1e-6))  # some rows sit on their cap
+    chunked = batch_least_squares(_exp_offset, x, y, p0, (lower, upper), chunk_rows=7)
+    for field in ("popt", "perr", "sse", "converged", "n_iter"):
+        np.testing.assert_array_equal(getattr(chunked, field), getattr(fit, field))
+
+
+def test_check_solver():
+    from mri_suite.core.batch_fit import check_solver
+
+    assert check_solver("Batched") == "batched"
+    with pytest.raises(ValueError, match="solver"):
+        check_solver("lm")
+
+
+def test_molli_batched_equals_scipy():
+    from mri_suite.mapping.body.cardiac_mapping import fit_molli_t1
+
+    rng = np.random.default_rng(5)
+    shape = (12, 12, 1)
+    t1 = rng.uniform(400, 2000, shape)
+    a = rng.uniform(500, 1500, shape)
+    b = a * rng.uniform(1.6, 2.0, shape)
+    ti = np.array([100, 180, 260, 1100, 1180, 1260, 2100, 3100, 4100], float)
+    sig = a[..., None] - b[..., None] * np.exp(-ti * (b / a - 1)[..., None] / t1[..., None])
+    sig = sig + rng.normal(0, 10, sig.shape)
+    sig[0, 0] = 0.0  # no signal: zeros from both
+    ref = fit_molli_t1(sig, ti, outdir="", n_jobs=1)
+    new = fit_molli_t1(sig, ti, outdir="", solver="batched")
+    for key in ("t1_map", "t1star_map", "A_map", "B_map", "fit_quality_map"):
+        np.testing.assert_allclose(new[key], ref[key], rtol=1e-4, atol=1e-6, err_msg=key)
+    with pytest.raises(ValueError, match="solver"):
+        fit_molli_t1(sig, ti, outdir="", solver="lm")
+
+
+def test_adc_loglin_batched_equals_per_voxel():
+    from mri_suite.mapping.diffusion.dwi_mapping import _adc_loglin, _adc_loglin_batched
+
+    rng = np.random.default_rng(6)
+    b = np.array([200.0, 400, 600, 800])
+    sig = 800 * np.exp(-b * rng.uniform(0.5e-3, 3e-3, (50, 1))) + rng.normal(0, 5, (50, 4))
+    sig[0] = -1.0  # no positive samples
+    sig[1, 1:] = -1.0  # one positive sample
+    sig[2] = 800 * np.exp(b * 1e-3)  # rising: negative ADC
+    s0, adc = _adc_loglin_batched(b, sig)
+    ref = np.array([_adc_loglin(b, s) for s in sig])
+    np.testing.assert_allclose(s0, ref[:, 0], rtol=1e-9)
+    np.testing.assert_allclose(adc, ref[:, 1], rtol=1e-9)
+    assert np.all(ref[:3] == 0)
+
+
+def test_ivim_batched_equals_scipy(tmp_path):
+    from mri_suite.mapping.diffusion.dwi_mapping import calculate_ivim
+
+    rng = np.random.default_rng(7)
+    shape = (12, 12, 1)
+    bv = np.array([0, 10, 20, 50, 100, 200, 400, 600, 800], float)
+    d = rng.uniform(0.7e-3, 2.5e-3, shape)[..., None]
+    ds = rng.uniform(8e-3, 60e-3, shape)[..., None]
+    f = rng.uniform(0.05, 0.3, shape)[..., None]
+    sig = 1000 * (f * np.exp(-bv * (d + ds)) + (1 - f) * np.exp(-bv * d))
+    sig = sig + rng.normal(0, 8, sig.shape)
+    sig[0, 0] = 1000 * np.exp(-bv * 6e-3)  # D above d_max: zeros from both
+    path = _write(sig, tmp_path / "ivim.nii.gz")
+    mask = np.ones(shape, bool)
+    ref = calculate_ivim(path, bv, outdir=str(tmp_path / "a"), n_jobs=1, mask=mask)
+    new = calculate_ivim(path, bv, outdir=str(tmp_path / "b"), solver="batched", mask=mask)
+    assert ref["D"][0, 0, 0] == new["D"][0, 0, 0] == 0.0
+    for key in ("D", "D_star", "f", "s0"):
+        a, b = ref[key], new[key]
+        assert np.array_equal(a == 0, b == 0), key
+        rel = np.abs(b - a) / np.maximum(np.abs(a), 1e-12)
+        assert np.median(rel) < 1e-4, key
+        assert np.mean(rel < 1e-3) > 0.97, key

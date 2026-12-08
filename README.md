@@ -320,36 +320,47 @@ functions or the `MRI_SUITE_N_JOBS` environment variable (`1` = serial).
 Volumes under 2,000 voxels always run serially.  During `mri-suite run --jobs N`
 each subject's fits share the remaining cores.
 
-### Batched solver for T1 and T2 (opt-in)
+### Batched solver (opt-in)
 
-`calculate_t1` and `calculate_t2` take `solver="batched"`.  It fits every
-voxel at once with a vectorised Levenberg–Marquardt solver
-(`mri_suite.core.batch_fit.batch_least_squares`) instead of calling
-`curve_fit` voxel by voxel.  It uses the same model, bounds, starting values
-and restarts.
+`calculate_t1`, `calculate_t2`, `fit_molli_t1` and `calculate_ivim` take
+`solver="batched"`.  Instead of calling `curve_fit` voxel by voxel, it fits
+every voxel at once with a vectorised Levenberg–Marquardt solver
+(`mri_suite.core.batch_fit.batch_least_squares`).  It uses the same model,
+bounds, starting values and restarts.  For IVIM it also keeps the same two
+stages.
 
 ```python
 calculate_t1("sub01_IR.nii.gz", "ir4", {"ti": ti}, solver="batched")
+fit_molli_t1("sub01_MOLLI.nii.gz", ti_ms, solver="batched")
 ```
 
-On one core, for 4,096 voxels:
+On one core:
 
-| Model | `scipy` | `batched` |
-|---|---|---|
-| T1 IR 4-parameter | 3.5 s | 0.25 s |
-| T1 IR 2-parameter | 2.1 s | 0.16 s |
-| T1 Look-Locker | 2.7 s | 0.24 s |
-| T1 saturation recovery | 1.9 s | 0.04 s |
-| T1 VFA | 3.2 s | 0.06 s |
-| T2 spin echo | 1.8 s | 0.04 s |
-| T2* with offset | 3.4 s | 0.06 s |
+| Fit | Voxels | `scipy` | `batched` |
+|---|---|---|---|
+| T1 IR 4-parameter | 4,096 | 3.5 s | 0.25 s |
+| T1 IR 2-parameter | 4,096 | 2.1 s | 0.16 s |
+| T1 Look-Locker | 4,096 | 2.7 s | 0.24 s |
+| T1 saturation recovery | 4,096 | 1.9 s | 0.04 s |
+| T1 VFA | 4,096 | 3.2 s | 0.05 s |
+| T2 spin echo | 4,096 | 1.8 s | 0.04 s |
+| T2* with offset | 4,096 | 3.4 s | 0.06 s |
+| MOLLI T1 | 8,192 | 4.2 s | 0.06 s |
+| IVIM | 8,192 | 5.8 s | 0.11 s |
 
-The maps agree with the default solver to within the fit tolerance: the
-median per-voxel difference is below 1e-6.  Fewer than 0.5 % of voxels
-differ by more than 0.1 %, and those are voxels where two minima fit almost
-equally well.  Standard errors agree as well.  The default stays `"scipy"`
-in 4.x so existing results do not change.  The multi-exponential NNLS model
-(`t2me`) always uses its own solver.
+On these synthetic tests the maps agree with the default solver to within
+the fit tolerance:
+- The median per-voxel difference is below 1e-5.
+- Fewer than 0.5 % of voxels differ by more than 0.1 %, and standard errors
+  agree as well.
+- Accuracy against the true values is the same.
+
+Where a fit is poorly determined the two solvers can stop at different
+points, and neither is consistently better.  Examples are magnitude
+inversion recovery near a signal null, IVIM D* at low SNR, and voxels with
+no signal.  The default stays `"scipy"` in 4.x so existing results do not
+change.  `n_jobs` has no effect on the batched solver.  The
+multi-exponential NNLS model (`t2me`) always uses its own solver.
 <!-- --8<-- [end:pipelines] -->
 
 ---

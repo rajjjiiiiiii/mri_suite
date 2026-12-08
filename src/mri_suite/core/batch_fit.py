@@ -15,9 +15,12 @@ diagonal of JᵀJ, so parameters of very different size are handled alike):
 
 - the Jacobian is a forward difference with SciPy's default relative step
   (``sqrt(eps) * max(1, |p|)``), stepping inwards at an upper bound;
-- box bounds: each step is projected onto the box, and a parameter that sits
-  on a bound with the gradient pointing outwards is held fixed for that
-  step (an active-set projected LM);
+- box bounds: a step that would cross a bound stops 99.5 % of the way to
+  it, so iterates stay strictly inside the box as in SciPy's ``trf``.  An
+  iterate exactly on a bound can stall where the model no longer depends
+  on another parameter (IVIM with f = 0 leaves D* free).  A parameter
+  within ``1e-10`` of a bound with the gradient pointing outwards is held
+  fixed for that step, so a solution on a bound is still reached quickly;
 - a step is kept only if it lowers the sum of squares; the damping then
   shrinks (÷3), otherwise it grows (×4) and the step is retried;
 - a voxel stops when the cost changes by less than ``ftol`` (relative), the
@@ -29,10 +32,10 @@ Uncertainties are computed as ``curve_fit`` does with
 ``absolute_sigma=False``: ``sqrt(diag(pinv(JᵀJ) · SSE / (m − n)))``.
 
 The answer agrees with ``curve_fit`` to within the solvers' tolerance for
-well-posed fits.  Where a fit has several minima (e.g. magnitude
-inversion recovery near a signal null) the two solvers may stop in
-different ones, exactly as two runs of either solver from different
-starts would.
+well-posed fits.  Where a fit is poorly determined the two solvers can
+stop at different points, and neither is consistently better: for example
+magnitude inversion recovery near a signal null, IVIM D* at low SNR, or
+voxels with no signal at all.
 """
 
 from __future__ import annotations
@@ -42,9 +45,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+SOLVERS = ("scipy", "batched")
+CHUNK_ROWS = 50_000  # rows per pass: bounds memory (Jacobian is rows x samples x params)
+
 _EPS_STEP = np.sqrt(np.finfo(float).eps)
 _LAMBDA0 = 1e-3
 _LAMBDA_MAX = 1e10
+_STEP_BACK = 0.995  # fraction of the way to a bound a step may go
+_AT_BOUND = 1e-10  # this close to a bound counts as on it (relative to max(1, |bound|))
 
 
 @dataclass
@@ -63,6 +71,14 @@ class BatchFit:
         return np.isfinite(self.sse) & np.all(np.isfinite(self.popt), axis=1)
 
 
+def check_solver(solver: str) -> str:
+    """Normalise a ``solver=`` argument; raise ``ValueError`` if unknown."""
+    solver = str(solver).lower()
+    if solver not in SOLVERS:
+        raise ValueError(f"solver must be one of {SOLVERS}, not {solver!r}")
+    return solver
+
+
 def _evaluate(func, x, p, extra):
     """Model for every row: ``func(x, *columns_of_p, *extra)`` -> (n, m)."""
     with np.errstate(all="ignore"):
@@ -78,11 +94,25 @@ def _jacobian(func, x, p, f0, lower, upper, extra):
     jac = np.empty((n, f0.shape[1], k))
     for j in range(k):
         h = _EPS_STEP * np.maximum(1.0, np.abs(p[:, j]))
-        h = np.where(p[:, j] + h > upper[j], -h, h)  # step inwards at an upper bound
+        h = np.where(p[:, j] + h > upper[:, j], -h, h)  # step inwards at an upper bound
         q = p.copy()
         q[:, j] += h
         jac[:, :, j] = (_evaluate(func, x, q, extra) - f0) / h[:, None]
     return jac
+
+
+def _step_inside(p, delta, lower, upper):
+    """
+    ``p + delta``, but a coordinate that would cross a bound stops
+    ``_STEP_BACK`` of the way to it, so iterates stay strictly inside.  An
+    iterate exactly on a bound can stall where the model stops depending on
+    another parameter (e.g. IVIM f = 0 makes D* irrelevant).
+    """
+    q = p + delta
+    with np.errstate(invalid="ignore"):  # inf - inf where a side is unbounded
+        q = np.where(q < lower, lower + (1.0 - _STEP_BACK) * (p - lower), q)
+        q = np.where(q > upper, upper - (1.0 - _STEP_BACK) * (upper - p), q)
+    return q
 
 
 def _solve_step(jtj, grad, lam, free):
@@ -116,6 +146,7 @@ def batch_least_squares(
     ftol: float = 1e-8,
     xtol: float = 1e-8,
     gtol: float = 1e-8,
+    chunk_rows: int = CHUNK_ROWS,
 ) -> BatchFit:
     """
     Fit ``y[i] ≈ func(x, *p[i], *extra_i)`` for every row ``i``.
@@ -134,7 +165,8 @@ def batch_least_squares(
     p0
         ``(n_rows, k)`` starting values (moved inside the bounds).
     bounds
-        ``(lower, upper)``, each of length ``k`` (``±inf`` for none).
+        ``(lower, upper)``, each of length ``k`` or ``(n_rows, k)`` for
+        bounds that differ between rows (``±inf`` for none).
     extra
         Per-row constants passed after the parameters, each ``(n_rows,)``
         (given to ``func`` as ``(n_rows, 1)`` columns).
@@ -142,6 +174,10 @@ def batch_least_squares(
         Iterations per row (each tries steps until one lowers the cost).
     ftol, xtol, gtol
         Stopping tolerances (see the module docstring).
+    chunk_rows
+        Rows fitted together; larger inputs are fitted in chunks of this
+        size to bound memory.  Rows are independent, so the result does not
+        depend on it.
     """
     y = np.asarray(y, dtype=np.float64)
     p = np.array(p0, dtype=np.float64, copy=True)
@@ -151,11 +187,35 @@ def batch_least_squares(
     m = y.shape[1]
     x = np.asarray(x, dtype=np.float64)
     if bounds is None:
-        lower, upper = np.full(k, -np.inf), np.full(k, np.inf)
-    else:
-        lower = np.broadcast_to(np.asarray(bounds[0], dtype=np.float64), (k,))
-        upper = np.broadcast_to(np.asarray(bounds[1], dtype=np.float64), (k,))
+        bounds = (-np.inf, np.inf)
+    try:
+        lower = np.broadcast_to(np.asarray(bounds[0], dtype=np.float64), (n, k))
+        upper = np.broadcast_to(np.asarray(bounds[1], dtype=np.float64), (n, k))
+    except ValueError:
+        raise ValueError("bounds must be (lower, upper), each (n_params,) or (n_rows, n_params)")
     extra = [np.asarray(e, dtype=np.float64).reshape(n, 1) for e in extra]
+    if n > chunk_rows:
+        parts = []
+        for a in range(0, n, chunk_rows):
+            sl = slice(a, a + chunk_rows)
+            parts.append(
+                batch_least_squares(
+                    func,
+                    x[sl] if (x.ndim == 2 and x.shape[0] == n) else x,
+                    y[sl],
+                    p[sl],
+                    (lower[sl], upper[sl]),
+                    extra=[e[sl] for e in extra],
+                    max_iter=max_iter,
+                    ftol=ftol,
+                    xtol=xtol,
+                    gtol=gtol,
+                    chunk_rows=chunk_rows,
+                )
+            )
+        return BatchFit(
+            *(np.concatenate([getattr(q, f) for q in parts]) for f in BatchFit.__dataclass_fields__)
+        )
     p = np.clip(p, lower, upper)
 
     lam = np.full(n, _LAMBDA0)
@@ -174,11 +234,15 @@ def batch_least_squares(
         xi = _rows(x, idx)
         ei = [e[idx] for e in extra]
         pi, fi, ri, ci, li = p[idx], f[idx], r[idx], cost[idx], lam[idx]
-        jac = _jacobian(func, xi, pi, fi, lower, upper, ei)
+        lo, up = lower[idx], upper[idx]
+        jac = _jacobian(func, xi, pi, fi, lo, up, ei)
         jac = np.where(np.isfinite(jac), jac, 0.0)
         grad = np.einsum("nmk,nm->nk", jac, ri)
         jtj = np.einsum("nmk,nml->nkl", jac, jac)
-        free = ~(((pi <= lower) & (grad > 0)) | ((pi >= upper) & (grad < 0)))
+        # a parameter at (or within _AT_BOUND of) a bound, pushed outwards, is held
+        at_lo = np.isfinite(lo) & (pi - lo <= _AT_BOUND * np.maximum(1.0, np.abs(lo)))
+        at_up = np.isfinite(up) & (up - pi <= _AT_BOUND * np.maximum(1.0, np.abs(up)))
+        free = ~((at_lo & (grad > 0)) | (at_up & (grad < 0)))
         pg = np.where(free, grad, 0.0)
         gnorm = np.max(np.abs(pg) * np.maximum(np.abs(pi), 1.0), axis=1)
 
@@ -191,7 +255,7 @@ def batch_least_squares(
             if t.size == 0:
                 break
             delta, bad = _solve_step(jtj[t], grad[t], li[t], free[t])
-            cand = np.clip(pi[t] + delta, lower, upper)
+            cand = _step_inside(pi[t], delta, lo[t], up[t])
             fc = _evaluate(func, _rows(xi, t), cand, [e[t] for e in ei])
             rc = fc - y[idx[t]]
             cc = np.sum(rc * rc, axis=1)
@@ -226,7 +290,7 @@ def batch_least_squares(
     good = np.isfinite(cost) & np.all(np.isfinite(p), axis=1)
     if m > k and good.any():
         g = np.flatnonzero(good)
-        jac = _jacobian(func, _rows(x, g), p[g], f[g], lower, upper, [e[g] for e in extra])
+        jac = _jacobian(func, _rows(x, g), p[g], f[g], lower[g], upper[g], [e[g] for e in extra])
         jac = np.where(np.isfinite(jac), jac, 0.0)
         cov = np.linalg.pinv(np.einsum("nmk,nml->nkl", jac, jac))
         var = np.diagonal(cov, axis1=1, axis2=2) * (cost[g] / (m - k))[:, None]

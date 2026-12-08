@@ -16,12 +16,15 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 ### Added
 
 - `solver="batched"` for `calculate_t1` and `calculate_t2` (all curve-fit
-  models): a vectorised Levenberg–Marquardt solver that fits every voxel at
-  once, 11–60× faster than `curve_fit` on one core.  It agrees with the
-  default solver to within the fit tolerance.  It is opt-in: the default stays
-  `"scipy"`, so results do not change.
-- `mri_suite.core.batch_fit.batch_least_squares`, the solver behind it:
-  bounded nonlinear least squares for many independent rows of one model.
+  models), `fit_molli_t1` and `calculate_ivim`.  It is a vectorised
+  Levenberg–Marquardt solver that fits every voxel at once:
+  - 11–70× faster than `curve_fit` on one core;
+  - agrees with the default solver to within the fit tolerance;
+  - opt-in: the default stays `"scipy"`, so results do not change.
+- `mri_suite.core.batch_fit`, the solver behind it:
+  - `batch_least_squares` fits bounded nonlinear least squares for many
+    independent rows of one model, with per-row bounds and constants;
+  - `check_solver`.
 
 ## [4.1.0] - 2026-12-08
 
