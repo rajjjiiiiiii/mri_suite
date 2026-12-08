@@ -17,7 +17,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - run: uvx ruff check src tests
-      - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py tests/test_docs.py tests/test_examples.py tests/regression
+      - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py src/mri_suite/qc/report.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py tests/test_qc_report.py tests/test_docs.py tests/test_examples.py tests/regression
 
   test:
     runs-on: ${{ matrix.os }}

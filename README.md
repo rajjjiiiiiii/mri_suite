@@ -221,6 +221,8 @@ mri-suite run pipeline.yaml --jobs 4             # 4 subjects at a time
 mri-suite run pipeline.yaml --participant 01 07  # just these subjects
 mri-suite run pipeline.yaml --force              # rerun finished steps too
 mri-suite run pipeline.yaml --results-only       # rebuild the cohort results table
+mri-suite run pipeline.yaml --report             # also write the HTML QC report
+mri-suite run pipeline.yaml --report-only        # QC report from the outputs on disk
 ```
 
 - **Checked before anything runs:** unknown functions, misspelled or missing
@@ -267,6 +269,17 @@ mri-suite run pipeline.yaml --results-only       # rebuild the cohort results ta
 
   It is rebuilt after every run, and on demand with `--results-only`.  Missing
   ROI files or mismatched grids give a row with a `note`, not an error.
+- **QC report:** `--report` / `--report-only` (or `Pipeline.report()`) write
+  `qc_report.html`, one self-contained page to review or archive:
+  - **Flags**, also saved as `qc_flags.csv`:
+    - failed and missing steps;
+    - cohort outliers (robust z-score of each subject's ROI median, from 5 subjects up);
+    - ROIs with many NaN/inf values, or whose mask is missing or on another grid;
+    - outputs made by different versions or from uncommitted code.
+  - **Run status:** a subject × step grid.
+  - **Cohort plots:** one strip plot per map and ROI.
+  - **Map gallery:** every subject's maps on one colour scale per map, with the ROI outlined.
+  - **Provenance:** each step's settings, the values read per subject, and the software versions.
 
 The same from Python: `Pipeline.from_yaml("pipeline.yaml").run(jobs=4)` returns
 the summary as a DataFrame (`from mri_suite.pipeline import Pipeline`).

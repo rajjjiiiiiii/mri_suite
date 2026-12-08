@@ -17,7 +17,8 @@ Sections
   5.  Rerun: finished steps are skipped; changed settings rerun
   6.  The outputs: per-step folders, provenance, summary table
   7.  Cohort results table: ROI statistics of every map, every subject
-  8.  Parallel voxel fitting (``n_jobs`` / ``MRI_SUITE_N_JOBS``)
+  8.  HTML QC report: flags, status, cohort plots, map gallery, provenance
+  9.  Parallel voxel fitting (``n_jobs`` / ``MRI_SUITE_N_JOBS``)
 
 Notes
 -----
@@ -204,10 +205,23 @@ print("T1 medians (true 900 / 1050 / 1200 ms):",
       " / ".join(f"{t1_rows[s]:.0f}" for s in ["sub-01", "sub-02", "sub-03"]))
 
 # ---------------------------------------------------------------------------
-# 8. Parallel voxel fitting
+# 8. HTML QC report
 # ---------------------------------------------------------------------------
 print("\n" + "=" * 70)
-print("8. Parallel voxel fitting")
+print("8. HTML QC report")
+print("=" * 70)
+# One self-contained page to review (and archive with the study); the same
+# from the shell: `mri-suite run pipeline.yaml --report` (or --report-only).
+report = pipe.report()
+flags = pd.read_csv(report.with_name("qc_flags.csv")).fillna("")
+print(f"{report}  ({report.stat().st_size / 1024:.0f} KB)")
+print("flags:", flags[["severity", "kind", "subject", "step"]].to_string(index=False))
+
+# ---------------------------------------------------------------------------
+# 9. Parallel voxel fitting
+# ---------------------------------------------------------------------------
+print("\n" + "=" * 70)
+print("9. Parallel voxel fitting")
 print("=" * 70)
 # Fit functions take n_jobs: None (default) reads MRI_SUITE_N_JOBS and is
 # serial without it; -1 uses every core.  Small images stay serial (process

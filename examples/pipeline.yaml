@@ -10,6 +10,8 @@
 # Per-subject settings can come from the data: {from_sidecar: KEY} reads the
 # input's BIDS JSON sidecar, {from_bval: INPUT} its FSL .bval file.
 # The `results` section writes cohort_results.csv: ROI statistics of every map.
+# `mri-suite run pipeline.yaml --report` also writes qc_report.html (QC flags,
+# status, cohort plots, map gallery, provenance).
 # See `python -c "import mri_suite.pipeline as p; help(p)"` for the full format.
 
 name: relaxometry-diffusion
