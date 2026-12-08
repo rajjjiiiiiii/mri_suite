@@ -53,6 +53,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -554,6 +555,71 @@ def _fit_pixel(
 
 
 # ============================================================================
+# Batched fitter (solver="batched")
+# ============================================================================
+
+SOLVERS = ("scipy", "batched")
+_BATCH_ROWS = 50_000  # rows per batch: bounds memory (Jacobian is rows x samples x params)
+
+
+def _check_solver(solver: str) -> str:
+    solver = str(solver).lower()
+    if solver not in SOLVERS:
+        raise ValueError(f"solver must be one of {SOLVERS}, not {solver!r}")
+    return solver
+
+
+def _batch_sse(spec: ModelSpec, x_data, signals, p) -> np.ndarray:
+    with np.errstate(all="ignore"):
+        r = spec.func(x_data, *(p[:, [k]] for k in range(p.shape[1]))) - signals
+    v = np.sum(r * r, axis=1)
+    return np.where(np.isfinite(v), v, np.inf)
+
+
+def _fit_batched(spec: ModelSpec, x_data: np.ndarray, signals: np.ndarray):
+    """
+    :func:`_fit_pixel` for many voxels at once with
+    :func:`mri_suite.core.batch_fit.batch_least_squares`: the same starts,
+    the same second-start rule and the same failure handling (zeros).
+
+    Returns ``(popt, perr, primary)`` arrays, one row per voxel.
+    """
+    from mri_suite.core.batch_fit import batch_least_squares
+
+    signals = np.asarray(signals, dtype=np.float64)
+    n = signals.shape[0]
+    popt = np.zeros((n, spec.n_params))
+    perr = np.zeros((n, spec.n_params))
+    for a in range(0, n, _BATCH_ROWS):
+        sig = signals[a:a + _BATCH_ROWS]
+        p0 = np.array([_feasible_start(spec.p0_fn(x_data, s), spec.bounds) for s in sig])
+        fit = batch_least_squares(spec.func, x_data, sig, p0, spec.bounds)
+        ok, sse = fit.ok, np.where(fit.ok, fit.sse, np.inf)
+        p, e = fit.popt, fit.perr
+        if spec.restart_p0_fn is not None:
+            # same rule as _fit_pixel: refit from the second start where it
+            # already beats the first fit, keep it where it ends clearly lower
+            p1 = np.array([
+                _feasible_start(spec.restart_p0_fn(x_data, s), spec.bounds) for s in sig
+            ])
+            again = np.flatnonzero(_batch_sse(spec, x_data, sig, p1) < sse)
+            if again.size:
+                fit2 = batch_least_squares(spec.func, x_data, sig[again], p1[again],
+                                           spec.bounds)
+                take = fit2.ok & (~ok[again] | (fit2.sse < sse[again] * (1.0 - 1e-6)))
+                rows = again[take]
+                p[rows], e[rows], ok[rows] = fit2.popt[take], fit2.perr[take], True
+        popt[a:a + _BATCH_ROWS] = np.where(ok[:, None], p, 0.0)
+        perr[a:a + _BATCH_ROWS] = np.where(ok[:, None], e, 0.0)
+
+    if spec.correction_fn is not None:
+        primary = np.array([spec.correction_fn(row) for row in popt], dtype=np.float64)
+    else:
+        primary = popt[:, spec.primary_index].copy()
+    return popt.astype(np.float32), perr.astype(np.float32), primary
+
+
+# ============================================================================
 # Shared I/O helpers
 # ============================================================================
 
@@ -588,6 +654,7 @@ def _run_fitting(
     mask: np.ndarray,
     val_max_ms: float,
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """
     Iterate over masked voxels and collect fitted parameters.
@@ -608,12 +675,20 @@ def _run_fitting(
     ptype = spec.param_type.upper()
     logger.info(f"[{spec.tag.upper()}] Fitting {n_voxels:,} voxels ({ptype}) …")
 
-    fits = map_voxels(_fit_pixel, im_arr[mask], before=(spec, x_data),
-                      n_jobs=n_jobs, label=spec.tag.upper())
-    if n_voxels:
-        params[mask]  = np.stack([f[0] for f in fits])
-        errors[mask]  = np.stack([f[1] for f in fits])
-        val_map[mask] = np.array([f[2] for f in fits], dtype=np.float64)
+    if solver == "batched" and spec.fit_fn is None:
+        if n_voxels:
+            t0 = time.perf_counter()
+            p, e, v = _fit_batched(spec, x_data, im_arr[mask])
+            params[mask], errors[mask], val_map[mask] = p, e, v
+            logger.info("[%s] %d voxels in %.1f s (batched)", spec.tag.upper(), n_voxels,
+                        time.perf_counter() - t0)
+    else:
+        fits = map_voxels(_fit_pixel, im_arr[mask], before=(spec, x_data),
+                          n_jobs=n_jobs, label=spec.tag.upper())
+        if n_voxels:
+            params[mask]  = np.stack([f[0] for f in fits])
+            errors[mask]  = np.stack([f[1] for f in fits])
+            val_map[mask] = np.array([f[2] for f in fits], dtype=np.float64)
 
     val_map = np.clip(val_map, 0.0, val_max_ms)
     val_map[~mask] = 0.0
@@ -727,6 +802,7 @@ def calculate_t1(
     t1_max_ms: float = 10_000.0,
     mask: np.ndarray | None = None,
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> dict:
     """
     Fit a pixel-wise T1 map from a 4-D NIfTI image.
@@ -752,6 +828,12 @@ def calculate_t1(
     n_jobs : int or None
         Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
         or all cores; ``1``: serial).  Results do not depend on it.
+    solver : {"scipy", "batched"}
+        ``"scipy"`` (default): one ``curve_fit`` per voxel.  ``"batched"``:
+        all voxels at once with :func:`mri_suite.core.batch_fit.batch_least_squares`
+        (much faster, in this process, ``n_jobs`` unused); same model,
+        bounds and starts, results equal to ``"scipy"`` within fit tolerance
+        except where a voxel's fit has more than one minimum.
 
     Returns
     -------
@@ -760,6 +842,7 @@ def calculate_t1(
     """
     os.makedirs(outdir, exist_ok=True)
     model = model.lower()
+    solver = _check_solver(solver)
 
     if model == "vfa":
         spec   = _build_vfa_spec(float(acq_params["tr_ms"]))
@@ -793,7 +876,7 @@ def calculate_t1(
         mask = im_arr.max(axis=-1) > 0
 
     params, errors, t1_map, t1std = _run_fitting(
-        spec, x_data, im_arr, mask, t1_max_ms, n_jobs=n_jobs
+        spec, x_data, im_arr, mask, t1_max_ms, n_jobs=n_jobs, solver=solver
     )
 
     return _save_and_return(
@@ -816,6 +899,7 @@ def calculate_t2(
     t2_max_ms: float = 2_000.0,
     mask: np.ndarray | None = None,
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> dict:
     """
     Fit a pixel-wise T2 / T2* map from a 4-D NIfTI image.
@@ -846,6 +930,12 @@ def calculate_t2(
     n_jobs : int or None
         Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
         or all cores; ``1``: serial).  Results do not depend on it.
+    solver : {"scipy", "batched"}
+        ``"scipy"`` (default): one ``curve_fit`` per voxel.  ``"batched"``:
+        all voxels at once with :func:`mri_suite.core.batch_fit.batch_least_squares`
+        (much faster, in this process, ``n_jobs`` unused); same model,
+        bounds and starts, results equal to ``"scipy"`` within fit tolerance
+        except where a voxel's fit has more than one minimum.
 
     Returns
     -------
@@ -855,6 +945,7 @@ def calculate_t2(
     """
     os.makedirs(outdir, exist_ok=True)
     model = model.lower()
+    solver = _check_solver(solver)
 
     te = np.asarray(acq_params["te"], dtype=float)
 
@@ -885,7 +976,7 @@ def calculate_t2(
         mask = im_arr.max(axis=-1) > 0
 
     params, errors, t2_map, t2std = _run_fitting(
-        spec, x_data, im_arr, mask, t2_max_ms, n_jobs=n_jobs
+        spec, x_data, im_arr, mask, t2_max_ms, n_jobs=n_jobs, solver=solver
     )
 
     # For NNLS, extract MWF / IEWF from the packed popt tail
