@@ -491,9 +491,10 @@ from mri_suite.mapping.exchange.mt_mapping import calculate_mtr, calculate_ihmtr
 # Simple MTR — (M0 - Msat) / M0 × 100%
 out = calculate_mtr("sub01_MT_on.nii.gz", "sub01_MT_off.nii.gz")
 
-# ihMTR — dual-frequency, myelin-specific
+# ihMTR — single- minus dual-frequency saturation, myelin-specific
 out = calculate_ihmtr("sub01_MT_pos.nii.gz",
                        "sub01_MT_neg.nii.gz",
+                       "sub01_MT_dual.nii.gz",
                        "sub01_MT_off.nii.gz")
 
 # Quantitative MT — two-pool Ramani/Sled model from Z-spectrum

@@ -433,13 +433,13 @@ class TestTumorMasks:
 
     def test_bidim_product_et(self):
         from mri_suite.clinical.intracranial_tumor import TumorMasks
-        # Create a 3x2x1 ET mask → diameters 3,2,1 → product = 3×2 = 6
-        et = np.zeros((5, 5, 5), dtype=bool)
-        et[:3, :2, :1] = True
-        tc = et.copy()
-        wt = et.copy()
-        tm = TumorMasks(et, tc, wt, spacing=(1.0, 1.0, 1.0))
-        assert tm.bidim_product_mm2("ET") == pytest.approx(6.0)
+        # Axial ellipse with semi-axes 20 × 10 mm → diameters 40 × 20 mm
+        yy, xx = np.mgrid[:96, :96] - 47.5
+        disc = (xx / 20.0) ** 2 + (yy / 10.0) ** 2 <= 1
+        et = np.zeros((96, 96, 5), dtype=bool)
+        et[..., 1:4] = disc[..., None]
+        tm = TumorMasks(et, et.copy(), et.copy(), spacing=(1.0, 1.0, 1.0))
+        assert tm.bidim_product_mm2("ET") == pytest.approx(800.0, rel=0.05)
 
 
 class TestComputeRcbvRatio:
