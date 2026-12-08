@@ -37,10 +37,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-from mri_suite import _moved
 from mri_suite._version import __version__, get_git_commit
-
-_moved.install()  # old module paths (moved in 3.1) keep importing until 4.0
 
 # Public name -> (module, attribute).  Entries are either "name" (same name in
 # the source module) or ("public_name", "source_name") for renamed exports.
@@ -179,7 +176,6 @@ _EXPORTS: dict[str, list[str | tuple[str, str]]] = {
         "STEATOSIS_GRADES",
         "bootstrap_pdff_ci",
         "compute_crlb_maps",
-        "correct_noise_bias",
         "correct_t1_bias",
         "estimate_noise_sigma",
         "fit_pdff_3point",

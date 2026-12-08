@@ -17,6 +17,19 @@ Correctness fixes from a review of B1 mapping, magnetisation transfer, the
 intracranial-tumour module and DCE.  **These fixes change numerical outputs** of
 the functions listed below; results from earlier versions should be recomputed.
 
+### Removed (deprecated since 3.1 / 3.2)
+- **3.0 import paths of the modules moved in 3.1** (`mri_suite.fieldmaps.*`,
+  `mri_suite.methods.*`, `mri_suite.processing.*`,
+  `mri_suite.io.registration`, `mri_suite.io.atlas_registration`) and the
+  import hook that redirected them (`mri_suite._moved`).  Importing one now
+  raises `ModuleNotFoundError`, and pickles saved under an old path no longer
+  load.  New paths: "Upgrading" in the docs.
+- **`correct_rician_bias(method="vst")`:** use `"gudbjartsson"` (identical
+  output).  Unknown methods are now rejected before the image is read.
+- **`pdff_mapping.correct_noise_bias`** (also removed from the top-level
+  `mri_suite` namespace): it moved PDFF the wrong way.  Pass `noise_sigma=` to
+  the magnitude PDFF fit instead.
+
 ### Changed (breaking)
 - **`calculate_ihmtr` takes the dual-frequency image(s):**
   `calculate_ihmtr(mt_pos, mt_neg, mt_dual, mt_off, ...)`.  It previously

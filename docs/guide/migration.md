@@ -4,10 +4,11 @@
 
 3.1 regroups the modules that sat in catch-all packages, so every package
 says what it holds: `fieldmaps/`, `methods/` and `processing/` are gone, and
-registration moved out of `io/`.  The old paths still import until 4.0, with a
-`DeprecationWarning` naming the new path; old pickles and `mock.patch`
-targets keep working too.  Top-level imports (`from mri_suite import
-calculate_t1`) are unchanged.
+registration moved out of `io/`.  3.1–3.5 kept the old paths importing, with
+a `DeprecationWarning`; 4.0 removed them, so importing one now raises
+`ModuleNotFoundError`, and pickles saved under an old path no longer load.
+Change the import to the new path below.  Top-level imports (`from mri_suite
+import calculate_t1`) are unchanged.
 
 | 3.0 path | 3.1 path |
 |---|---|

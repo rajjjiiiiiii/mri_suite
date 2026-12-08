@@ -301,18 +301,14 @@ def test_rician_bias_correct_maps_and_errors():
         rician_bias_correct(m, 1.0, "vst")
 
 
-def test_correct_rician_bias_vst_alias_is_gudbjartsson(phantom, tmp_path):
+def test_correct_rician_bias_vst_alias_removed(phantom, tmp_path):
     from mri_suite.preprocessing.corrections_mri import correct_rician_bias
 
     _, truth = phantom
     src = save_nifti(_magnitude(truth, 20.0, seed=23), tmp_path / "dwi.nii.gz", provenance=False)
-    new = correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "a"))
-    assert new["method"] == "gudbjartsson"
-    with pytest.warns(DeprecationWarning, match="gudbjartsson"):
-        old = correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "b"), method="vst")
-    np.testing.assert_array_equal(
-        load_image(old["corrected_image"]), load_image(new["corrected_image"])
-    )
+    assert correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "a"))["method"] == "gudbjartsson"
+    with pytest.raises(ValueError, match="Unknown method"):
+        correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "b"), method="vst")
 
 
 def test_preprocess_dwi_rician_sigma_option(phantom, tmp_path):
@@ -386,10 +382,9 @@ def test_pdff_noise_sigma_on_closed_form_fits(fit_name):
     assert fixed.noise_corrected
 
 
-def test_correct_noise_bias_is_deprecated():
-    from mri_suite.mapping.body.pdff_mapping import correct_noise_bias, fit_pdff_multiecho
+def test_correct_noise_bias_removed():
+    import mri_suite
+    from mri_suite.mapping.body import pdff_mapping
 
-    te, mag = _fat_echoes(0.1, sigma=5.0, n=20)
-    with pytest.warns(DeprecationWarning, match="noise_sigma="):
-        out = correct_noise_bias(fit_pdff_multiecho(mag, te), sigma=5.0)
-    assert out.noise_corrected
+    assert not hasattr(pdff_mapping, "correct_noise_bias")
+    assert not hasattr(mri_suite, "correct_noise_bias")

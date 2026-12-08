@@ -132,10 +132,10 @@ mri_suite/
 
 e.g. `from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1`.
 Top-level names (`from mri_suite import calculate_t1`) also work.  The pre-2.1
-flat paths (`mri_suite.mapping.t1_t2_mapping`) have been removed.  Modules
+flat paths (`mri_suite.mapping.t1_t2_mapping`) and the 3.0 paths of modules
 that moved in 3.1 (`fieldmaps/`, `methods/` and `processing/` were split up;
-registration left `io/`) still import from their old paths, with a
-`DeprecationWarning`, until 4.0.  See "Upgrading" in the docs for every move.
+registration left `io/`) have been removed.  See "Upgrading" in the docs for
+every move.
 
 **Image geometry.** Every map is written in the physical space of its input:
 spacing, origin *and* orientation.  Functions that take only NumPy arrays
@@ -1012,7 +1012,7 @@ Full details, including every fix that changes numerical results, are in
 | **3.4** | Phantom-based map calibration, cross-session intensity calibration; motion correction, framewise displacement, b-vector rotation and slice-dropout repair for 4-D series.  Fixes: fMRI motion parameters, DWI b-vector rotation in the ANTs eddy path. |
 | **3.3** | Intensity normalization (z-score, WhiteStripe, Nyúl–Udupa, reference tissue); resample, reorient, crop/pad, foreground mask, phase unwrapping.  Fix: QSM and B0 phase unwrapping (it did nothing). |
 | **3.2** | MP-PCA and non-local-means denoising, one shared noise estimator; Rician corrections that match the noise model. |
-| **3.1** | Modules regrouped by what they hold; 3.0 paths of moved modules still import, with a `DeprecationWarning`, until 4.0. |
+| **3.1** | Modules regrouped by what they hold; 3.0 paths of moved modules kept importing, with a `DeprecationWarning`, until 4.0. |
 | **3.0** | Pre-2.1 flat import paths removed; reference phantoms with regression data; documentation site; PDFF and clinical-module fixes. |
 
 ---
