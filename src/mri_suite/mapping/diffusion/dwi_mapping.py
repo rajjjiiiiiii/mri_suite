@@ -174,6 +174,39 @@ def _fit_adc_pixel(
         return s0, adc, 0.0
 
 
+def _adc_func(b: np.ndarray, s0: float, adc: float) -> np.ndarray:
+    """Mono-exponential diffusion signal ``S0·exp(-b·ADC)``."""
+    return s0 * np.exp(-b * adc)
+
+
+def _fit_adc_batched(b_vals: np.ndarray, signals: np.ndarray, adc_max: float) -> np.ndarray:
+    """
+    :func:`_fit_adc_pixel` for every voxel at once (``solver="batched"``):
+    the same log-linear start, bounds and failure rules.  Where the
+    nonlinear refinement fails, the log-linear values are kept with
+    ``ADC_std = 0``, as in :func:`_fit_adc_pixel`.
+
+    Returns ``(n_vox, 3)``: S0, ADC, ADC_std.
+    """
+    n = signals.shape[0]
+    out = np.zeros((n, 3))
+    if n == 0:
+        return out
+    s0, adc = _adc_loglin_batched(b_vals, signals)
+    idx = np.flatnonzero((adc > 0) & (adc <= adc_max))
+    if idx.size == 0:
+        return out
+    out[idx, 0], out[idx, 1] = s0[idx], adc[idx]
+    fit = batch_least_squares(
+        _adc_func, b_vals, signals[idx], np.column_stack([s0[idx], adc[idx]]),
+        ([0.0, 0.0], [np.inf, adc_max]),
+    )
+    ok = idx[fit.ok]
+    out[ok, :2] = fit.popt[fit.ok]
+    out[ok, 2] = fit.perr[fit.ok, 1]
+    return out
+
+
 def calculate_adc(
     input_image: str,
     b_vals: list[float] | np.ndarray,
@@ -181,6 +214,7 @@ def calculate_adc(
     adc_max: float = 4e-3,
     mask: np.ndarray | None = None,
     n_jobs: int | None = None,
+    solver: str = "scipy",
 ) -> dict:
     """
     Mono-exponential ADC mapping:  S(b) = S0·exp(-b·ADC).
@@ -202,6 +236,12 @@ def calculate_adc(
     n_jobs : int or None
         Worker processes for the voxel-wise fit (``None``: ``MRI_SUITE_N_JOBS``
         or all cores; ``1``: serial).  Results do not depend on it.
+    solver : {"scipy", "batched"}
+        ``"scipy"`` (default): ``curve_fit`` voxel by voxel.  ``"batched"``:
+        all voxels at once with
+        :func:`mri_suite.core.batch_fit.batch_least_squares`; the same
+        log-linear start, bounds and failure rules, and the same maps to
+        within the fit tolerance.  ``n_jobs`` is not used.
 
     Returns
     -------
@@ -214,6 +254,7 @@ def calculate_adc(
         'im'      : raw image array
         'model'   : 'adc'
     """
+    solver = check_solver(solver)
     os.makedirs(outdir, exist_ok=True)
     b_vals   = np.asarray(b_vals, dtype=float)
     img_path = Path(input_image)
@@ -237,8 +278,12 @@ def calculate_adc(
     voxels = np.argwhere(mask)
     logger.info(f"[ADC] Fitting {len(voxels):,} voxels …")
 
-    fits = np.asarray(map_voxels(_fit_adc_pixel, im_arr[mask], before=(b_vals,),
-                                 after=(adc_max,), n_jobs=n_jobs, label="ADC"), dtype=np.float64)
+    if solver == "batched":
+        fits = _fit_adc_batched(b_vals, im_arr[mask].astype(np.float64), adc_max)
+    else:
+        fits = np.asarray(map_voxels(_fit_adc_pixel, im_arr[mask], before=(b_vals,),
+                                     after=(adc_max,), n_jobs=n_jobs, label="ADC"),
+                          dtype=np.float64)
     if len(voxels):
         s0_map[mask], adc_map[mask], adc_std[mask] = fits.T
 

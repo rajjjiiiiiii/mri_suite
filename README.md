@@ -322,8 +322,8 @@ each subject's fits share the remaining cores.
 
 ### Batched solver (opt-in)
 
-`calculate_t1`, `calculate_t2`, `fit_molli_t1` and `calculate_ivim` take
-`solver="batched"`.  Instead of calling `curve_fit` voxel by voxel, it fits
+`calculate_t1`, `calculate_t2`, `fit_molli_t1`, `calculate_adc` and
+`calculate_ivim` take `solver="batched"`.  Instead of calling `curve_fit` voxel by voxel, it fits
 every voxel at once with a vectorised Levenberg–Marquardt solver
 (`mri_suite.core.batch_fit.batch_least_squares`).  It uses the same model,
 bounds, starting values and restarts.  For IVIM it also keeps the same two
@@ -346,6 +346,7 @@ On one core:
 | T2 spin echo | 4,096 | 1.8 s | 0.04 s |
 | T2* with offset | 4,096 | 3.4 s | 0.06 s |
 | MOLLI T1 | 8,192 | 4.2 s | 0.06 s |
+| ADC | 8,192 | 2.5 s | 0.04 s |
 | IVIM | 8,192 | 5.8 s | 0.11 s |
 
 On these synthetic tests the maps agree with the default solver to within

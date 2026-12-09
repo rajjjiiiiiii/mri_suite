@@ -13,6 +13,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+
+- `solver="batched"` for `calculate_adc`, about 60× faster than `curve_fit` on
+  one core.  It keeps the same log-linear start, bounds and failure rules, and
+  agrees with the default solver to within the fit tolerance.  It is opt-in:
+  the default stays `"scipy"`, so results do not change.
+
 ## [4.2.0] - 2026-12-08
 
 A faster solver for the voxel-wise T1, T2, MOLLI and IVIM fits, opt-in with
