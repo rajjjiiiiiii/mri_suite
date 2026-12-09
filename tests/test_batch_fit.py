@@ -4,7 +4,7 @@ The batched Levenberg-Marquardt solver (``solver="batched"``).
 - ``batch_least_squares`` reaches the same minimum as ``curve_fit``, with the
   same standard errors, and respects bounds;
 - the solver honours per-row bounds, and chunking does not change results;
-- T1/T2, MOLLI and IVIM maps fitted with ``solver="batched"`` equal the
+- T1/T2, MOLLI, ADC and IVIM maps fitted with ``solver="batched"`` equal the
   default scipy maps within fit tolerance, with zeros in the same voxels;
 - an unknown solver is refused, and NNLS (t2me) keeps its own solver.
 """
@@ -244,3 +244,41 @@ def test_ivim_batched_equals_scipy(tmp_path):
         rel = np.abs(b - a) / np.maximum(np.abs(a), 1e-12)
         assert np.median(rel) < 1e-4, key
         assert np.mean(rel < 1e-3) > 0.97, key
+
+
+def test_adc_batched_equals_scipy(tmp_path):
+    from mri_suite.mapping.diffusion.dwi_mapping import calculate_adc
+
+    rng = np.random.default_rng(8)
+    shape = (12, 12, 1)
+    bv = np.array([0, 50, 100, 200, 400, 600, 800, 1000], float)
+    adc = rng.uniform(0.3e-3, 3e-3, shape)[..., None]
+    sig = 1000 * np.exp(-bv * adc) + rng.normal(0, 10, shape + (bv.size,))
+    sig[0, 0] = 1000 * np.exp(-bv * 6e-3)  # ADC above adc_max: zeros from both
+    sig[0, 1] = 1000 * np.exp(bv * 1e-3)  # rising: zeros from both
+    path = _write(sig, tmp_path / "dwi.nii.gz")
+    mask = np.ones(shape, bool)
+    ref = calculate_adc(path, bv, outdir=str(tmp_path / "a"), n_jobs=1, mask=mask)
+    new = calculate_adc(path, bv, outdir=str(tmp_path / "b"), solver="batched", mask=mask)
+    assert np.all(ref["adc"][0, :2] == 0) and np.all(new["adc"][0, :2] == 0)
+    for key in ("adc", "s0", "adc_std", "adc_msk"):
+        np.testing.assert_allclose(new[key], ref[key], rtol=1e-4, atol=1e-12, err_msg=key)
+    with pytest.raises(ValueError, match="solver"):
+        calculate_adc(path, bv, outdir=str(tmp_path / "c"), solver="lm")
+
+
+def test_adc_failed_refinement_keeps_log_linear_values():
+    """A NaN sample: the nonlinear refinement fails in both paths."""
+    import warnings
+
+    from mri_suite.mapping.diffusion.dwi_mapping import _fit_adc_batched, _fit_adc_pixel
+
+    bv = np.array([0, 50, 100, 200, 400, 600, 800, 1000], float)
+    sig = np.tile(1000 * np.exp(-bv * 1e-3), (3, 1))
+    sig[1, 3] = np.nan
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        ref = np.array([_fit_adc_pixel(bv, s, 4e-3) for s in sig])
+    new = _fit_adc_batched(bv, sig, 4e-3)
+    assert ref[1, 2] == new[1, 2] == 0.0 and ref[1, 1] > 0
+    np.testing.assert_allclose(new, ref, rtol=1e-6, atol=1e-12)
