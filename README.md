@@ -1114,6 +1114,7 @@ Full details, including every fix that changes numerical results, are in
 
 | Release | Highlights |
 |---------|-----------|
+| **4.3** | Opt-in batched solver (`solver="batched"`) for ADC fits, about 60× faster than `curve_fit` on one core with the same maps to within the fit tolerance.  The default solver is unchanged. |
 | **4.2** | Opt-in batched solver (`solver="batched"`) for T1, T2, MOLLI and IVIM fits: every voxel is fitted at once, 11–70× faster than `curve_fit` on one core, with the same maps to within the fit tolerance.  The default solver is unchanged. |
 | **4.1** | Liver multi-peak fat model (`fat_model="multi_peak"`) and a corrected default fat spectrum (**changes PDFF from the default spectrum by up to ~0.8 points**).  Cohort pipelines read per-subject settings from BIDS sidecars and `.bval`/`.bvec`, write a cohort ROI results table, and build a self-contained HTML QC report.  DCE, qMT, CEST and ASL multi-TI fits run on all cores (10–17× faster on 18 cores). |
 | **4.0** | Correctness release: DCE (TR/T1 units, 2CXM, bolus delay, fit bounds, AIF arrival, pipeline crashes), DREAM B1, qMT, ihMTR and RANO measurement fixes, all with ground-truth tests.  **Changes numerical results.**  Removes the 3.0 module paths, `method="vst"` and `correct_noise_bias`; `calculate_ihmtr` takes the dual-frequency image. |

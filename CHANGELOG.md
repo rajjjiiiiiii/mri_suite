@@ -13,6 +13,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [4.3.0] - 2026-12-08
+
+The batched solver from 4.2 now covers ADC fits too.  The default is
+unchanged, so existing calls give the same results as 4.2.
+
 ### Added
 
 - `solver="batched"` for `calculate_adc`, about 60× faster than `curve_fit` on
@@ -875,7 +880,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.3.0...HEAD
+[4.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v3.5.1...v4.0.0
