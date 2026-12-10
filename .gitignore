@@ -32,7 +32,7 @@ data/
 .env
 
 # Local, per-machine tool settings
-.claude/settings.local.json
+.claude/
 
 # Test / coverage artefacts
 .pytest_cache/

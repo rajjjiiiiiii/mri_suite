@@ -322,12 +322,14 @@ class TestWriteNIfTI:
             # Shape after transpose: (cols=10, rows=10, slices=5)
             assert img.shape == (10, 10, 5)
 
-    def test_empty_output_path_no_write(self):
+    def test_empty_output_path_no_write(self, tmp_path, monkeypatch):
         """Passing an empty string as output_path returns a Path and does not write."""
         from mri_suite.io.dicom_bridge import write_nifti_from_dicom
 
+        monkeypatch.chdir(tmp_path)
         arr = np.zeros((3, 4, 4), dtype=np.float32)
         returned = write_nifti_from_dicom(arr, (1.0, 1.0, 1.0), "")
+        assert list(tmp_path.iterdir()) == []
         # Should not raise; no file created
         assert isinstance(returned, Path)
         assert str(returned) == "."

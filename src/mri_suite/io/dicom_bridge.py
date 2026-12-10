@@ -568,8 +568,12 @@ def write_nifti_from_dicom(
     img = nib.Nifti1Image(nii_data, affine=affine)
     img.header.set_xyzt_units("mm", "sec")
 
+    # Path("") becomes ".", so the empty-string check must run before the
+    # conversion or nibabel writes a stray "..nii" in the working directory.
+    skip_write = str(output_path) == ""
     output_path = Path(output_path)
-    _save_nifti(img, output_path)
+    if not skip_write:
+        _save_nifti(img, output_path)
 
     logger.info(
         "write_nifti_from_dicom: shape %s → %s, spacing %s mm.",

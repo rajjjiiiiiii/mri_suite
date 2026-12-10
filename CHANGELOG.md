@@ -13,6 +13,12 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- `write_nifti_from_dicom(..., "")` no longer writes a stray file named `..nii`
+  into the working directory. The empty path is meant to skip writing. Numerical
+  outputs are unchanged.
+
 ## [4.3.0] - 2026-12-08
 
 The batched solver from 4.2 now covers ADC fits too.  The default is
