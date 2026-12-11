@@ -12,6 +12,11 @@ from dataclasses import dataclass
 
 import numpy as np
 
+#: What a per-voxel fit may raise when the data cannot be fitted (no convergence,
+#: singular matrix, non-finite input). Anything else is a bug and should surface.
+#: ``numpy.linalg.LinAlgError`` is a ``ValueError``.
+FIT_ERRORS: tuple[type[Exception], ...] = (ValueError, RuntimeError, ArithmeticError)
+
 
 @dataclass(frozen=True)
 class LogLinearFit:

@@ -1129,7 +1129,11 @@ def run_aria_study(
                 all_results.append({"subject": sub_id, "session": sess_id,
                                      "result": result})
 
-            except Exception as e:
+            # A batch run continues past a failed subject (registration, I/O and model
+            # errors all differ in type); the failure is logged and warned about.
+            except Exception as e:  # noqa: BLE001
+                logger.warning("ARIA analysis failed for %s %s; skipping.",
+                               sub_id, sess_id, exc_info=True)
                 warnings.warn(
                     f"ARIA analysis failed for {sub_id} {sess_id}: {e}",
                     RuntimeWarning, stacklevel=2,

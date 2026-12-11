@@ -60,6 +60,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from mri_suite.core.batch_fit import batch_least_squares, check_solver
+from mri_suite.core.fitting import FIT_ERRORS
 from mri_suite.core.io import load_ants, save_nifti, to_ants
 from mri_suite.core.parallel import map_voxels
 
@@ -1168,10 +1169,11 @@ def calculate_fwe_dti(
     s_free   = np.exp(-b_vals * d_free)   # free water signal (normalised)
 
     logger.info(f"[FWE-DTI] Fitting {len(voxels):,} voxels (IRLS) …")
+    n_failed = 0
     for idx in tqdm(voxels):
         sig = im_flat[idx].astype(np.float64)
         b0  = sig[b0_mask].mean() if b0_mask.any() else sig.max()
-        if b0 <= 0:
+        if not np.isfinite(b0) or b0 <= 0:
             continue
         s_norm = sig / b0    # normalise to b=0
 
@@ -1224,8 +1226,14 @@ def calculate_fwe_dti(
             AD_flat[idx] = np.clip(AD, 0, md_max)
             RD_flat[idx] = np.clip(RD, 0, md_max)
             tensor_flat[idx] = [x[1],x[2],x[3],x[4],x[5],x[6]]
-        except Exception:
-            pass
+        except FIT_ERRORS:
+            n_failed += 1
+
+    if n_failed:
+        logger.warning(
+            "FWE-DTI: the tensor fit failed for %d of %d voxels; their maps stay 0.",
+            n_failed, len(voxels),
+        )
 
     def _reshape(a): return a.reshape(nx,ny,nz)
     def _save_fwe(arr, suf, desc, units):

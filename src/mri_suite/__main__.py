@@ -645,10 +645,10 @@ def _run_dti(args: argparse.Namespace) -> None:
     try:
         img = nib.load(args.bvals)
         b_vals = img.get_fdata().ravel()
-    except Exception:
+    except (OSError, ValueError, nib.filebasedimages.ImageFileError):
         try:
             b_vals = np.loadtxt(args.bvals)
-        except Exception as exc:
+        except (OSError, ValueError) as exc:
             print(f"[mri_suite] ERROR: could not load bvals from {args.bvals!r}: {exc}",
                   file=sys.stderr)
             sys.exit(1)
@@ -658,7 +658,7 @@ def _run_dti(args: argparse.Namespace) -> None:
         # FSL convention: 3 rows × N cols → transpose to (N, 3)
         if b_vecs.ndim == 2 and b_vecs.shape[0] == 3 and b_vecs.shape[1] != 3:
             b_vecs = b_vecs.T
-    except Exception as exc:
+    except (OSError, ValueError) as exc:
         print(f"[mri_suite] ERROR: could not load bvecs from {args.bvecs!r}: {exc}",
               file=sys.stderr)
         sys.exit(1)

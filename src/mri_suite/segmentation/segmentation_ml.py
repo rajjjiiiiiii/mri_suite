@@ -1276,7 +1276,10 @@ def augment_image(
                           _out(outdir, image, f"aug{i:03d}_seg"),
                           {"Augmentation": i, "Type": "segmentation"})
 
-        except Exception as e:
+        # Augmentation runs ANTs transforms that raise assorted types; one bad
+        # augmentation must not discard the others, so it is skipped and logged.
+        except Exception as e:  # noqa: BLE001
+            logger.warning("Augmentation %d failed; skipping it.", i, exc_info=True)
             warnings.warn(
                 f"Augmentation {i} failed: {e}.  Skipping.",
                 UserWarning, stacklevel=2,
@@ -1995,8 +1998,10 @@ def classify_mri_modality(
             probs = {k: float(v) for k, v in df.items()}
             pred  = max(probs, key=probs.get)
             conf  = probs[pred]
-    except Exception:
-        pass
+    except (AttributeError, IndexError, KeyError, TypeError, ValueError):
+        # Unexpected result layout from this ANTsPyNet version: report "unknown".
+        logger.warning("Could not read the modality classification result; "
+                       "returning 'unknown'.", exc_info=True)
 
     logger.info(f"  Predicted modality: {pred}  (confidence {conf:.3f})")
 

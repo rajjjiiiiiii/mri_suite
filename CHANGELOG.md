@@ -20,6 +20,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `-q` gives errors only. Log messages go to stderr; results stay on stdout.
 - Ruff rule `T201` (no `print` in library code) in CI. Command-line entry points
   (`__main__.py`, `dce/cli.py`), tests and examples are exempt.
+- Failed per-voxel fits are now reported. `dce.fitting.fit`, the VFA T1 fit and
+  `calculate_fwe_dti` log one warning per call with the number of voxels that
+  failed. The maps are unchanged: failed voxels stay NaN (DCE, VFA T1) or 0 (FWE-DTI).
+- Ruff rule `BLE001` (no bare `except Exception`) in CI. The three handlers that
+  must stay broad (ARIA batch runs, atlas warp-back, augmentation) say why and log
+  the traceback with `exc_info`.
+- `mri_suite.core.fitting.FIT_ERRORS`, the exception types a voxel fit may raise.
 
 ### Changed
 
@@ -29,10 +36,18 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   They no longer appear on stdout. Library users see them by enabling INFO logging.
 - `-v` now means INFO, as `-vv` means DEBUG. Before, `-v` meant DEBUG. For
   `mri-suite run` the default stays INFO.
-- Numerical outputs are unchanged.
+- Exception handlers narrowed to the errors they are meant to catch, in `dce/fitting.py`,
+  `dce/t1.py`, `dwi_mapping.py`, `dicom_bridge.py`, `segmentation_ml.py`, the three
+  body-mapping save helpers, `intracranial_tumor.py`, `corrections_mri.py` and the
+  bvals/bvecs loading in the `dti` command. An unexpected error type now surfaces
+  instead of being swallowed. Results are unchanged for every case the tests cover,
+  including the regression suite.
 
 ### Fixed
 
+- **`calculate_fwe_dti` output changes for voxels with a non-finite b=0 signal.** They are now skipped. Before, it
+  reused the tensor of the previous voxel (or raised on the first voxel), so its maps
+  held a neighbour's values. Such voxels are now 0. Voxels with finite data are unchanged.
 - `write_nifti_from_dicom(..., "")` no longer writes a stray file named `..nii`
   into the working directory. The empty path is meant to skip writing. Numerical
   outputs are unchanged.
