@@ -28,6 +28,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   the traceback with `exc_info`.
 - `mri_suite.core.fitting.FIT_ERRORS`, the exception types a voxel fit may raise.
 
+- pytest turns a `RuntimeWarning` raised from `mri_suite` code into an error, so an
+  unhandled divide-by-zero or invalid value fails the test run. The spurious matmul
+  warnings that numpy on Apple Accelerate raises for finite data are ignored.
+
 ### Changed
 
 - Progress messages in `clinical/aria_analysis.py`, `dce/classes.py`,
@@ -45,6 +49,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ### Fixed
 
+- `shape_features` no longer raises `IndexError` for a two-voxel mask. Its minor and
+  least axes are 0.0, as for any collinear mask.
+- `shape_features` with a non-finite voxel spacing (NaN or inf) returns NaN for every
+  feature and logs a warning. Before, it raised `LinAlgError` or a `RuntimeWarning`.
+  Results for finite spacings are unchanged.
 - **`calculate_fwe_dti` output changes for voxels with a non-finite b=0 signal.** They are now skipped. Before, it
   reused the tensor of the previous voxel (or raised on the first voxel), so its maps
   held a neighbour's values. Such voxels are now 0. Voxels with finite data are unchanged.

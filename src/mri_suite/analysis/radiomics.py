@@ -372,6 +372,12 @@ def shape_features(
         return zeros
 
     sx, sy, sz = float(spacing[0]), float(spacing[1]), float(spacing[2])
+    if not np.all(np.isfinite([sx, sy, sz])):
+        logger.warning(
+            "shape_features: non-finite voxel spacing %s; returning NaN features.",
+            (sx, sy, sz),
+        )
+        return dict.fromkeys(zeros, float("nan"))
     voxel_volume = sx * sy * sz
 
     # --- Volume ---
@@ -466,6 +472,9 @@ def shape_features(
         coords_all -= coords_all.mean(axis=0)
         _, _, Vt = np.linalg.svd(coords_all, full_matrices=False)
         proj = coords_all @ Vt.T  # project onto principal axes
+        if proj.shape[1] < 3:
+            # Two voxels span one axis only; the missing axes have no spread.
+            proj = np.pad(proj, ((0, 0), (0, 3 - proj.shape[1])))
         minor_axis = float(2.0 * np.std(proj[:, 1]))
         least_axis = float(2.0 * np.std(proj[:, 2]))
     else:
