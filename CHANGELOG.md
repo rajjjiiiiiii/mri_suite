@@ -13,6 +13,24 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+
+- `-q/--quiet` on every `mri-suite` subcommand, and `-v/--verbose` can now be
+  repeated. The default log level is WARNING, `-v` gives INFO, `-vv` gives DEBUG,
+  `-q` gives errors only. Log messages go to stderr; results stay on stdout.
+- Ruff rule `T201` (no `print` in library code) in CI. Command-line entry points
+  (`__main__.py`, `dce/cli.py`), tests and examples are exempt.
+
+### Changed
+
+- Progress messages in `clinical/aria_analysis.py`, `dce/classes.py`,
+  `mapping/diffusion/dwi_mapping.py` (DKI, FWE-DTI), `mapping/exchange/mt_mapping.py`
+  and `simulation/synthetic_mri.py` now use `logging` instead of `print`.
+  They no longer appear on stdout. Library users see them by enabling INFO logging.
+- `-v` now means INFO, as `-vv` means DEBUG. Before, `-v` meant DEBUG. For
+  `mri-suite run` the default stays INFO.
+- Numerical outputs are unchanged.
+
 ### Fixed
 
 - `write_nifti_from_dicom(..., "")` no longer writes a stray file named `..nii`

@@ -128,12 +128,16 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "UP"]
+select = ["E", "F", "W", "I", "UP", "T201"]
 ignore = ["E501"]
 
 [tool.ruff.lint.per-file-ignores]
 # Compact test style (several asserts per line, throwaway results) is fine in tests.
-"tests/**" = ["E701", "E702", "F841"]
+"tests/**" = ["E701", "E702", "F841", "T201"]
+"examples/**" = ["T201"]
+# Command-line entry points print results for the user on purpose.
+"src/mri_suite/__main__.py" = ["T201"]
+"src/mri_suite/dce/cli.py" = ["T201"]
 
 [tool.mypy]
 python_version = "3.12"

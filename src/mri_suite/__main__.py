@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import sys
 from pathlib import Path
 
@@ -85,10 +86,37 @@ def _make_parent_parser() -> argparse.ArgumentParser:
         help="Output directory (default: %(default)s).",
     )
     p.add_argument(
-        "-v", "--verbose", action="store_true",
-        help="Enable verbose/debug logging.",
+        "-v", "--verbose", action="count", default=0,
+        help="More log output on stderr: -v for INFO, -vv for DEBUG.",
+    )
+    p.add_argument(
+        "-q", "--quiet", action="count", default=0,
+        help="Less log output on stderr: -q for errors only, -qq for critical only.",
     )
     return p
+
+
+def _log_level(verbose: int, quiet: int) -> int:
+    """Map ``-v``/``-q`` counts to a logging level (WARNING when neither is given)."""
+    steps = verbose - quiet
+    if steps >= 2:
+        return logging.DEBUG
+    if steps == 1:
+        return logging.INFO
+    if steps == 0:
+        return logging.WARNING
+    if steps == -1:
+        return logging.ERROR
+    return logging.CRITICAL
+
+
+def _configure_logging(args: argparse.Namespace) -> None:
+    """Send log records to stderr so results on stdout stay clean."""
+    logging.basicConfig(
+        level=_log_level(getattr(args, "verbose", 0), getattr(args, "quiet", 0)),
+        format="%(levelname)s %(name)s: %(message)s",
+        force=True,
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -579,10 +607,6 @@ def build_parser() -> argparse.ArgumentParser:
 # ---------------------------------------------------------------------------
 
 def _run_t1(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
@@ -598,10 +622,6 @@ def _run_t1(args: argparse.Namespace) -> None:
 
 
 def _run_t2(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
@@ -619,10 +639,6 @@ def _run_t2(args: argparse.Namespace) -> None:
 
 
 def _run_dti(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import nibabel as nib
     import numpy as np
 
@@ -661,10 +677,6 @@ def _run_dti(args: argparse.Namespace) -> None:
 
 
 def _run_dce(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     aif_data = _load_json_arg(args.aif_json)
 
     from mri_suite.dce.cli import run_tool
@@ -693,10 +705,6 @@ def _run_dce(args: argparse.Namespace) -> None:
 
 
 def _run_asl(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
@@ -712,10 +720,6 @@ def _run_asl(args: argparse.Namespace) -> None:
 
 
 def _run_cest(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import numpy as np
     offsets = _load_json_arg(args.offsets_json)
     offsets_ppm = np.asarray(offsets, dtype=np.float64)
@@ -733,10 +737,6 @@ def _run_cest(args: argparse.Namespace) -> None:
 
 
 def _run_liver(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     if args.lic_model == "st_pierre2005":
         # This command fits GRE R2*; St Pierre 2005 is a spin-echo R2 calibration.
         raise SystemExit(
@@ -769,10 +769,6 @@ def _run_liver(args: argparse.Namespace) -> None:
 
 
 def _run_cardiac(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import numpy as np
     ti_ms = _load_json_arg(args.ti_ms_json)
 
@@ -789,10 +785,6 @@ def _run_cardiac(args: argparse.Namespace) -> None:
 
 
 def _run_qc(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import importlib
 
     import ants
@@ -824,10 +816,6 @@ def _run_qc(args: argparse.Namespace) -> None:
 
 
 def _run_thermometry(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import importlib
 
     import ants
@@ -851,10 +839,6 @@ def _run_thermometry(args: argparse.Namespace) -> None:
 
 
 def _run_tractography(args: argparse.Namespace) -> None:
-    import logging
-    if args.verbose:
-        logging.basicConfig(level=logging.DEBUG)
-
     import importlib
 
     import ants
@@ -902,13 +886,13 @@ def _run_tractography(args: argparse.Namespace) -> None:
 # ---------------------------------------------------------------------------
 
 def _run_pipeline(args: argparse.Namespace) -> None:
-    import logging
-
     from mri_suite.pipeline import Pipeline, PipelineError, format_plan
 
+    # Pipelines have always logged progress at INFO; -q still lowers it.
     logging.basicConfig(
-        level=logging.DEBUG if args.verbose else logging.INFO,
+        level=_log_level(getattr(args, "verbose", 0) + 1, getattr(args, "quiet", 0)),
         format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
+        force=True,
     )
     pipe = Pipeline.from_yaml(args.config)
     if args.results_only:
@@ -990,6 +974,7 @@ def main(argv: list[str] | None = None) -> None:
     """
     parser = build_parser()
     args = parser.parse_args(argv)
+    _configure_logging(args)
 
     handler = _HANDLERS.get(args.subcommand)
     if handler is None:

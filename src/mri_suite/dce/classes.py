@@ -8,6 +8,7 @@ __all__ = [
     "ArrayContainer",
 ]
 
+import logging
 import os
 import pickle
 import re
@@ -54,6 +55,8 @@ from mri_suite.dce.util import (
     dictmerge,
     trim_direction_matrix,
 )
+
+logger = logging.getLogger(__name__)
 
 # Standard DICOM header tags propagated into output NIfTI JSON sidecars
 _PROPAGATE_TAGS = [
@@ -415,7 +418,7 @@ class DCE:
             if self.params['PreContrastIndex'] is None:
                 contrast_tp, _, _ = determine_contrast_timepoint(self.DCE.array, plot=False)
                 self.params['PreContrastIndex'] = contrast_tp
-                print(f'Pre-contrast index: {contrast_tp}')
+                logger.info(f'Pre-contrast index: {contrast_tp}')
             else:
                 contrast_tp = self.params['PreContrastIndex']
         contrast_tp = int(contrast_tp)
@@ -1290,7 +1293,7 @@ class DCEImage:
         out = np.zeros(self.array.shape, dtype=dtype_for_ants)
         fixed = ants.from_numpy(self.array[:,:,:,0].astype(dtype_for_ants))
         out[:,:,:,0] = fixed.numpy()
-        print('Running motion correction')
+        logger.info('Running motion correction')
         for i in tqdm(range(1, self.array.shape[-1])):
             moving = ants.from_numpy(self.array[:,:,:,i].astype(dtype_for_ants))
             # Run registration

@@ -403,5 +403,5 @@ def calculate_qmt(
         _save(arr_out, sp, or_, _out(outdir, img_path, suffix),
               {**base_json, "SeriesDescription": desc, "Units": units})
 
-    print("[qMT] Done.")
+    logger.info("[qMT] Done.")
     return {"F": F_map, "kf": kf_map, "T2f": T2f_map, "model": "qmt"}

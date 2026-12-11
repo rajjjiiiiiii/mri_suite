@@ -12,10 +12,11 @@ Tests cover:
 from __future__ import annotations
 
 import json
+import logging
 
 import pytest
 
-from mri_suite.__main__ import _load_json_arg, build_parser
+from mri_suite.__main__ import _load_json_arg, _log_level, build_parser
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -424,17 +425,83 @@ class TestHelpContent:
 # ---------------------------------------------------------------------------
 
 class TestVerboseFlag:
-    def test_verbose_default_false(self, parser):
+    def test_verbose_default_zero(self, parser):
         ns = parser.parse_args(["qc", "phantom.nii.gz"])
-        assert ns.verbose is False
+        assert ns.verbose == 0
+        assert ns.quiet == 0
 
-    def test_verbose_flag_sets_true(self, parser):
+    def test_verbose_flag_counts_one(self, parser):
         ns = parser.parse_args(["qc", "phantom.nii.gz", "--verbose"])
-        assert ns.verbose is True
+        assert ns.verbose == 1
 
     def test_short_verbose_flag(self, parser):
         ns = parser.parse_args(["qc", "phantom.nii.gz", "-v"])
-        assert ns.verbose is True
+        assert ns.verbose == 1
+
+    def test_verbose_is_repeatable(self, parser):
+        ns = parser.parse_args(["qc", "phantom.nii.gz", "-vv"])
+        assert ns.verbose == 2
+
+    def test_quiet_flag_is_repeatable(self, parser):
+        assert parser.parse_args(["qc", "phantom.nii.gz", "-q"]).quiet == 1
+        assert parser.parse_args(["qc", "phantom.nii.gz", "-qq"]).quiet == 2
+
+
+class TestLogLevels:
+    @pytest.mark.parametrize(
+        ("verbose", "quiet", "level"),
+        [
+            (0, 0, logging.WARNING),
+            (1, 0, logging.INFO),
+            (2, 0, logging.DEBUG),
+            (3, 0, logging.DEBUG),
+            (0, 1, logging.ERROR),
+            (0, 2, logging.CRITICAL),
+            (1, 1, logging.WARNING),
+        ],
+    )
+    def test_level_mapping(self, verbose, quiet, level):
+        assert _log_level(verbose, quiet) == level
+
+    @pytest.mark.parametrize(
+        ("flags", "level"),
+        [([], logging.WARNING), (["-v"], logging.INFO), (["-vv"], logging.DEBUG),
+         (["-q"], logging.ERROR)],
+    )
+    def test_main_sets_root_level(self, parser, flags, level, monkeypatch):
+        import mri_suite.__main__ as cli
+
+        monkeypatch.setitem(cli._HANDLERS, "qc", lambda args: None)
+        monkeypatch.setattr(cli, "_write_run_provenance", lambda args: None)
+        root = logging.getLogger()
+        saved_level, saved_handlers = root.level, root.handlers[:]
+        try:
+            cli.main(["qc", "phantom.nii.gz", *flags])
+            assert root.level == level
+        finally:
+            root.handlers[:] = saved_handlers
+            root.setLevel(saved_level)
+
+    def test_log_goes_to_stderr_not_stdout(self, monkeypatch, capsys):
+        import mri_suite.__main__ as cli
+
+        def handler(args):
+            logging.getLogger("mri_suite.demo").info("progress note")
+            print("RESULT 42")
+
+        monkeypatch.setitem(cli._HANDLERS, "qc", handler)
+        monkeypatch.setattr(cli, "_write_run_provenance", lambda args: None)
+        root = logging.getLogger()
+        saved_level, saved_handlers = root.level, root.handlers[:]
+        try:
+            cli.main(["qc", "phantom.nii.gz", "-v"])
+        finally:
+            root.handlers[:] = saved_handlers
+            root.setLevel(saved_level)
+        out = capsys.readouterr()
+        assert "RESULT 42" in out.out
+        assert "progress note" not in out.out
+        assert "progress note" in out.err
 
 
 # ---------------------------------------------------------------------------
