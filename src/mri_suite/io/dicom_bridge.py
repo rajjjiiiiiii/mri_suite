@@ -153,7 +153,8 @@ def _get_tag(dataset, tag_name: str, default=None):
             return dataset.get(tag_name, default)
         val = getattr(dataset, tag_name, default)
         return val
-    except Exception:  # noqa: BLE001
+    except (AttributeError, KeyError, ValueError, TypeError, NotImplementedError):
+        # pydicom raises these for a missing tag or a value it cannot convert.
         return default
 
 

@@ -1493,7 +1493,7 @@ def correct_b0_drift(
                 shift_vox = shift_mm / sp[0]          # mm → voxels
                 drift_hz[v] = (shift_vox * bw_hz_per_vox
                                if bw_hz_per_vox else float("nan"))
-            except Exception:
+            except (ImportError, RuntimeError, ValueError, IndexError, AttributeError):
                 # itk unavailable or transform not readable
                 # Store nan to make clear this was not measured (not 0)
                 drift_hz[v] = float("nan")
@@ -1627,7 +1627,7 @@ def correct_dixon(
                             wf, _, _, _ = np.linalg.lstsq(A_v, s_v, rcond=None)
                             W[x, y, z]  = wf[0]
                             F[x, y, z]  = wf[1]
-                        except Exception:
+                        except np.linalg.LinAlgError:
                             pass
             # Update B0 from residual phase
             S_pred = np.sum(

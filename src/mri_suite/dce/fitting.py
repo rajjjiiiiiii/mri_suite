@@ -25,14 +25,19 @@ __all__ = [
 ]
 
 
+import logging
+
 import numpy as np
 from scipy.ndimage import gaussian_filter
 from scipy.optimize import curve_fit
 from tqdm import tqdm
 
+from mri_suite.core.fitting import FIT_ERRORS
 from mri_suite.core.parallel import map_voxels
 
 from .models import tofts, tofts_extended
+
+logger = logging.getLogger(__name__)
 
 # ============================================================================
 # Spatial p0 initialisation
@@ -281,6 +286,21 @@ def fit(
             ci_maps[key][idx] = v
         at_bound[idx] = bound
 
+    # ── Failed fits stay NaN in the maps; say how many ──────────────────────
+    n_failed = int(np.isnan(param_maps[param_names[0]]).sum())
+    if n_failed:
+        logger.warning(
+            "DCE fit: %d of %d voxels did not converge and are NaN in the maps.",
+            n_failed, N,
+        )
+    if fit_delay:
+        n_tau = int((np.isnan(param_maps['tau']) & ~np.isnan(param_maps[param_names[0]])).sum())
+        if n_tau:
+            logger.warning(
+                "DCE fit: the bolus-delay refinement failed for %d of %d voxels "
+                "(tau is NaN there).", n_tau, N,
+            )
+
     # ── Post-loop: warn if no voxels converged ───────────────────────────────
     n_finite = sum(
         int(np.isfinite(param_maps[p]).sum())
@@ -327,7 +347,7 @@ def _fit_voxel(model, t, cp, template, settings, row):
     try:
         lmres = model.fit(ct_v, params, t=t, Cp=cp, **kwargs)
         ci_res = get_confidence_interval(lmres)
-    except Exception:
+    except FIT_ERRORS:
         lmres = None
     if lmres is None and settings["fit_retry"]:
         # Retry with widened bounds
@@ -340,7 +360,7 @@ def _fit_voxel(model, t, cp, template, settings, row):
                                         max=hi * scale)
             lmres = model.fit(ct_v, params_retry, t=t, Cp=cp, **kwargs)
             ci_res = get_confidence_interval(lmres)
-        except Exception:
+        except FIT_ERRORS:
             lmres = None
     if lmres is None:
         nan = dict.fromkeys(names, np.nan)
@@ -403,7 +423,7 @@ def _fit_delay(t, cp, ct_v, param_names, values, cis, tau_max, params):
             values['vp'] = float(popt_d[3])
         perr_d = np.sqrt(np.diag(pcov_d))
         cis['tau'] = float(perr_d[0]) * 1.96 * 60.0
-    except Exception:
+    except FIT_ERRORS:
         values['tau'] = np.nan
         cis['tau']    = np.nan
 

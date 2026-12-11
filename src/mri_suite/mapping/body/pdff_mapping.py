@@ -208,7 +208,7 @@ def _save(arr: np.ndarray, outdir: str, fname: str, geometry=None) -> None:
     try:
         save_nifti(arr, Path(outdir) / fname, geometry=geometry)
         logger.debug("Saved %s", Path(outdir) / fname)
-    except Exception as exc:  # pragma: no cover
+    except (OSError, ValueError) as exc:
         logger.warning("Could not save %s: %s", fname, exc)
 
 

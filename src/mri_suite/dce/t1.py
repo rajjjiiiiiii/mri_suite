@@ -5,10 +5,16 @@ __all__ = [
 ]
 
 
+import logging
+
 import numpy as np
 from scipy.optimize import curve_fit
 
+from mri_suite.core.fitting import FIT_ERRORS
+
 from .io import dicom_read
+
+logger = logging.getLogger(__name__)
 
 
 def read_vfa(in_dir):
@@ -131,12 +137,18 @@ def calculate_t1_from_vfa(im, angles, TR, b1_map=None):
         b1_flat = b1_arr.reshape(-1)
     elif b1_arr is not None:
         angles = angles * float(b1_arr)
+    n_failed = 0
     for vox_idx in np.where(~skip_idx)[0]:
         eff_angles = angles * float(b1_flat[vox_idx]) if per_voxel_b1 else angles
         try:
             res[vox_idx] = _fit_t1(vals[vox_idx], angles=eff_angles)
-        except Exception:
-            pass
+        except FIT_ERRORS:
+            n_failed += 1
+    if n_failed:
+        logger.warning(
+            "VFA T1 fit: %d of %d voxels failed and are NaN in the R10 and S0 maps.",
+            n_failed, int((~skip_idx).sum()),
+        )
 
     # E1 = res[:, 0];  b = res[:, 1].  E1 outside (0, 1) has no finite T1.
     E1  = res[:, 0]

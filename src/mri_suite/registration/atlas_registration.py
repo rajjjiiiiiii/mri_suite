@@ -1348,7 +1348,11 @@ class AtlasRegistration:
         if warp_atlas_back:
             try:
                 out["atlas_native"] = self.warp_atlas_to_subject()
-            except Exception as e:
+            # ANTs raises assorted types here (RuntimeError, ValueError, OSError and
+            # its own); a failed warp must not discard the ROI table already computed.
+            except Exception as e:  # noqa: BLE001
+                logger.warning("warp_atlas_to_subject failed; atlas_native left as None.",
+                               exc_info=True)
                 warnings.warn(
                     f"warp_atlas_to_subject failed: {e}",
                     UserWarning, stacklevel=2,

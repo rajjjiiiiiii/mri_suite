@@ -527,7 +527,7 @@ def _feret_diameters(ij: np.ndarray, spacing2: np.ndarray) -> tuple[float, float
     try:
         from scipy.spatial import ConvexHull
         pts = pts[ConvexHull(pts).vertices]
-    except Exception:   # degenerate (collinear) sets: use all points
+    except (RuntimeError, ValueError):   # Qhull error: degenerate (collinear) set
         pass
     d = pts[:, None, :] - pts[None, :, :]
     dist2 = np.einsum("ijk,ijk->ij", d, d)
