@@ -1080,7 +1080,7 @@ def calculate_dki(
     _save_dki(K_map,   "-K",    "DKI Kurtosis",     "dimensionless")
     _save_dki(K_map,   "-MK",   "DKI Mean Kurtosis","dimensionless")
 
-    print("[DKI] Done.")
+    logger.info("[DKI] Done.")
     return {"adc": adc_map, "K": K_map, "mk": K_map,
             "b_vals": b_vals, "im": im_arr, "model": "dki"}
 
@@ -1245,7 +1245,7 @@ def calculate_fwe_dti(
     ]:
         _save_fwe(arr, suf, desc, units)
 
-    print("[FWE-DTI] Done.")
+    logger.info("[FWE-DTI] Done.")
     return {"f_free": _reshape(f_flat), "MD": _reshape(MD_flat),
             "FA": _reshape(FA_flat), "AD": _reshape(AD_flat),
             "RD": _reshape(RD_flat),

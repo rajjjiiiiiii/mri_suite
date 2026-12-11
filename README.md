@@ -80,6 +80,10 @@ uv run pytest tests/ -q
 uv run mri-suite --help
 ```
 
+Results go to stdout. Log messages go to stderr and show warnings by default.
+Add `-v` for progress messages, `-vv` for debug detail, or `-q` for errors only
+(for example `uv run mri-suite t1 scan.nii.gz ... -v`).
+
 Optional extras:
 
 ```bash

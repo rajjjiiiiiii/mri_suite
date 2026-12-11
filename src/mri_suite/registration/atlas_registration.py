@@ -563,26 +563,26 @@ class AtlasManager:
 
     def print_download_guide(self) -> None:
         """Print a formatted download guide for all supported atlases."""
-        print(f"{'Atlas key':<20} {'Species':<14} {'Regions':>8}  {'URL'}")
-        print("─" * 100)
+        print(f"{'Atlas key':<20} {'Species':<14} {'Regions':>8}  {'URL'}")  # noqa: T201
+        print("─" * 100)  # noqa: T201
         for key, info in ATLAS_INFO.items():
             n = str(info["n_regions"]) if info["n_regions"] else "N/A"
-            print(f"  {key:<18} {info['species']:<14} {n:>8}  {info['url']}")
+            print(f"  {key:<18} {info['species']:<14} {n:>8}  {info['url']}")  # noqa: T201
             if info["notes"]:
                 # Wrap notes at 80 chars
                 words = info["notes"].split()
                 line, col = "    ", 4
                 for w in words:
                     if col + len(w) > 80:
-                        print(line)
+                        print(line)  # noqa: T201
                         line = "    " + w + " "
                         col = 4 + len(w) + 1
                     else:
                         line += w + " "
                         col += len(w) + 1
                 if line.strip():
-                    print(line)
-            print()
+                    print(line)  # noqa: T201
+            print()  # noqa: T201
 
 
 # ============================================================================

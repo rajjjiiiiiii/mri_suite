@@ -557,7 +557,7 @@ class SyntheticMRI:
                 json.dumps({"SeriesDescription": name, "Units": units})
             )
 
-        print("[SyntheticMRI] Done.")
+        logger.info("[SyntheticMRI] Done.")
         return cls(T1=T1_map, T2=T2_map, PD=PD_map,
                    spacing=sp, origin=or_,
                    meta={"fitted_from": images})

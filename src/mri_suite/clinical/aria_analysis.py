@@ -809,7 +809,7 @@ class ARIAAnalysis:
             ref_spacing = sp_t1
             ref_origin  = or_t1
             # Register FLAIR → T1w
-            print("  [1/5] Registering FLAIR → T1w …")
+            logger.info("  [1/5] Registering FLAIR → T1w …")
             flair_fu = _register(self.flair_fu, self.t1w).numpy().astype(np.float32)
             if self.flair_bl:
                 flair_bl = _register(self.flair_bl, self.t1w).numpy().astype(np.float32)
@@ -823,11 +823,11 @@ class ARIAAnalysis:
                 flair_bl     = flair_bl_img.numpy().astype(np.float32)
 
         # ── Brain mask ────────────────────────────────────────────────────────
-        print("  [2/5] Brain mask …")
+        logger.info("  [2/5] Brain mask …")
         if "brain_mask" in self.dl_masks and self.dl_masks["brain_mask"] is not None:
             # DL brain mask injected by enhance_aria_analysis() — most accurate
             brain_mask = self.dl_masks["brain_mask"].astype(bool)
-            print("         Using DL brain mask (ANTsPyNet)")
+            logger.info("         Using DL brain mask (ANTsPyNet)")
         elif self.brain_mask is not None:
             brain_arr, _, _ = _load(self.brain_mask)
             brain_mask = brain_arr > 0
@@ -835,7 +835,7 @@ class ARIAAnalysis:
             brain_mask = self._make_brain_mask(t1w_arr)
 
         # ── NAWM mask ─────────────────────────────────────────────────────────
-        print("  [3/5] NAWM estimation …")
+        logger.info("  [3/5] NAWM estimation …")
         if "nawm_mask" in self.dl_masks and self.dl_masks["nawm_mask"] is not None:
             # Deep Atropos WM label injected by enhance_aria_analysis()
             nawm_mask = self.dl_masks["nawm_mask"].astype(bool)
@@ -843,14 +843,14 @@ class ARIAAnalysis:
             nawm_mask &= brain_mask
             if "wmh_mask" in self.dl_masks and self.dl_masks["wmh_mask"] is not None:
                 nawm_mask &= ~self.dl_masks["wmh_mask"].astype(bool)
-            print("         Using DL NAWM mask (Deep Atropos WM label)")
+            logger.info("         Using DL NAWM mask (Deep Atropos WM label)")
         else:
             nawm_mask = _estimate_nawm_mask(t1w_arr, brain_mask)
         n_nawm = int(nawm_mask.sum())
         logger.info(f"         NAWM: {n_nawm:,} voxels")
 
         # ── ARIA-E detection ──────────────────────────────────────────────────
-        print("  [4/5] ARIA-E detection (FLAIR) …")
+        logger.info("  [4/5] ARIA-E detection (FLAIR) …")
         aria_e = detect_aria_e(
             flair_fu     = flair_fu,
             flair_bl     = flair_bl,
@@ -866,7 +866,7 @@ class ARIAAnalysis:
         # ── ARIA-H detection ──────────────────────────────────────────────────
         aria_h: dict = {}
         if self.swi_fu is not None:
-            print("  [5/5] ARIA-H detection (SWI/T2*) …")
+            logger.info("  [5/5] ARIA-H detection (SWI/T2*) …")
             swi_fu_arr, _, _ = _load(self.swi_fu)
             if self.t1w:
                 swi_fu_arr = _register(self.swi_fu, self.t1w).numpy().astype(np.float32)
@@ -886,7 +886,7 @@ class ARIAAnalysis:
                   f"({aria_h['n_microhemorrhages']} MH, "
                   f"siderosis={'Yes' if aria_h['siderosis_detected'] else 'No'})")
         else:
-            print("  [5/5] ARIA-H: no SWI/T2* provided — skipping")
+            logger.info("  [5/5] ARIA-H: no SWI/T2* provided — skipping")
 
         # ── Save output maps ──────────────────────────────────────────────────
         outfiles = self._save_maps(
