@@ -36,6 +36,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   positions, and use the current result keys and arguments (examples 02, 04, 06, 08, 10,
   12, 13, 14, 15). Examples 15, 16 and 17 seed their simulated data with a stable hash,
   so their output is the same on every run.
+- README brought up to date with the 4.4 review: the split packages, how to run the
+  examples and the notebook, the CI checks, the test suite, the pinned ruff and
+  `.git-blame-ignore-revs`, and corrected rows for examples 09, 11, 23 and 30. "Known
+  limitations" gains a list of known issues found by running the examples, each with a
+  workaround; the most serious is that NODDI `fiso` and `ficvf` are unreliable.
 - The tutorial notebook runs again: the Rician section called the removed `method="vst"`
   and `"auto"` noise needs an air background, so it passes the known noise SD. It sets up
   `logging`, no longer edits `sys.path`, and uses `np.trapezoid`. Its first cell says how to
