@@ -16,7 +16,7 @@ resolve inside the temporary folder and nothing is written into the repository.
 
 Examples that build their own data (30 and 32-36) need no generator.  A generator can set
 ``REQUIRES = ["antspynet", ...]``: the example is skipped when one of those packages is not
-installed.  ``TIMEOUT = 300`` (seconds) raises the default of 180.
+installed.  ``TIMEOUT = 900`` (seconds) raises the time limit above the default of 600.
 
 Exit code is 0 when no example failed (skips do not count as failures).
 """
@@ -36,7 +36,9 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_TIMEOUT = 180
+# A guard against a hung example, not a speed target: CI runners vary, and four
+# examples at a time can run 2-3x slower than one alone.
+DEFAULT_TIMEOUT = 600
 # The slowest examples (longest first), started first when examples run in parallel.
 SLOW_FIRST = ["08", "32", "27", "15", "01", "33", "30"]
 
@@ -102,7 +104,7 @@ def run_one(path: Path, keep: bool = False, threads: int | None = None) -> tuple
             ]
             if missing:
                 return "SKIP", f"needs {', '.join(missing)}", 0.0
-            timeout = getattr(gen, "TIMEOUT", DEFAULT_TIMEOUT)
+            timeout = max(DEFAULT_TIMEOUT, getattr(gen, "TIMEOUT", 0))
             (work / "data").mkdir()
             gen.make(work / "data")
         env = {**os.environ, "MPLBACKEND": "Agg", "PYTHONUNBUFFERED": "1", **_thread_env(threads)}
