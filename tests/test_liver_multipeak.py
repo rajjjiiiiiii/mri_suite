@@ -6,6 +6,7 @@ Ground truth: signals simulated from the published spectrum (Hamilton et al.,
 NMR Biomed 2011;24:784, Table 3), with R2* decay, a field offset and a receive
 phase, then fitted.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -55,10 +56,11 @@ def test_multi_peak_complex_recovers_pdff(pdff):
 
 
 def test_multi_peak_complex_at_1_5t_and_with_noise():
-    out = compute_pdff_dixon(_simulate(0.2, b0=1.5), TE_MS, b0_T=1.5,
-                             fat_model="multi_peak", outdir="")
+    out = compute_pdff_dixon(
+        _simulate(0.2, b0=1.5), TE_MS, b0_T=1.5, fat_model="multi_peak", outdir=""
+    )
     np.testing.assert_allclose(out["pdff_map"], 0.2, atol=1e-3)
-    noisy = _simulate(0.2, sigma=10.0, seed=3)        # SNR 100 at TE 0
+    noisy = _simulate(0.2, sigma=10.0, seed=3)  # SNR 100 at TE 0
     out = compute_pdff_dixon(noisy, TE_MS, fat_model="multi_peak", outdir="")
     assert abs(np.median(out["pdff_map"]) - 0.2) < 0.01
 
@@ -80,8 +82,9 @@ def test_single_peak_underestimates_real_liver_fat():
 def test_custom_spectrum_and_mask():
     mask = np.zeros((6, 6, 2), dtype=bool)
     mask[1:4, 1:4] = True
-    out = compute_pdff_dixon(_simulate(0.3), TE_MS, fat_model=list(P.FAT_PEAKS_LIVER),
-                             mask=mask, outdir="")
+    out = compute_pdff_dixon(
+        _simulate(0.3), TE_MS, fat_model=list(P.FAT_PEAKS_LIVER), mask=mask, outdir=""
+    )
     np.testing.assert_allclose(out["pdff_map"][mask], 0.3, atol=1e-3)
     assert np.all(out["pdff_map"][~mask] == 0)
 

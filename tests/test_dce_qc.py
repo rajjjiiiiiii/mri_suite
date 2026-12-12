@@ -8,6 +8,7 @@ import pytest
 
 def test_roi_erosion_keeps_single_slice_roi():
     from mri_suite.dce.qc import erode_roi_mask
+
     mask = np.zeros((7, 7, 1), dtype=bool)
     mask[1:6, 1:6, 0] = True
     eroded = erode_roi_mask(mask, erosion_voxels=1)

@@ -48,17 +48,17 @@ class TumorMasks:
 
     def __init__(
         self,
-        et:      np.ndarray,
-        tc:      np.ndarray,
-        wt:      np.ndarray,
+        et: np.ndarray,
+        tc: np.ndarray,
+        wt: np.ndarray,
         spacing: tuple = (1.0, 1.0, 1.0),
-        origin:  tuple = (0.0, 0.0, 0.0),
+        origin: tuple = (0.0, 0.0, 0.0),
     ) -> None:
-        self.ET  = et.astype(bool)
-        self.TC  = tc.astype(bool)
-        self.WT  = wt.astype(bool)
+        self.ET = et.astype(bool)
+        self.TC = tc.astype(bool)
+        self.WT = wt.astype(bool)
         self.spacing = tuple(spacing[:3])
-        self.origin  = tuple(origin[:3])
+        self.origin = tuple(origin[:3])
 
     # ── derived sub-regions ────────────────────────────────────────────────
 
@@ -81,16 +81,14 @@ class TumorMasks:
         region : str  One of 'ET', 'TC', 'WT', 'PTOE', 'NEC'.
         """
         mapping = {
-            "ET":   self.ET,
-            "TC":   self.TC,
-            "WT":   self.WT,
+            "ET": self.ET,
+            "TC": self.TC,
+            "WT": self.WT,
             "PTOE": self.PTOE,
-            "NEC":  self.NEC,
+            "NEC": self.NEC,
         }
         if region not in mapping:
-            raise KeyError(
-                f"Unknown region '{region}'. Choose from: {list(mapping)}"
-            )
+            raise KeyError(f"Unknown region '{region}'. Choose from: {list(mapping)}")
         return mapping[region]
 
     # ── volume / geometry ──────────────────────────────────────────────────
@@ -104,7 +102,9 @@ class TumorMasks:
         return diameter_from_mask(self.get(region), self.spacing)
 
     def bidim_diameters_mm(
-        self, region: str = "ET", slice_axis: int = 2,
+        self,
+        region: str = "ET",
+        slice_axis: int = 2,
     ) -> tuple[float, float]:
         """
         RANO in-plane diameters ``(longest, perpendicular)`` in mm.
@@ -152,11 +152,11 @@ class TumorMasks:
         """Return a dict of volumes and diameters for all sub-regions."""
         result = {}
         for region in ["ET", "TC", "WT", "PTOE", "NEC"]:
-            result[f"vol_mm3_{region}"]        = self.volume_mm3(region)
-            result[f"max_diam_mm_{region}"]    = self.max_diameter_mm(region)
+            result[f"vol_mm3_{region}"] = self.volume_mm3(region)
+            result[f"max_diam_mm_{region}"] = self.max_diameter_mm(region)
         ld, pd = self.bidim_diameters_mm("ET")
-        result["longest_diam_mm_ET"]   = ld
-        result["perp_diam_mm_ET"]      = pd
+        result["longest_diam_mm_ET"] = ld
+        result["perp_diam_mm_ET"] = pd
         result["bidim_product_mm2_ET"] = ld * pd
         result["bidim_product_mm2_WT"] = self.bidim_product_mm2("WT")
         return result
@@ -165,7 +165,9 @@ class TumorMasks:
 
     @classmethod
     def from_brats_seg(
-        cls, seg_path: str, convention: str = "auto",
+        cls,
+        seg_path: str,
+        convention: str = "auto",
     ) -> TumorMasks:
         """
         Build TumorMasks from a BraTS integer segmentation NIfTI.
@@ -200,8 +202,7 @@ class TumorMasks:
             convention = "brats2021" if 4 in labels else "brats2023"
         if convention not in ("brats2021", "brats2023"):
             raise ValueError(
-                f"Unknown convention '{convention}'; "
-                "use 'auto', 'brats2021' or 'brats2023'."
+                f"Unknown convention '{convention}'; use 'auto', 'brats2021' or 'brats2023'."
             )
         et_label = 4 if convention == "brats2021" else 3
         unexpected = labels - {1, 2, et_label}
@@ -220,11 +221,11 @@ class TumorMasks:
     @classmethod
     def from_arrays(
         cls,
-        et:      np.ndarray,
-        tc:      np.ndarray | None = None,
-        wt:      np.ndarray | None = None,
+        et: np.ndarray,
+        tc: np.ndarray | None = None,
+        wt: np.ndarray | None = None,
         spacing: tuple = (1.0, 1.0, 1.0),
-        origin:  tuple = (0.0, 0.0, 0.0),
+        origin: tuple = (0.0, 0.0, 0.0),
     ) -> TumorMasks:
         """
         Build TumorMasks from boolean arrays.
@@ -242,12 +243,12 @@ class TumorMasks:
     @classmethod
     def from_threshold(
         cls,
-        t1ce_image:  str,
+        t1ce_image: str,
         flair_image: str | None = None,
-        brain_mask:  str | None = None,
-        et_sigma:    float = 2.5,
-        wt_sigma:    float = 2.0,
-        spacing:     tuple | None = None,
+        brain_mask: str | None = None,
+        et_sigma: float = 2.5,
+        wt_sigma: float = 2.0,
+        spacing: tuple | None = None,
     ) -> TumorMasks:
         """
         Threshold-based tumour mask without deep-learning segmentation.
@@ -290,13 +291,13 @@ class TumorMasks:
                 "from_threshold: brain mask contains too few non-zero voxels. "
                 "Supply a brain_mask or check that t1ce_image is skull-stripped."
             )
-        q25, q75   = np.percentile(brain_vals, [25, 75])
-        nawm_vals  = brain_vals[(brain_vals >= q25) & (brain_vals <= q75)]
-        nawm_vals  = nawm_vals[nawm_vals > 0]
+        q25, q75 = np.percentile(brain_vals, [25, 75])
+        nawm_vals = brain_vals[(brain_vals >= q25) & (brain_vals <= q75)]
+        nawm_vals = nawm_vals[nawm_vals > 0]
         if len(nawm_vals) == 0:
             nawm_vals = brain_vals
-        nawm_mean  = float(nawm_vals.mean())
-        nawm_std   = float(nawm_vals.std()) + 1e-6
+        nawm_mean = float(nawm_vals.mean())
+        nawm_std = float(nawm_vals.std()) + 1e-6
 
         # ET: hyper-intense on T1ce
         et_thresh = nawm_mean + et_sigma * nawm_std
@@ -310,7 +311,7 @@ class TumorMasks:
         # TC: dilate ET by ~2 mm to include surrounding necrosis
         vox_mm = float(np.mean(sp[:3]))
         dil_vox = max(1, round(2.0 / vox_mm))
-        struct  = ndimage.generate_binary_structure(3, 1)
+        struct = ndimage.generate_binary_structure(3, 1)
         tc = ndimage.binary_dilation(et, structure=struct, iterations=dil_vox)
         tc &= brain
 
@@ -321,15 +322,15 @@ class TumorMasks:
             fq25, fq75 = np.percentile(flair_vals, [25, 75])
             fnawm_vals = flair_vals[(flair_vals >= fq25) & (flair_vals <= fq75)]
             fnawm_mean = float(fnawm_vals.mean())
-            fnawm_std  = float(fnawm_vals.std()) + 1e-6
-            wt_thresh  = fnawm_mean + wt_sigma * fnawm_std
+            fnawm_std = float(fnawm_vals.std()) + 1e-6
+            wt_thresh = fnawm_mean + wt_sigma * fnawm_std
             wt = brain & (flair >= wt_thresh)
-            wt = wt | tc   # whole tumour is superset of TC
+            wt = wt | tc  # whole tumour is superset of TC
         else:
             # Fall back: dilate TC by additional 5 mm
             dil2 = max(1, round(5.0 / vox_mm))
-            wt   = ndimage.binary_dilation(tc, structure=struct, iterations=dil2)
-            wt  &= brain
+            wt = ndimage.binary_dilation(tc, structure=struct, iterations=dil2)
+            wt &= brain
 
         return cls(et=et, tc=tc, wt=wt, spacing=sp, origin=or_)
 
@@ -344,24 +345,28 @@ class TumorMasks:
         os.makedirs(outdir, exist_ok=True)
         paths = {}
         for region in ["ET", "TC", "WT", "PTOE", "NEC"]:
-            arr  = self.get(region).astype(np.float32)
+            arr = self.get(region).astype(np.float32)
             path = str(Path(outdir) / f"{prefix}_{region}.nii.gz")
-            _save(arr, self.spacing, self.origin, path,
-                  meta={"region": region, "volume_mm3": self.volume_mm3(region)})
+            _save(
+                arr,
+                self.spacing,
+                self.origin,
+                path,
+                meta={"region": region, "volume_mm3": self.volume_mm3(region)},
+            )
             paths[region] = path
         logger.info(f"[TumorMasks] Saved to {outdir}")
         return paths
 
     def __repr__(self) -> str:
         vols = {r: f"{self.volume_mm3(r):.0f}" for r in ["ET", "TC", "WT"]}
-        return (
-            f"TumorMasks("
-            f"ET={vols['ET']} mm³, TC={vols['TC']} mm³, WT={vols['WT']} mm³)"
-        )
+        return f"TumorMasks(ET={vols['ET']} mm³, TC={vols['TC']} mm³, WT={vols['WT']} mm³)"
+
 
 # ============================================================================
 # TumorHistogram
 # ============================================================================
+
 
 class TumorHistogram:
     """
@@ -384,11 +389,11 @@ class TumorHistogram:
 
     def __init__(
         self,
-        param_map:   str | np.ndarray,
-        masks:       TumorMasks,
-        param_name:  str = "param",
+        param_map: str | np.ndarray,
+        masks: TumorMasks,
+        param_name: str = "param",
         param_units: str = "",
-        nawm_mask:   np.ndarray | None = None,
+        nawm_mask: np.ndarray | None = None,
     ) -> None:
         if isinstance(param_map, str):
             _, arr, _, _ = _load(param_map)
@@ -396,10 +401,10 @@ class TumorHistogram:
         else:
             self.param_arr = np.asarray(param_map, dtype=np.float32)
 
-        self.masks       = masks
-        self.param_name  = param_name
+        self.masks = masks
+        self.param_name = param_name
         self.param_units = param_units
-        self.nawm_mask   = nawm_mask
+        self.nawm_mask = nawm_mask
 
     def _region_stats(self, region: str) -> dict[str, float]:
         """Compute histogram statistics for one sub-region."""
@@ -410,37 +415,45 @@ class TumorHistogram:
         if len(vals) < 5:
             nan = float("nan")
             return {
-                "n_voxels": len(vals), "mean": nan, "median": nan,
-                "std": nan, "p10": nan, "p25": nan, "p75": nan,
-                "p90": nan, "skewness": nan, "kurtosis": nan,
-                "hotspot_mean": nan, "hotspot_p90": nan,
+                "n_voxels": len(vals),
+                "mean": nan,
+                "median": nan,
+                "std": nan,
+                "p10": nan,
+                "p25": nan,
+                "p75": nan,
+                "p90": nan,
+                "skewness": nan,
+                "kurtosis": nan,
+                "hotspot_mean": nan,
+                "hotspot_p90": nan,
                 "volume_mm3": self.masks.volume_mm3(region),
             }
 
-        hs_mask  = hotspot_mask(self.param_arr, mask, percentile=90.0)
-        hs_vals  = self.param_arr[hs_mask]
-        hs_vals  = hs_vals[np.isfinite(hs_vals)]
+        hs_mask = hotspot_mask(self.param_arr, mask, percentile=90.0)
+        hs_vals = self.param_arr[hs_mask]
+        hs_vals = hs_vals[np.isfinite(hs_vals)]
 
         return {
-            "n_voxels":    len(vals),
-            "volume_mm3":  self.masks.volume_mm3(region),
-            "mean":        float(np.mean(vals)),
-            "median":      float(np.median(vals)),
-            "std":         float(np.std(vals)),
-            "p10":         float(np.percentile(vals, 10)),
-            "p25":         float(np.percentile(vals, 25)),
-            "p75":         float(np.percentile(vals, 75)),
-            "p90":         float(np.percentile(vals, 90)),
-            "skewness":    float(scipy_stats.skew(vals)),
-            "kurtosis":    float(scipy_stats.kurtosis(vals)),
+            "n_voxels": len(vals),
+            "volume_mm3": self.masks.volume_mm3(region),
+            "mean": float(np.mean(vals)),
+            "median": float(np.median(vals)),
+            "std": float(np.std(vals)),
+            "p10": float(np.percentile(vals, 10)),
+            "p25": float(np.percentile(vals, 25)),
+            "p75": float(np.percentile(vals, 75)),
+            "p90": float(np.percentile(vals, 90)),
+            "skewness": float(scipy_stats.skew(vals)),
+            "kurtosis": float(scipy_stats.kurtosis(vals)),
             "hotspot_mean": float(np.mean(hs_vals)) if len(hs_vals) else float("nan"),
-            "hotspot_p90":  float(np.percentile(hs_vals, 90)) if len(hs_vals) else float("nan"),
+            "hotspot_p90": float(np.percentile(hs_vals, 90)) if len(hs_vals) else float("nan"),
         }
 
     def compute(
         self,
-        regions:    list[str] | None = None,
-        normalise:  bool = False,
+        regions: list[str] | None = None,
+        normalise: bool = False,
     ) -> list[dict]:
         """
         Compute histogram statistics for all (or selected) sub-regions.
@@ -466,18 +479,18 @@ class TumorHistogram:
 
         rows = []
         for region in regions:
-            row: dict[str, Any] = {"param": self.param_name, "units": self.param_units,
-                                   "region": region}
+            row: dict[str, Any] = {
+                "param": self.param_name,
+                "units": self.param_units,
+                "region": region,
+            }
             row.update(self._region_stats(region))
             if nawm_ref is not None and np.isfinite(nawm_ref) and nawm_ref != 0:
-                row["mean_ratio_nawm"]     = row["mean"] / nawm_ref
-                row["hotspot_mean_ratio"]  = row["hotspot_mean"] / nawm_ref
+                row["mean_ratio_nawm"] = row["mean"] / nawm_ref
+                row["hotspot_mean_ratio"] = row["hotspot_mean"] / nawm_ref
             rows.append(row)
 
-        logger.info(
-            f"[TumorHistogram] {self.param_name}: "
-            f"{len(rows)} sub-regions processed"
-        )
+        logger.info(f"[TumorHistogram] {self.param_name}: {len(rows)} sub-regions processed")
         return rows
 
     def save_csv(self, outfile: str, regions: list[str] | None = None) -> str:

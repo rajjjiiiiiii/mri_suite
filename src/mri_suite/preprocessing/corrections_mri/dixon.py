@@ -17,11 +17,12 @@ logger = logging.getLogger(__name__)
 # 11. Dixon fat/water separation
 # ============================================================================
 
+
 def correct_dixon(
     images_te: list[tuple[str, float]],
-    outdir:    str  = "./",
-    method:    str  = "2point",
-    b0_hz:     float = 127.74e6,
+    outdir: str = "./",
+    method: str = "2point",
+    b0_hz: float = 127.74e6,
 ) -> dict:
     """
     Separate fat and water signal components using the Dixon technique.
@@ -75,7 +76,7 @@ def correct_dixon(
     if not images_te:
         raise ValueError("images_te is empty; at least one (path, TE) pair is required")
     stacks = []
-    te_ms  = []
+    te_ms = []
     sp: tuple = ()
     or_: tuple = ()
     meta: dict = {}
@@ -84,16 +85,16 @@ def correct_dixon(
         stacks.append(arr.astype(np.complex64))
         te_ms.append(te)
 
-    te_s    = np.array(te_ms) * 1e-3   # ms → s
-    fat_hz  = 3.5e-6 * b0_hz           # chemical shift of fat (Hz)
+    te_s = np.array(te_ms) * 1e-3  # ms → s
+    fat_hz = 3.5e-6 * b0_hz  # chemical shift of fat (Hz)
 
     if method == "2point":
         if len(stacks) < 2:
             raise ValueError("2-point Dixon requires exactly 2 images.")
-        S_ip = stacks[0]   # in-phase
-        S_op = stacks[1]   # opposed-phase (may need |S| — use real if complex)
-        W    = np.abs((S_ip + S_op) / 2.0).astype(np.float32)
-        F    = np.abs((S_ip - S_op) / 2.0).astype(np.float32)
+        S_ip = stacks[0]  # in-phase
+        S_op = stacks[1]  # opposed-phase (may need |S| — use real if complex)
+        W = np.abs((S_ip + S_op) / 2.0).astype(np.float32)
+        F = np.abs((S_ip - S_op) / 2.0).astype(np.float32)
         b0_map = None
 
     elif method == "3point":
@@ -102,23 +103,25 @@ def correct_dixon(
         # IDEAL-style iterative estimation
         # Initial B0 estimate from phase of ratio S1/S0
         with np.errstate(divide="ignore", invalid="ignore"):
-            ratio  = stacks[1] / np.where(np.abs(stacks[0]) > 0, stacks[0], 1.0 + 0j)
+            ratio = stacks[1] / np.where(np.abs(stacks[0]) > 0, stacks[0], 1.0 + 0j)
         delta_te = te_s[1] - te_s[0]
-        b0_est   = np.angle(ratio) / (2 * np.pi * delta_te)   # Hz
+        b0_est = np.angle(ratio) / (2 * np.pi * delta_te)  # Hz
 
         # Iterative IDEAL (3 iterations)
         W = np.zeros(stacks[0].shape, dtype=np.complex64)
         F = np.zeros(stacks[0].shape, dtype=np.complex64)
         for _ in range(3):
-            A = np.stack([
-                np.exp(2j * np.pi * b0_est * te) * np.ones(stacks[0].shape)
-                for te in te_s
-            ], axis=0)                                   # (N_te, x, y, z)
-            B = np.stack([
-                np.exp(2j * np.pi * (b0_est + fat_hz) * te) * np.ones(stacks[0].shape)
-                for te in te_s
-            ], axis=0)
-            S = np.stack(stacks, axis=0)                 # (N_te, x, y, z)
+            A = np.stack(
+                [np.exp(2j * np.pi * b0_est * te) * np.ones(stacks[0].shape) for te in te_s], axis=0
+            )  # (N_te, x, y, z)
+            B = np.stack(
+                [
+                    np.exp(2j * np.pi * (b0_est + fat_hz) * te) * np.ones(stacks[0].shape)
+                    for te in te_s
+                ],
+                axis=0,
+            )
+            S = np.stack(stacks, axis=0)  # (N_te, x, y, z)
             # Per-voxel 2-param LS: [W, F] at each voxel
             for x in range(stacks[0].shape[0]):
                 for y in range(stacks[0].shape[1]):
@@ -127,21 +130,17 @@ def correct_dixon(
                         s_v = S[:, x, y, z]
                         try:
                             wf, _, _, _ = np.linalg.lstsq(A_v, s_v, rcond=None)
-                            W[x, y, z]  = wf[0]
-                            F[x, y, z]  = wf[1]
+                            W[x, y, z] = wf[0]
+                            F[x, y, z] = wf[1]
                         except np.linalg.LinAlgError:
                             pass
             # Update B0 from residual phase
-            S_pred = np.sum(
-                A * W[np.newaxis, ...] + B * F[np.newaxis, ...], axis=0
-            )
-            residual_phase = np.angle(np.sum(
-                np.conj(S) * S_pred[np.newaxis, ...], axis=0
-            ))
+            S_pred = np.sum(A * W[np.newaxis, ...] + B * F[np.newaxis, ...], axis=0)
+            residual_phase = np.angle(np.sum(np.conj(S) * S_pred[np.newaxis, ...], axis=0))
             b0_est += residual_phase / (2 * np.pi * te_s.mean())
 
-        W      = np.abs(W).astype(np.float32)
-        F      = np.abs(F).astype(np.float32)
+        W = np.abs(W).astype(np.float32)
+        F = np.abs(F).astype(np.float32)
         b0_map = b0_est.real.astype(np.float32)
     else:
         raise ValueError(f"Unknown method '{method}'. Choose '2point' or '3point'.")
@@ -153,23 +152,33 @@ def correct_dixon(
 
     # Save
     ref = images_te[0][0]
-    out_W  = _out(outdir, ref, "Dixon_water")
-    out_F  = _out(outdir, ref, "Dixon_fat")
+    out_W = _out(outdir, ref, "Dixon_water")
+    out_F = _out(outdir, ref, "Dixon_fat")
     out_FF = _out(outdir, ref, "Dixon_FF")
-    _save(W,  sp, or_, out_W,  {**meta, "Dixon": method, "Component": "Water"})
-    _save(F,  sp, or_, out_F,  {**meta, "Dixon": method, "Component": "Fat"})
-    _save(ff, sp, or_, out_FF, {**meta, "Dixon": method, "Component": "FatFraction", "Units": "fraction"})
+    _save(W, sp, or_, out_W, {**meta, "Dixon": method, "Component": "Water"})
+    _save(F, sp, or_, out_F, {**meta, "Dixon": method, "Component": "Fat"})
+    _save(
+        ff,
+        sp,
+        or_,
+        out_FF,
+        {**meta, "Dixon": method, "Component": "FatFraction", "Units": "fraction"},
+    )
     logger.info(f"  Water → {Path(out_W).name}")
     logger.info(f"  Fat   → {Path(out_F).name}")
-    logger.info(f"  FF    → {Path(out_FF).name}  (mean={ff[ff>0].mean()*100:.1f}%)")
+    logger.info(f"  FF    → {Path(out_FF).name}  (mean={ff[ff > 0].mean() * 100:.1f}%)")
 
-    result = {"water_image": out_W, "fat_image": out_F,
-              "fat_fraction": out_FF, "method": method}
+    result = {"water_image": out_W, "fat_image": out_F, "fat_fraction": out_FF, "method": method}
 
     if b0_map is not None:
         out_B0 = _out(outdir, ref, "Dixon_B0hz")
-        _save(b0_map, sp, or_, out_B0,
-              {**meta, "Dixon": method, "Component": "B0fieldmap", "Units": "Hz"})
+        _save(
+            b0_map,
+            sp,
+            or_,
+            out_B0,
+            {**meta, "Dixon": method, "Component": "B0fieldmap", "Units": "Hz"},
+        )
         result["b0_map_hz"] = out_B0
 
     return result

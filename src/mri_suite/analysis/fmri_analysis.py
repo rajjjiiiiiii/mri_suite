@@ -138,8 +138,8 @@ __all__ = [
 # ============================================================================
 # Default QC thresholds (Power et al. 2012)
 # ============================================================================
-FD_THRESHOLD_MM  = 0.5   # framewise displacement (mm)
-DVARS_THRESHOLD  = 1.5   # DVARS (% BOLD signal change)
+FD_THRESHOLD_MM = 0.5  # framewise displacement (mm)
+DVARS_THRESHOLD = 1.5  # DVARS (% BOLD signal change)
 
 # Head radius used to convert rotation (rad) → translation equivalent (mm)
 _HEAD_RADIUS_MM = 50.0
@@ -149,6 +149,7 @@ _HEAD_RADIUS_MM = 50.0
 # I/O helpers  (mirror suite conventions)
 # ============================================================================
 
+
 def _load_image(path: str):
     # all axes: 4-D series keep their volume spacing (TR)
     im, arr, sp, or_ = load_ants(path, dtype=None, all_axes=True)
@@ -157,19 +158,18 @@ def _load_image(path: str):
 
 def _load_json(path: str) -> dict:
     stem = Path(path).name.split(".")[0]
-    jp   = Path(path).parent / f"{stem}.json"
+    jp = Path(path).parent / f"{stem}.json"
     return json.loads(jp.read_text()) if jp.exists() else {}
 
 
 def _save_nifti(arr, spacing, origin, out_path, base_json, overrides) -> None:
     """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
-    save_nifti(arr, out_path, spacing=spacing, origin=origin,
-               sidecar={**base_json, **overrides})
+    save_nifti(arr, out_path, spacing=spacing, origin=origin, sidecar={**base_json, **overrides})
 
 
 def _out(outdir: str, img_path: Path, suffix: str) -> Path:
     stem = img_path.name.split(".")[0]
-    ext  = "." + ".".join(img_path.name.split(".")[1:])
+    ext = "." + ".".join(img_path.name.split(".")[1:])
     return Path(outdir) / f"{stem}{suffix}{ext}"
 
 
@@ -177,8 +177,8 @@ def _out(outdir: str, img_path: Path, suffix: str) -> Path:
 # HRF
 # ============================================================================
 
-def canonical_hrf(tr_s: float, oversampling: int = 16,
-                  duration_s: float = 32.0) -> np.ndarray:
+
+def canonical_hrf(tr_s: float, oversampling: int = 16, duration_s: float = 32.0) -> np.ndarray:
     """
     Double-gamma canonical HRF (Glover 1999 / SPM defaults), sampled at
     tr_s / oversampling resolution and returned at TR resolution.
@@ -197,13 +197,14 @@ def canonical_hrf(tr_s: float, oversampling: int = 16,
     hrf : np.ndarray, shape (ceil(duration_s / tr_s),)
         HRF sampled at TR resolution, peak-normalised to 1.
     """
-    dt    = tr_s / oversampling
-    t     = np.arange(0, duration_s, dt)
+    dt = tr_s / oversampling
+    t = np.arange(0, duration_s, dt)
     # Peak (a1, b1, d1) and undershoot (a2, b2, d2) parameters
     a1, b1, c = 6.0, 1.0, 0.35
-    a2, b2    = 16.0, 1.0
-    h = (t ** (a1 - 1) * np.exp(-t / b1) / (b1 ** a1 * _gamma(a1))
-         - c * t ** (a2 - 1) * np.exp(-t / b2) / (b2 ** a2 * _gamma(a2)))
+    a2, b2 = 16.0, 1.0
+    h = t ** (a1 - 1) * np.exp(-t / b1) / (b1**a1 * _gamma(a1)) - c * t ** (a2 - 1) * np.exp(
+        -t / b2
+    ) / (b2**a2 * _gamma(a2))
     h[t < 0] = 0.0
     # Downsample to TR
     hrf = h[::oversampling]
@@ -213,16 +214,21 @@ def canonical_hrf(tr_s: float, oversampling: int = 16,
 
 def _gamma(n: float) -> float:
     from math import gamma
+
     return gamma(n)
 
 
-def _build_regressor(onsets_s: Sequence[float], durations_s: Sequence[float],
-                     n_vols: int, tr_s: float,
-                     oversampling: int = 16) -> np.ndarray:
+def _build_regressor(
+    onsets_s: Sequence[float],
+    durations_s: Sequence[float],
+    n_vols: int,
+    tr_s: float,
+    oversampling: int = 16,
+) -> np.ndarray:
     """Convolve a stimulus boxcar with the canonical HRF."""
-    dt       = tr_s / oversampling
-    n_fine   = int(np.ceil(n_vols * tr_s / dt)) + int(32.0 / dt)
-    boxcar   = np.zeros(n_fine)
+    dt = tr_s / oversampling
+    n_fine = int(np.ceil(n_vols * tr_s / dt)) + int(32.0 / dt)
+    boxcar = np.zeros(n_fine)
     for onset, dur in zip(onsets_s, durations_s):
         i0 = int(round(onset / dt))
         i1 = int(round((onset + dur) / dt))
@@ -230,12 +236,13 @@ def _build_regressor(onsets_s: Sequence[float], durations_s: Sequence[float],
         i1 = max(0, min(i1, n_fine))
         boxcar[i0:i1] = 1.0
     hrf_fine = np.zeros(n_fine)
-    hrf_len  = int(round(32.0 / dt))
-    t_hrf    = np.arange(hrf_len) * dt
+    hrf_len = int(round(32.0 / dt))
+    t_hrf = np.arange(hrf_len) * dt
     a1, b1, c = 6.0, 1.0, 0.35
-    a2, b2    = 16.0, 1.0
-    h = (t_hrf ** (a1 - 1) * np.exp(-t_hrf / b1) / (b1 ** a1 * _gamma(a1))
-         - c * t_hrf ** (a2 - 1) * np.exp(-t_hrf / b2) / (b2 ** a2 * _gamma(a2)))
+    a2, b2 = 16.0, 1.0
+    h = t_hrf ** (a1 - 1) * np.exp(-t_hrf / b1) / (b1**a1 * _gamma(a1)) - c * t_hrf ** (
+        a2 - 1
+    ) * np.exp(-t_hrf / b2) / (b2**a2 * _gamma(a2))
     h[t_hrf < 0] = 0.0
     hrf_fine[:hrf_len] = h
     convolved = np.convolve(boxcar, hrf_fine, mode="full")[:n_fine]
@@ -253,10 +260,11 @@ def _build_regressor(onsets_s: Sequence[float], durations_s: Sequence[float],
 # Temporal SNR
 # ============================================================================
 
+
 def compute_tsnr(
     bold_image: str,
-    mask:       np.ndarray | None = None,
-    outdir:     str = "./",
+    mask: np.ndarray | None = None,
+    outdir: str = "./",
 ) -> dict:
     """
     Compute the temporal signal-to-noise ratio map.
@@ -288,7 +296,7 @@ def compute_tsnr(
         raise ValueError("bold_image must be a 4-D NIfTI.")
 
     mean_bold = arr.mean(axis=3)
-    std_bold  = arr.std(axis=3)
+    std_bold = arr.std(axis=3)
 
     if mask is None:
         mask = mean_bold > 0
@@ -298,15 +306,20 @@ def compute_tsnr(
     tsnr[~mask] = 0.0
 
     spacing3 = spacing[:3]
-    origin3  = origin[:3]
+    origin3 = origin[:3]
     for arr_out, suffix, desc in [
-        (tsnr,      "-tsnr",      "BOLD tSNR"),
+        (tsnr, "-tsnr", "BOLD tSNR"),
         (mean_bold, "-mean_bold", "BOLD temporal mean"),
-        (std_bold,  "-std_bold",  "BOLD temporal SD"),
+        (std_bold, "-std_bold", "BOLD temporal SD"),
     ]:
-        _save_nifti(arr_out, spacing3, origin3,
-                    _out(outdir, img_path, suffix), base_json,
-                    {"SeriesDescription": desc})
+        _save_nifti(
+            arr_out,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, suffix),
+            base_json,
+            {"SeriesDescription": desc},
+        )
 
     logger.info(f"[tSNR] Median tSNR (brain): {np.median(tsnr[mask]):.1f}")
     return {"tsnr": tsnr, "mean_bold": mean_bold, "std_bold": std_bold}
@@ -316,10 +329,11 @@ def compute_tsnr(
 # Motion estimation, FD, DVARS
 # ============================================================================
 
+
 def estimate_motion(
-    bold_image:   str,
-    reference:    str | None = None,
-    outdir:       str = "./",
+    bold_image: str,
+    reference: str | None = None,
+    outdir: str = "./",
 ) -> dict:
     """
     Estimate rigid-body motion parameters for each volume relative to a
@@ -354,11 +368,11 @@ def estimate_motion(
     if arr.ndim != 4:
         raise ValueError("bold_image must be 4-D.")
 
-    n_vols        = arr.shape[3]
-    spacing3      = spacing[:3]
-    origin3       = origin[:3]
+    n_vols = arr.shape[3]
+    spacing3 = spacing[:3]
+    origin3 = origin[:3]
     motion_params = np.zeros((n_vols, 6), dtype=np.float64)
-    corrected     = np.zeros_like(arr)
+    corrected = np.zeros_like(arr)
 
     # Reference image
     if reference is not None:
@@ -366,7 +380,7 @@ def estimate_motion(
         ref_im = to_ants(ref_arr.astype(np.float32), spacing3, origin3)
     else:
         ref_arr = arr[..., 0]
-        ref_im  = to_ants(ref_arr.astype(np.float32), spacing3, origin3)
+        ref_im = to_ants(ref_arr.astype(np.float32), spacing3, origin3)
 
     corrected[..., 0] = ref_arr
 
@@ -385,44 +399,51 @@ def estimate_motion(
     delta = np.diff(motion_params, axis=0, prepend=motion_params[[0]])
     # Translations already in mm; convert rotations (rad) to mm
     trans_fd = np.abs(delta[:, :3]).sum(axis=1)
-    rot_fd   = np.abs(delta[:, 3:]).sum(axis=1) * _HEAD_RADIUS_MM
-    fd       = trans_fd + rot_fd
+    rot_fd = np.abs(delta[:, 3:]).sum(axis=1) * _HEAD_RADIUS_MM
+    fd = trans_fd + rot_fd
 
     # DVARS — RMS of temporal derivative of the BOLD signal
     brain_mask_flat = ref_arr > ref_arr.mean() * 0.1
-    bold_2d   = corrected.reshape(-1, n_vols)
+    bold_2d = corrected.reshape(-1, n_vols)
     brain_idx = brain_mask_flat.ravel()
-    dvars     = np.zeros(n_vols)
+    dvars = np.zeros(n_vols)
     if n_vols > 1:
-        diff       = np.diff(bold_2d[brain_idx], axis=1)
-        dvars[1:]  = np.sqrt((diff ** 2).mean(axis=0))
+        diff = np.diff(bold_2d[brain_idx], axis=1)
+        dvars[1:] = np.sqrt((diff**2).mean(axis=0))
         mean_signal = bold_2d[brain_idx].mean()
         if mean_signal > 0:
-            dvars = dvars / mean_signal * 100.0   # % signal change
+            dvars = dvars / mean_signal * 100.0  # % signal change
     dvars[0] = dvars[1] if n_vols > 1 else 0.0
 
     n_outliers = int((fd > FD_THRESHOLD_MM).sum())
-    logger.info(f"[Motion] Mean FD={fd.mean():.3f} mm  "
-                f"outliers (FD>{FD_THRESHOLD_MM})={n_outliers}/{n_vols}")
+    logger.info(
+        f"[Motion] Mean FD={fd.mean():.3f} mm  "
+        f"outliers (FD>{FD_THRESHOLD_MM})={n_outliers}/{n_vols}"
+    )
 
     # Save motion parameters
     mp_path = Path(outdir) / f"{img_path.name.split('.')[0]}_motion_params.tsv"
-    header  = "tx_mm\tty_mm\ttz_mm\trx_rad\try_rad\trz_rad\tFD_mm\tDVARS_pct"
-    rows    = np.column_stack([motion_params, fd, dvars])
-    np.savetxt(str(mp_path), rows, delimiter="\t",
-               header=header, comments="", fmt="%.6f")
+    header = "tx_mm\tty_mm\ttz_mm\trx_rad\try_rad\trz_rad\tFD_mm\tDVARS_pct"
+    rows = np.column_stack([motion_params, fd, dvars])
+    np.savetxt(str(mp_path), rows, delimiter="\t", header=header, comments="", fmt="%.6f")
 
     # Save motion-corrected BOLD
     corr_path = _out(outdir, img_path, "-mcf")
-    _save_nifti(corrected, spacing, origin, corr_path, base_json,
-                {"SeriesDescription": "Motion corrected BOLD"})
+    _save_nifti(
+        corrected,
+        spacing,
+        origin,
+        corr_path,
+        base_json,
+        {"SeriesDescription": "Motion corrected BOLD"},
+    )
 
     return {
-        "motion_params":  motion_params,
-        "fd":             fd,
-        "dvars":          dvars,
-        "mean_fd":        float(fd.mean()),
-        "n_outliers":     n_outliers,
+        "motion_params": motion_params,
+        "fd": fd,
+        "dvars": dvars,
+        "mean_fd": float(fd.mean()),
+        "n_outliers": n_outliers,
         "corrected_bold": corrected,
     }
 
@@ -431,13 +452,14 @@ def estimate_motion(
 # Volume scrubbing
 # ============================================================================
 
+
 def scrub_volumes(
-    bold_array:    np.ndarray,
-    fd:            np.ndarray,
-    dvars:         np.ndarray | None = None,
-    fd_thresh:     float = FD_THRESHOLD_MM,
-    dvars_thresh:  float = DVARS_THRESHOLD,
-    min_contiguous: int  = 4,
+    bold_array: np.ndarray,
+    fd: np.ndarray,
+    dvars: np.ndarray | None = None,
+    fd_thresh: float = FD_THRESHOLD_MM,
+    dvars_thresh: float = DVARS_THRESHOLD,
+    min_contiguous: int = 4,
 ) -> dict:
     """
     Mark high-motion volumes for removal or interpolation.
@@ -463,14 +485,14 @@ def scrub_volumes(
         'censored_idx'  : array of censored volume indices
         'clean_bold'    : (x, y, z, T_keep) array with bad vols removed
     """
-    n_vols   = bold_array.shape[3]
-    bad      = fd > fd_thresh
+    n_vols = bold_array.shape[3]
+    bad = fd > fd_thresh
     if dvars is not None:
         bad = bad | (dvars > dvars_thresh)
 
     # Grow: also flag one volume before and after each bad volume
     bad_grown = bad.copy()
-    bad_grown[1:]  |= bad[:-1]
+    bad_grown[1:] |= bad[:-1]
     bad_grown[:-1] |= bad[1:]
 
     keep = ~bad_grown
@@ -488,17 +510,19 @@ def scrub_volumes(
         else:
             i += 1
 
-    n_censored   = int((~keep).sum())
+    n_censored = int((~keep).sum())
     censored_idx = np.where(~keep)[0]
-    clean_bold   = bold_array[..., keep]
+    clean_bold = bold_array[..., keep]
 
-    logger.info(f"[Scrub] Censored {n_censored}/{n_vols} volumes "
-                f"(FD>{fd_thresh}mm or DVARS>{dvars_thresh}%)")
+    logger.info(
+        f"[Scrub] Censored {n_censored}/{n_vols} volumes "
+        f"(FD>{fd_thresh}mm or DVARS>{dvars_thresh}%)"
+    )
     return {
-        "keep_mask":    keep,
-        "n_censored":   n_censored,
+        "keep_mask": keep,
+        "n_censored": n_censored,
         "censored_idx": censored_idx,
-        "clean_bold":   clean_bold,
+        "clean_bold": clean_bold,
     }
 
 
@@ -506,11 +530,12 @@ def scrub_volumes(
 # Nuisance regression
 # ============================================================================
 
+
 def regress_nuisance(
-    bold_array:     np.ndarray,
-    confounds:      np.ndarray,
-    mask:           np.ndarray | None = None,
-    add_intercept:  bool = True,
+    bold_array: np.ndarray,
+    confounds: np.ndarray,
+    mask: np.ndarray | None = None,
+    add_intercept: bool = True,
 ) -> np.ndarray:
     """
     Remove confound time-series from BOLD data via OLS projection.
@@ -534,7 +559,7 @@ def regress_nuisance(
     residual : np.ndarray, shape (x, y, z, T)  — confound-free BOLD
     """
     spatial_shape = bold_array.shape[:3]
-    n_vols        = bold_array.shape[3]
+    n_vols = bold_array.shape[3]
 
     X = confounds.copy()
     if X.ndim == 1:
@@ -545,17 +570,20 @@ def regress_nuisance(
     # Projection matrix: P = I - X (X^T X)^{-1} X^T
     try:
         XtX_inv = np.linalg.pinv(X.T @ X)
-        P       = np.eye(n_vols) - X @ XtX_inv @ X.T
+        P = np.eye(n_vols) - X @ XtX_inv @ X.T
     except np.linalg.LinAlgError:
-        warnings.warn("regress_nuisance: singular confound matrix; "
-                      "returning unmodified BOLD.", UserWarning, stacklevel=2)
+        warnings.warn(
+            "regress_nuisance: singular confound matrix; returning unmodified BOLD.",
+            UserWarning,
+            stacklevel=2,
+        )
         return bold_array.copy()
 
     bold_2d = bold_array.reshape(-1, n_vols)
 
     if mask is not None:
         flat_mask = mask.ravel()
-        residual  = bold_2d.copy()
+        residual = bold_2d.copy()
         residual[flat_mask] = (P @ bold_2d[flat_mask].T).T
     else:
         residual = (P @ bold_2d.T).T
@@ -567,13 +595,14 @@ def regress_nuisance(
 # Temporal bandpass / highpass filter
 # ============================================================================
 
+
 def bandpass_filter(
     bold_array: np.ndarray,
-    tr_s:       float,
-    low_hz:     float = 0.01,
-    high_hz:    float = 0.10,
-    mask:       np.ndarray | None = None,
-    order:      int = 4,
+    tr_s: float,
+    low_hz: float = 0.01,
+    high_hz: float = 0.10,
+    mask: np.ndarray | None = None,
+    order: int = 4,
 ) -> np.ndarray:
     """
     Apply a zero-phase Butterworth bandpass filter along the time axis.
@@ -598,7 +627,7 @@ def bandpass_filter(
     -------
     filtered : np.ndarray, shape (x, y, z, T)
     """
-    fs      = 1.0 / tr_s
+    fs = 1.0 / tr_s
     nyquist = fs / 2.0
 
     if low_hz is not None and low_hz >= nyquist:
@@ -608,20 +637,20 @@ def bandpass_filter(
 
     if low_hz is not None and high_hz is not None:
         btype = "bandpass"
-        Wn    = [low_hz / nyquist, high_hz / nyquist]
+        Wn = [low_hz / nyquist, high_hz / nyquist]
     elif low_hz is not None:
         btype = "highpass"
-        Wn    = low_hz / nyquist
+        Wn = low_hz / nyquist
     else:
         btype = "lowpass"
-        Wn    = high_hz / nyquist
+        Wn = high_hz / nyquist
 
     b, a = sp_signal.butter(order, Wn, btype=btype)
 
     spatial_shape = bold_array.shape[:3]
-    n_vols        = bold_array.shape[3]
-    bold_2d       = bold_array.reshape(-1, n_vols).astype(np.float64)
-    filtered_2d   = bold_2d.copy()
+    n_vols = bold_array.shape[3]
+    bold_2d = bold_array.reshape(-1, n_vols).astype(np.float64)
+    filtered_2d = bold_2d.copy()
 
     if mask is not None:
         idx = mask.ravel()
@@ -630,8 +659,7 @@ def bandpass_filter(
 
     padlen = min(3 * max(len(a), len(b)), n_vols - 1)
     for i in np.where(idx)[0]:
-        filtered_2d[i] = sp_signal.filtfilt(b, a, bold_2d[i],
-                                             padlen=padlen)
+        filtered_2d[i] = sp_signal.filtfilt(b, a, bold_2d[i], padlen=padlen)
 
     return filtered_2d.reshape(spatial_shape + (n_vols,)).astype(np.float32)
 
@@ -640,14 +668,15 @@ def bandpass_filter(
 # ALFF / fALFF
 # ============================================================================
 
+
 def compute_alff(
     bold_array: np.ndarray,
-    tr_s:       float,
-    mask:       np.ndarray | None = None,
-    low_hz:     float = 0.01,
-    high_hz:    float = 0.10,
-    outdir:     str | None = None,
-    bold_path:  str | None = None,
+    tr_s: float,
+    mask: np.ndarray | None = None,
+    low_hz: float = 0.01,
+    high_hz: float = 0.10,
+    outdir: str | None = None,
+    bold_path: str | None = None,
 ) -> dict:
     """
     Compute ALFF (amplitude of low-frequency fluctuations) and fALFF.
@@ -674,42 +703,52 @@ def compute_alff(
         'falff' : (x, y, z) fALFF map
     """
     spatial_shape = bold_array.shape[:3]
-    n_vols        = bold_array.shape[3]
+    n_vols = bold_array.shape[3]
 
     if mask is None:
         mask = bold_array.mean(axis=3) > 0
 
-    freqs    = np.fft.rfftfreq(n_vols, d=tr_s)
+    freqs = np.fft.rfftfreq(n_vols, d=tr_s)
     band_idx = (freqs >= low_hz) & (freqs <= high_hz)
 
-    bold_2d  = bold_array.reshape(-1, n_vols).astype(np.float64)
+    bold_2d = bold_array.reshape(-1, n_vols).astype(np.float64)
     flat_idx = mask.ravel()
 
-    alff_flat  = np.zeros(bold_2d.shape[0], dtype=np.float32)
+    alff_flat = np.zeros(bold_2d.shape[0], dtype=np.float32)
     falff_flat = np.zeros(bold_2d.shape[0], dtype=np.float32)
 
     for i in np.where(flat_idx)[0]:
-        spec        = np.abs(np.fft.rfft(bold_2d[i]))
+        spec = np.abs(np.fft.rfft(bold_2d[i]))
         alff_flat[i] = spec[band_idx].mean() if band_idx.any() else 0.0
-        total        = spec.mean()
+        total = spec.mean()
         falff_flat[i] = alff_flat[i] / total if total > 0 else 0.0
 
-    alff_map  = alff_flat.reshape(spatial_shape)
+    alff_map = alff_flat.reshape(spatial_shape)
     falff_map = falff_flat.reshape(spatial_shape)
 
     if outdir is not None and bold_path is not None:
         os.makedirs(outdir, exist_ok=True)
-        img_path  = Path(bold_path)
+        img_path = Path(bold_path)
         _, _, spacing, origin = _load_image(bold_path)
         base_json = _load_json(bold_path)
-        spacing3  = spacing[:3]
-        origin3   = origin[:3]
-        _save_nifti(alff_map,  spacing3, origin3,
-                    _out(outdir, img_path, "-alff"),  base_json,
-                    {"SeriesDescription": "ALFF"})
-        _save_nifti(falff_map, spacing3, origin3,
-                    _out(outdir, img_path, "-falff"), base_json,
-                    {"SeriesDescription": "fALFF"})
+        spacing3 = spacing[:3]
+        origin3 = origin[:3]
+        _save_nifti(
+            alff_map,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, "-alff"),
+            base_json,
+            {"SeriesDescription": "ALFF"},
+        )
+        _save_nifti(
+            falff_map,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, "-falff"),
+            base_json,
+            {"SeriesDescription": "fALFF"},
+        )
 
     return {"alff": alff_map, "falff": falff_map}
 
@@ -718,17 +757,18 @@ def compute_alff(
 # Regional Homogeneity (ReHo)
 # ============================================================================
 
+
 def _get_neighbors(x: int, y: int, z: int, shape: tuple, nn: int) -> list[tuple]:
     """Return indices of NN-connected neighbours of (x,y,z) within shape."""
     nx, ny, nz = shape
-    neighbors  = [(x, y, z)]
+    neighbors = [(x, y, z)]
     for dx in (-1, 0, 1):
         for dy in (-1, 0, 1):
             for dz in (-1, 0, 1):
                 if dx == dy == dz == 0:
                     continue
                 n_nonzero = (dx != 0) + (dy != 0) + (dz != 0)
-                if nn == 6  and n_nonzero > 1:
+                if nn == 6 and n_nonzero > 1:
                     continue
                 if nn == 18 and n_nonzero > 2:
                     continue
@@ -748,25 +788,26 @@ def _kendall_w(data: np.ndarray) -> float:
         return 0.0
     # Rank each row
     from scipy.stats import rankdata
+
     ranked = np.array([rankdata(row) for row in data])  # (K, T)
-    R      = ranked.sum(axis=0)                          # column rank sums (T,)
-    R_bar  = R.mean()
-    S      = ((R - R_bar) ** 2).sum()
+    R = ranked.sum(axis=0)  # column rank sums (T,)
+    R_bar = R.mean()
+    S = ((R - R_bar) ** 2).sum()
     # Tie correction
     C = 0.0
     for row in ranked:
         _, counts = np.unique(row, return_counts=True)
-        C += np.sum(counts ** 3 - counts)
-    denom = K ** 2 * (T ** 3 - T) - K * C
+        C += np.sum(counts**3 - counts)
+    denom = K**2 * (T**3 - T) - K * C
     return 12.0 * S / denom if denom > 0 else 0.0
 
 
 def compute_reho(
     bold_array: np.ndarray,
-    mask:       np.ndarray | None = None,
-    nn:         int = 27,
-    outdir:     str | None = None,
-    bold_path:  str | None = None,
+    mask: np.ndarray | None = None,
+    nn: int = 27,
+    outdir: str | None = None,
+    bold_path: str | None = None,
 ) -> dict:
     """
     Compute Regional Homogeneity (ReHo) — Kendall's W over a voxel's
@@ -793,7 +834,7 @@ def compute_reho(
 
     # Map nn choice to actual connectivity value used by _get_neighbors
     nn_map = {7: 6, 19: 18, 27: 26}
-    conn   = nn_map.get(nn, 26)
+    conn = nn_map.get(nn, 26)
 
     reho_map = np.zeros(spatial_shape, dtype=np.float32)
     nx, ny, nz = spatial_shape
@@ -802,10 +843,11 @@ def compute_reho(
     logger.info(f"[ReHo] Computing Kendall's W for {len(voxels):,} voxels …")
 
     from tqdm import tqdm
-    for (x, y, z) in tqdm(voxels, desc="ReHo", leave=False):
-        nbrs  = _get_neighbors(x, y, z, spatial_shape, conn)
+
+    for x, y, z in tqdm(voxels, desc="ReHo", leave=False):
+        nbrs = _get_neighbors(x, y, z, spatial_shape, conn)
         # Only include neighbours inside the mask
-        nbrs  = [(xi, yi, zi) for xi, yi, zi in nbrs if mask[xi, yi, zi]]
+        nbrs = [(xi, yi, zi) for xi, yi, zi in nbrs if mask[xi, yi, zi]]
         if len(nbrs) < 2:
             continue
         data = np.array([bold_array[xi, yi, zi] for xi, yi, zi in nbrs])
@@ -813,12 +855,17 @@ def compute_reho(
 
     if outdir is not None and bold_path is not None:
         os.makedirs(outdir, exist_ok=True)
-        img_path  = Path(bold_path)
+        img_path = Path(bold_path)
         _, _, spacing, origin = _load_image(bold_path)
         base_json = _load_json(bold_path)
-        _save_nifti(reho_map, spacing[:3], origin[:3],
-                    _out(outdir, img_path, "-reho"), base_json,
-                    {"SeriesDescription": "ReHo (Kendall W)"})
+        _save_nifti(
+            reho_map,
+            spacing[:3],
+            origin[:3],
+            _out(outdir, img_path, "-reho"),
+            base_json,
+            {"SeriesDescription": "ReHo (Kendall W)"},
+        )
 
     return {"reho": reho_map}
 
@@ -827,11 +874,12 @@ def compute_reho(
 # Seed-based functional connectivity
 # ============================================================================
 
+
 def seed_correlation(
     bold_array: np.ndarray,
-    seed_mask:  np.ndarray,
-    mask:       np.ndarray | None = None,
-    fisher_z:   bool = True,
+    seed_mask: np.ndarray,
+    mask: np.ndarray | None = None,
+    fisher_z: bool = True,
 ) -> dict:
     """
     Compute a whole-brain seed-based functional connectivity map.
@@ -865,16 +913,16 @@ def seed_correlation(
     if seed_std == 0:
         raise ValueError("Seed region has zero variance.")
 
-    bold_2d   = bold_array.reshape(-1, bold_array.shape[3]).astype(np.float64)
+    bold_2d = bold_array.reshape(-1, bold_array.shape[3]).astype(np.float64)
     flat_mask = mask.ravel()
 
     # Demean voxel time-series
-    vox_data  = bold_2d[flat_mask]
-    vox_data  -= vox_data.mean(axis=1, keepdims=True)
-    vox_std    = vox_data.std(axis=1)
+    vox_data = bold_2d[flat_mask]
+    vox_data -= vox_data.mean(axis=1, keepdims=True)
+    vox_std = vox_data.std(axis=1)
 
-    n_vols    = bold_array.shape[3]
-    r_vals    = np.zeros(bold_2d.shape[0], dtype=np.float32)
+    n_vols = bold_array.shape[3]
+    r_vals = np.zeros(bold_2d.shape[0], dtype=np.float32)
 
     valid = vox_std > 0
     r_vals[flat_mask] = np.where(
@@ -900,14 +948,15 @@ def seed_correlation(
 # First-level task GLM
 # ============================================================================
 
+
 def glm_first_level(
-    bold_image:  str,
-    events:      list[dict],
-    tr_s:        float,
-    confounds:   np.ndarray | None = None,
-    mask:        np.ndarray | None = None,
-    ar1_whiten:  bool = True,
-    outdir:      str = "./",
+    bold_image: str,
+    events: list[dict],
+    tr_s: float,
+    confounds: np.ndarray | None = None,
+    mask: np.ndarray | None = None,
+    ar1_whiten: bool = True,
+    outdir: str = "./",
     hrf_oversampling: int = 16,
 ) -> dict:
     """
@@ -966,10 +1015,9 @@ def glm_first_level(
 
     for cond in conditions:
         cond_events = [e for e in events if e["condition"] == cond]
-        onsets    = [e["onset_s"]   for e in cond_events]
+        onsets = [e["onset_s"] for e in cond_events]
         durations = [e["duration_s"] for e in cond_events]
-        reg = _build_regressor(onsets, durations, n_vols, tr_s,
-                               hrf_oversampling)
+        reg = _build_regressor(onsets, durations, n_vols, tr_s, hrf_oversampling)
         X_cols.append(reg)
         col_names.append(cond)
         regressors[cond] = len(X_cols) - 1
@@ -995,58 +1043,57 @@ def glm_first_level(
 
     # ── Fit GLM ─────────────────────────────────────────────────────────────
     spatial_shape = arr.shape[:3]
-    flat_mask  = mask.ravel()
-    bold_2d    = arr.reshape(-1, n_vols).astype(np.float64)
+    flat_mask = mask.ravel()
+    bold_2d = arr.reshape(-1, n_vols).astype(np.float64)
 
     Y = bold_2d[flat_mask].T  # (T, V)
 
     if ar1_whiten:
         # Two-pass: estimate AR(1) from OLS residuals, then whiten
         XtX_inv = np.linalg.pinv(X.T @ X)
-        beta_ols = XtX_inv @ X.T @ Y          # (n_cols, V)
-        resid    = Y - X @ beta_ols            # (T, V)
+        beta_ols = XtX_inv @ X.T @ Y  # (n_cols, V)
+        resid = Y - X @ beta_ols  # (T, V)
         # AR(1) coefficient per voxel: rho = cov(e_t, e_{t-1}) / var(e)
-        rho = (resid[1:] * resid[:-1]).mean(axis=0) / \
-              (resid ** 2).mean(axis=0).clip(1e-12)
+        rho = (resid[1:] * resid[:-1]).mean(axis=0) / (resid**2).mean(axis=0).clip(1e-12)
         rho = np.clip(rho, -0.99, 0.99)
 
         # Whiten: Y_w = Y[1:] - rho*Y[:-1]
-        rho_diag = rho[np.newaxis, :]          # (1, V)
-        Y_w = Y[1:] - rho_diag * Y[:-1]       # (T-1, V)
+        rho_diag = rho[np.newaxis, :]  # (1, V)
+        Y_w = Y[1:] - rho_diag * Y[:-1]  # (T-1, V)
         # Whiten X once using mean rho across voxels for the design (standard)
         rho_mean = float(rho.mean())
         X_w_mean = X[1:] - rho_mean * X[:-1]  # (T-1, n_cols)
 
         XwtXw_inv = np.linalg.pinv(X_w_mean.T @ X_w_mean)
-        beta      = XwtXw_inv @ X_w_mean.T @ Y_w  # (n_cols, V)
-        resid_w   = Y_w - X_w_mean @ beta
-        df        = Y_w.shape[0] - n_cols
+        beta = XwtXw_inv @ X_w_mean.T @ Y_w  # (n_cols, V)
+        resid_w = Y_w - X_w_mean @ beta
+        df = Y_w.shape[0] - n_cols
     else:
         XtX_inv = np.linalg.pinv(X.T @ X)
-        beta    = XtX_inv @ X.T @ Y     # (n_cols, V)
-        resid   = Y - X @ beta
-        df      = n_vols - n_cols
+        beta = XtX_inv @ X.T @ Y  # (n_cols, V)
+        resid = Y - X @ beta
+        df = n_vols - n_cols
         XwtXw_inv = XtX_inv
         resid_w = resid
 
     # Residual variance
-    sigma2 = (resid_w ** 2).sum(axis=0) / max(df, 1)  # (V,)
+    sigma2 = (resid_w**2).sum(axis=0) / max(df, 1)  # (V,)
 
     # ── Build output maps ────────────────────────────────────────────────────
     beta_maps = {}
-    t_maps    = {}
-    z_maps    = {}
-    spacing3  = spacing[:3]
-    origin3   = origin[:3]
+    t_maps = {}
+    z_maps = {}
+    spacing3 = spacing[:3]
+    origin3 = origin[:3]
 
     for cond in conditions:
         col_idx = regressors[cond]
-        c_vec   = np.zeros(n_cols)
+        c_vec = np.zeros(n_cols)
         c_vec[col_idx] = 1.0  # simple contrast: [0...1...0]
 
         # t = c^T beta / sqrt(sigma^2 * c^T (X^T X)^{-1} c)
-        c_var  = float(c_vec @ XwtXw_inv @ c_vec)
-        se     = np.sqrt(sigma2 * c_var).clip(1e-12)
+        c_var = float(c_vec @ XwtXw_inv @ c_vec)
+        se = np.sqrt(sigma2 * c_var).clip(1e-12)
         t_vals = (c_vec @ beta) / se  # (V,)
 
         # Convert t → Z via the t-distribution CDF (handles large values safely)
@@ -1061,44 +1108,60 @@ def glm_first_level(
 
         # Fill spatial maps
         beta_flat = np.zeros(flat_mask.shape[0], dtype=np.float32)
-        t_flat    = np.zeros_like(beta_flat)
-        z_flat    = np.zeros_like(beta_flat)
+        t_flat = np.zeros_like(beta_flat)
+        z_flat = np.zeros_like(beta_flat)
         beta_flat[flat_mask] = (c_vec @ beta).astype(np.float32)
-        t_flat[flat_mask]    = t_vals.astype(np.float32)
-        z_flat[flat_mask]    = z_vals.astype(np.float32)
+        t_flat[flat_mask] = t_vals.astype(np.float32)
+        z_flat[flat_mask] = z_vals.astype(np.float32)
 
         beta_map = beta_flat.reshape(spatial_shape)
-        t_map    = t_flat.reshape(spatial_shape)
-        z_map    = z_flat.reshape(spatial_shape)
+        t_map = t_flat.reshape(spatial_shape)
+        z_map = z_flat.reshape(spatial_shape)
 
         beta_maps[cond] = beta_map
-        t_maps[cond]    = t_map
-        z_maps[cond]    = z_map
+        t_maps[cond] = t_map
+        z_maps[cond] = z_map
 
         safe_cond = cond.replace(" ", "_")
-        _save_nifti(beta_map, spacing3, origin3,
-                    _out(outdir, img_path, f"-{safe_cond}_beta"), base_json,
-                    {"SeriesDescription": f"GLM beta: {cond}"})
-        _save_nifti(t_map, spacing3, origin3,
-                    _out(outdir, img_path, f"-{safe_cond}_tstat"), base_json,
-                    {"SeriesDescription": f"GLM t-stat: {cond}"})
-        _save_nifti(z_map, spacing3, origin3,
-                    _out(outdir, img_path, f"-{safe_cond}_zstat"), base_json,
-                    {"SeriesDescription": f"GLM Z-stat: {cond}"})
+        _save_nifti(
+            beta_map,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, f"-{safe_cond}_beta"),
+            base_json,
+            {"SeriesDescription": f"GLM beta: {cond}"},
+        )
+        _save_nifti(
+            t_map,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, f"-{safe_cond}_tstat"),
+            base_json,
+            {"SeriesDescription": f"GLM t-stat: {cond}"},
+        )
+        _save_nifti(
+            z_map,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, f"-{safe_cond}_zstat"),
+            base_json,
+            {"SeriesDescription": f"GLM Z-stat: {cond}"},
+        )
         logger.info(f"[GLM] {cond}: max Z = {z_map[mask].max():.2f}")
 
     return {
-        "beta_maps":     beta_maps,
-        "t_maps":        t_maps,
-        "z_maps":        z_maps,
+        "beta_maps": beta_maps,
+        "t_maps": t_maps,
+        "z_maps": z_maps,
         "design_matrix": X,
-        "conditions":    conditions,
+        "conditions": conditions,
     }
 
 
 # ============================================================================
 # Convenience pipeline class
 # ============================================================================
+
 
 class BOLDPreprocessor:
     """
@@ -1142,37 +1205,37 @@ class BOLDPreprocessor:
 
     def __init__(
         self,
-        bold_image:  str,
-        tr_s:        float,
-        outdir:      str = "./",
-        wm_mask:     str | None = None,
-        csf_mask:    str | None = None,
-        brain_mask:  str | None = None,
-        do_motion:   bool = True,
-        do_scrub:    bool = True,
-        do_regress:  bool = True,
-        do_filter:   bool = True,
+        bold_image: str,
+        tr_s: float,
+        outdir: str = "./",
+        wm_mask: str | None = None,
+        csf_mask: str | None = None,
+        brain_mask: str | None = None,
+        do_motion: bool = True,
+        do_scrub: bool = True,
+        do_regress: bool = True,
+        do_filter: bool = True,
         include_global_signal: bool = False,
-        fd_thresh:   float = FD_THRESHOLD_MM,
+        fd_thresh: float = FD_THRESHOLD_MM,
         dvars_thresh: float = DVARS_THRESHOLD,
-        low_hz:      float = 0.01,
-        high_hz:     float = 0.10,
+        low_hz: float = 0.01,
+        high_hz: float = 0.10,
     ):
-        self.bold_image  = bold_image
-        self.tr_s        = tr_s
-        self.outdir      = outdir
-        self.wm_mask     = wm_mask
-        self.csf_mask    = csf_mask
-        self.brain_mask  = brain_mask
-        self.do_motion   = do_motion
-        self.do_scrub    = do_scrub
-        self.do_regress  = do_regress
-        self.do_filter   = do_filter
-        self.include_gs  = include_global_signal
-        self.fd_thresh   = fd_thresh
+        self.bold_image = bold_image
+        self.tr_s = tr_s
+        self.outdir = outdir
+        self.wm_mask = wm_mask
+        self.csf_mask = csf_mask
+        self.brain_mask = brain_mask
+        self.do_motion = do_motion
+        self.do_scrub = do_scrub
+        self.do_regress = do_regress
+        self.do_filter = do_filter
+        self.include_gs = include_global_signal
+        self.fd_thresh = fd_thresh
         self.dvars_thresh = dvars_thresh
-        self.low_hz      = low_hz
-        self.high_hz     = high_hz
+        self.low_hz = low_hz
+        self.high_hz = high_hz
 
     def run(self) -> dict:
         """
@@ -1202,25 +1265,25 @@ class BOLDPreprocessor:
             brain_mask = arr.mean(axis=3) > arr.mean() * 0.1
 
         # 1. Motion correction
-        fd    = np.zeros(arr.shape[3])
+        fd = np.zeros(arr.shape[3])
         dvars = np.zeros(arr.shape[3])
         if self.do_motion:
             motion_dir = os.path.join(self.outdir, "motion")
             mot = estimate_motion(self.bold_image, outdir=motion_dir)
-            arr   = mot["corrected_bold"]
-            fd    = mot["fd"]
+            arr = mot["corrected_bold"]
+            fd = mot["fd"]
             dvars = mot["dvars"]
 
         # 2. Scrubbing
         keep_mask = np.ones(arr.shape[3], dtype=bool)
         if self.do_scrub:
-            scrub = scrub_volumes(arr, fd, dvars,
-                                  fd_thresh=self.fd_thresh,
-                                  dvars_thresh=self.dvars_thresh)
-            arr       = scrub["clean_bold"]
+            scrub = scrub_volumes(
+                arr, fd, dvars, fd_thresh=self.fd_thresh, dvars_thresh=self.dvars_thresh
+            )
+            arr = scrub["clean_bold"]
             keep_mask = scrub["keep_mask"]
-            fd        = fd[keep_mask]
-            dvars     = dvars[keep_mask]
+            fd = fd[keep_mask]
+            dvars = dvars[keep_mask]
 
         # 3. Nuisance regression
         if self.do_regress:
@@ -1229,13 +1292,13 @@ class BOLDPreprocessor:
             if self.wm_mask is not None:
                 _, wm_arr, _, _ = _load_image(self.wm_mask)
                 wm_mask = wm_arr.astype(bool)
-                wm_ts   = arr[wm_mask].mean(axis=0)
+                wm_ts = arr[wm_mask].mean(axis=0)
                 confound_cols.append(wm_ts)
 
             if self.csf_mask is not None:
                 _, csf_arr, _, _ = _load_image(self.csf_mask)
                 csf_mask = csf_arr.astype(bool)
-                csf_ts   = arr[csf_mask].mean(axis=0)
+                csf_ts = arr[csf_mask].mean(axis=0)
                 confound_cols.append(csf_ts)
 
             if self.include_gs:
@@ -1243,11 +1306,13 @@ class BOLDPreprocessor:
                 confound_cols.append(gs_ts)
 
             # Motion params from file if available, otherwise zeros
-            mp_path = Path(self.outdir) / "motion" / \
-                f"{Path(self.bold_image).name.split('.')[0]}_motion_params.tsv"
+            mp_path = (
+                Path(self.outdir)
+                / "motion"
+                / f"{Path(self.bold_image).name.split('.')[0]}_motion_params.tsv"
+            )
             if self.do_motion and mp_path.exists():
-                mp_all  = np.loadtxt(str(mp_path), delimiter="\t",
-                                     skiprows=1)[:, :6]
+                mp_all = np.loadtxt(str(mp_path), delimiter="\t", skiprows=1)[:, :6]
                 mp_keep = mp_all[keep_mask]
                 for c in range(6):
                     confound_cols.append(mp_keep[:, c])
@@ -1258,27 +1323,28 @@ class BOLDPreprocessor:
 
         # 4. Bandpass filter
         if self.do_filter:
-            arr = bandpass_filter(arr, self.tr_s,
-                                  low_hz=self.low_hz,
-                                  high_hz=self.high_hz,
-                                  mask=brain_mask)
+            arr = bandpass_filter(
+                arr, self.tr_s, low_hz=self.low_hz, high_hz=self.high_hz, mask=brain_mask
+            )
 
         # tSNR of cleaned BOLD
-        mean_b  = arr.mean(axis=3)
-        std_b   = arr.std(axis=3)
+        mean_b = arr.mean(axis=3)
+        std_b = arr.std(axis=3)
         with np.errstate(divide="ignore", invalid="ignore"):
             tsnr = np.where(std_b > 0, mean_b / std_b, 0.0)
         tsnr[~brain_mask] = 0.0
 
-        logger.info(f"[BOLDPreprocessor] Done. "
-                    f"Median tSNR={np.median(tsnr[brain_mask]):.1f}  "
-                    f"Volumes remaining={arr.shape[3]}")
+        logger.info(
+            f"[BOLDPreprocessor] Done. "
+            f"Median tSNR={np.median(tsnr[brain_mask]):.1f}  "
+            f"Volumes remaining={arr.shape[3]}"
+        )
 
         return {
-            "clean_bold":  arr,
-            "brain_mask":  brain_mask,
-            "fd":          fd,
-            "dvars":       dvars,
-            "scrub_mask":  keep_mask,
-            "tsnr":        tsnr,
+            "clean_bold": arr,
+            "brain_mask": brain_mask,
+            "fd": fd,
+            "dvars": dvars,
+            "scrub_mask": keep_mask,
+            "tsnr": tsnr,
         }

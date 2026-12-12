@@ -87,9 +87,11 @@ __all__ = [
 # I/O helpers
 # ============================================================================
 
+
 def _load_image(path: str) -> np.ndarray:
     """Load a NIfTI image via ANTs and return a float32 numpy array."""
     import ants  # lazy import — only needed when loading from disk
+
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
@@ -104,6 +106,7 @@ def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> No
 # ============================================================================
 # Dataclass
 # ============================================================================
+
 
 @dataclass
 class LongitudinalResult:
@@ -133,6 +136,7 @@ class LongitudinalResult:
 # ============================================================================
 # Percent change
 # ============================================================================
+
 
 def compute_percent_change(
     baseline: np.ndarray,
@@ -200,8 +204,8 @@ def compute_percent_change(
         float(np.mean(pct_change)),
     )
     return {
-        "pct_change":    pct_change.astype(np.float32),
-        "abs_change":    abs_change.astype(np.float32),
+        "pct_change": pct_change.astype(np.float32),
+        "abs_change": abs_change.astype(np.float32),
         "baseline_mean": baseline_mean,
         "followup_mean": followup_mean,
     }
@@ -210,6 +214,7 @@ def compute_percent_change(
 # ============================================================================
 # Z-score change
 # ============================================================================
+
 
 def compute_zscore_change(
     change_map: np.ndarray,
@@ -246,9 +251,9 @@ def compute_zscore_change(
         ``abnormal_mask``  — np.ndarray bool (x, y, z), True where |Z| > 2.
         ``mean_z_in_mask`` — float, mean Z inside *mask* (or globally).
     """
-    change_map      = np.asarray(change_map,      dtype=np.float64)
-    normative_mean  = np.asarray(normative_mean,  dtype=np.float64)
-    normative_std   = np.asarray(normative_std,   dtype=np.float64)
+    change_map = np.asarray(change_map, dtype=np.float64)
+    normative_mean = np.asarray(normative_mean, dtype=np.float64)
+    normative_std = np.asarray(normative_std, dtype=np.float64)
 
     if not (change_map.shape == normative_mean.shape == normative_std.shape):
         raise ValueError(
@@ -278,8 +283,8 @@ def compute_zscore_change(
         int(np.sum(abnormal_mask)),
     )
     return {
-        "z_map":          z_map.astype(np.float32),
-        "abnormal_mask":  abnormal_mask,
+        "z_map": z_map.astype(np.float32),
+        "abnormal_mask": abnormal_mask,
         "mean_z_in_mask": mean_z_in_mask,
     }
 
@@ -287,6 +292,7 @@ def compute_zscore_change(
 # ============================================================================
 # Annualised rate of change
 # ============================================================================
+
 
 def compute_annualised_rate(
     baseline: np.ndarray,
@@ -338,7 +344,7 @@ def compute_annualised_rate(
         )
 
     interval_years = interval_days / 365.25
-    annual_rate    = (followup - baseline) / interval_years
+    annual_rate = (followup - baseline) / interval_years
     annual_rate_pct = annual_rate / (np.abs(baseline) + epsilon) * 100.0
 
     logger.info(
@@ -347,15 +353,16 @@ def compute_annualised_rate(
         float(np.mean(annual_rate)),
     )
     return {
-        "annual_rate":     annual_rate.astype(np.float32),
+        "annual_rate": annual_rate.astype(np.float32),
         "annual_rate_pct": annual_rate_pct.astype(np.float32),
-        "interval_years":  interval_years,
+        "interval_years": interval_years,
     }
 
 
 # ============================================================================
 # Jacobian determinant
 # ============================================================================
+
 
 def compute_jacobian_determinant(
     warp_field: np.ndarray,
@@ -396,9 +403,7 @@ def compute_jacobian_determinant(
     warp_field = np.asarray(warp_field, dtype=np.float64)
 
     if warp_field.ndim != 4 or warp_field.shape[3] != 3:
-        raise ValueError(
-            f"warp_field must have shape (x, y, z, 3); got {warp_field.shape}."
-        )
+        raise ValueError(f"warp_field must have shape (x, y, z, 3); got {warp_field.shape}.")
 
     dx, dy, dz = float(voxel_size_mm[0]), float(voxel_size_mm[1]), float(voxel_size_mm[2])
 
@@ -434,7 +439,7 @@ def compute_jacobian_determinant(
         + J13 * (J21 * J32 - J22 * J31)
     )
 
-    fold_mask      = jacobian <= 0.0
+    fold_mask = jacobian <= 0.0
     expansion_mask = jacobian > 1.0
 
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -446,16 +451,14 @@ def compute_jacobian_determinant(
 
     n_folds = int(np.sum(fold_mask))
     if n_folds > 0:
-        logger.warning(
-            "Jacobian: %d voxels with J <= 0 (registration folds).", n_folds
-        )
+        logger.warning("Jacobian: %d voxels with J <= 0 (registration folds).", n_folds)
     else:
         logger.info("Jacobian determinant computed; no folds detected.")
 
     return {
-        "jacobian":       jacobian.astype(np.float32),
-        "log_jacobian":   log_jacobian.astype(np.float32),
-        "fold_mask":      fold_mask,
+        "jacobian": jacobian.astype(np.float32),
+        "log_jacobian": log_jacobian.astype(np.float32),
+        "fold_mask": fold_mask,
         "expansion_mask": expansion_mask,
     }
 
@@ -463,6 +466,7 @@ def compute_jacobian_determinant(
 # ============================================================================
 # ROI summary
 # ============================================================================
+
 
 def longitudinal_roi_summary(
     baseline_map: np.ndarray,
@@ -515,12 +519,12 @@ def longitudinal_roi_summary(
             logger.warning("ROI '%s' has no active voxels; recording NaN.", roi_name)
             results.append(
                 {
-                    "roi":           roi_name,
+                    "roi": roi_name,
                     "baseline_mean": float("nan"),
                     "followup_mean": float("nan"),
-                    "abs_change":    float("nan"),
-                    "pct_change":    float("nan"),
-                    "annual_rate":   float("nan"),
+                    "abs_change": float("nan"),
+                    "pct_change": float("nan"),
+                    "annual_rate": float("nan"),
                 }
             )
             continue
@@ -533,17 +537,20 @@ def longitudinal_roi_summary(
 
         results.append(
             {
-                "roi":           roi_name,
+                "roi": roi_name,
                 "baseline_mean": b_mean,
                 "followup_mean": f_mean,
-                "abs_change":    abs_ch,
-                "pct_change":    pct_ch,
-                "annual_rate":   ann_rt,
+                "abs_change": abs_ch,
+                "pct_change": pct_ch,
+                "annual_rate": ann_rt,
             }
         )
         logger.debug(
             "ROI '%s': baseline=%.4f followup=%.4f pct_change=%.2f%%",
-            roi_name, b_mean, f_mean, pct_ch,
+            roi_name,
+            b_mean,
+            f_mean,
+            pct_ch,
         )
 
     logger.info("ROI summary complete; %d ROIs processed.", len(results))

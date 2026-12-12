@@ -17,11 +17,12 @@ logger = logging.getLogger(__name__)
 # 1.  Brain extraction (skull stripping)
 # ============================================================================
 
+
 def segment_brain(
-    image:    str,
-    modality: str        = "t1",
-    outdir:   str | None = None,
-    verbose:  bool       = False,
+    image: str,
+    modality: str = "t1",
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Deep learning brain extraction via ANTsPyNet.
@@ -66,40 +67,39 @@ def segment_brain(
     logger.info(f"[BrainExtraction] modality={modality}: {Path(image).name} …")
     prob = apn.brain_extraction(im, modality=modality, verbose=verbose)
 
-    prob_arr  = prob.numpy().astype(np.float32)
-    mask_arr  = (prob_arr > 0.5).astype(bool)
-    masked    = arr * mask_arr
+    prob_arr = prob.numpy().astype(np.float32)
+    mask_arr = (prob_arr > 0.5).astype(bool)
+    masked = arr * mask_arr
 
     result = {
-        "brain_mask":      mask_arr,
-        "masked_image":    masked,
+        "brain_mask": mask_arr,
+        "masked_image": masked,
         "probability_map": prob_arr,
-        "mask_path":       None,
-        "masked_path":     None,
+        "mask_path": None,
+        "masked_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-brain_extraction", "Modality": modality}
-        result["mask_path"]   = _save(
-            mask_arr.astype(np.float32), sp, or_,
-            _out(outdir, image, "brain_mask"), meta
+        result["mask_path"] = _save(
+            mask_arr.astype(np.float32), sp, or_, _out(outdir, image, "brain_mask"), meta
         )
-        result["masked_path"] = _save(
-            masked, sp, or_,
-            _out(outdir, image, "brain_masked"), meta
-        )
+        result["masked_path"] = _save(masked, sp, or_, _out(outdir, image, "brain_masked"), meta)
         logger.info(f"  Mask       → {Path(result['mask_path']).name}")
         logger.info(f"  Masked img → {Path(result['masked_path']).name}")
 
-    logger.info(f"  Brain voxels: {mask_arr.sum():,}  "
-          f"({100*mask_arr.sum()/mask_arr.size:.1f}% of FOV)")
+    logger.info(
+        f"  Brain voxels: {mask_arr.sum():,}  ({100 * mask_arr.sum() / mask_arr.size:.1f}% of FOV)"
+    )
     return result
+
 
 # convenience alias used by aria_analysis.py integration
 def segment_brain_mask(image: str, modality: str = "t1") -> np.ndarray:
     """Return a boolean brain mask from ANTsPyNet brain extraction."""
     return segment_brain(image, modality=modality)["brain_mask"]
+
 
 # ============================================================================
 # 2.  Six-tissue segmentation (Deep Atropos)
@@ -116,19 +116,20 @@ ATROPOS_LABELS = {
     6: "cerebellum",
 }
 
-ATROPOS_WM_LABEL      = 3
+ATROPOS_WM_LABEL = 3
 
 ATROPOS_CORTICAL_LABEL = 2
 
-ATROPOS_CSF_LABEL      = 1
+ATROPOS_CSF_LABEL = 1
 
-ATROPOS_DEEP_GM_LABEL  = 4
+ATROPOS_DEEP_GM_LABEL = 4
+
 
 def segment_tissues(
-    t1_image:     str,
-    do_preprocessing: bool  = True,
-    outdir:       str | None = None,
-    verbose:      bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Six-tissue brain segmentation using Deep Atropos.
@@ -176,46 +177,52 @@ def segment_tissues(
     logger.info(f"[DeepAtropos] {Path(t1_image).name} …")
     out = apn.deep_atropos(
         im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    seg_arr  = out["segmentation_image"].numpy().astype(np.int32)
+    seg_arr = out["segmentation_image"].numpy().astype(np.int32)
     prob_arrs = [p.numpy().astype(np.float32) for p in out["probability_images"]]
 
-    wm_mask     = seg_arr == ATROPOS_WM_LABEL
-    gm_mask     = seg_arr == ATROPOS_CORTICAL_LABEL
-    csf_mask    = seg_arr == ATROPOS_CSF_LABEL
-    deep_gm     = seg_arr == ATROPOS_DEEP_GM_LABEL
+    wm_mask = seg_arr == ATROPOS_WM_LABEL
+    gm_mask = seg_arr == ATROPOS_CORTICAL_LABEL
+    csf_mask = seg_arr == ATROPOS_CSF_LABEL
+    deep_gm = seg_arr == ATROPOS_DEEP_GM_LABEL
 
     result = {
-        "segmentation":        seg_arr,
-        "probability_images":  prob_arrs,
-        "wm_mask":             wm_mask,
-        "gm_mask":             gm_mask,
-        "csf_mask":            csf_mask,
-        "deep_gm_mask":        deep_gm,
-        "label_names":         ATROPOS_LABELS,
-        "seg_path":            None,
+        "segmentation": seg_arr,
+        "probability_images": prob_arrs,
+        "wm_mask": wm_mask,
+        "gm_mask": gm_mask,
+        "csf_mask": csf_mask,
+        "deep_gm_mask": deep_gm,
+        "label_names": ATROPOS_LABELS,
+        "seg_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-DeepAtropos", "Labels": ATROPOS_LABELS}
         result["seg_path"] = _save(
-            seg_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "Atropos6"), meta
+            seg_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "Atropos6"), meta
         )
         for i, prob in enumerate(prob_arrs):
-            _save(prob, sp, or_,
-                  _out(outdir, t1_image, f"Atropos_prob{i}"),
-                  {**meta, "TissueClass": ATROPOS_LABELS.get(i, str(i))})
+            _save(
+                prob,
+                sp,
+                or_,
+                _out(outdir, t1_image, f"Atropos_prob{i}"),
+                {**meta, "TissueClass": ATROPOS_LABELS.get(i, str(i))},
+            )
         logger.info(f"  Segmentation → {Path(result['seg_path']).name}")
 
-    vols = {ATROPOS_LABELS[i]: float((seg_arr == i).sum()) * float(np.prod(sp)) / 1e3
-            for i in range(1, 7)}
+    vols = {
+        ATROPOS_LABELS[i]: float((seg_arr == i).sum()) * float(np.prod(sp)) / 1e3
+        for i in range(1, 7)
+    }
     logger.info(f"  Tissue volumes (cm³): { {k: f'{v:.1f}' for k, v in vols.items()} }")
     return result
+
 
 def segment_nawm(t1_image: str, verbose: bool = False) -> np.ndarray:
     """

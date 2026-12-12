@@ -1,4 +1,3 @@
-
 __all__ = [
     "convert_signal_to_r1",
     "convert_r1_to_conc",
@@ -15,7 +14,7 @@ from .util import last_baseline_index, pad_to_size
 
 
 def convert_signal_to_r1(s, s0, r10, theta, tr):
-    '''
+    """
     Convert signal intensities to R1 (effective) using the method
     outlined in the QIBA specification.
 
@@ -36,9 +35,9 @@ def convert_signal_to_r1(s, s0, r10, theta, tr):
     -------
     r1 : np.array
         R1 map
-    '''
+    """
     # Broadcast scalar/lower-dim inputs to match signal array shape
-    s0  = pad_to_size(s0,  s.shape)
+    s0 = pad_to_size(s0, s.shape)
     r10 = pad_to_size(r10, s.shape)
 
     # Pre-contrast T1 exponential decay factor: E10 = exp(-TR/T10)
@@ -55,14 +54,15 @@ def convert_signal_to_r1(s, s0, r10, theta, tr):
     # This is the QIBA-recommended approach (Tofts et al. 1999 appendix).
     # A ≥ 1 means the signal is at or above full saturation recovery: no
     # finite R1 explains it, so return NaN rather than a log of a negative.
-    with np.errstate(divide='ignore', invalid='ignore'):
+    with np.errstate(divide="ignore", invalid="ignore"):
         r1 = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
     return np.where(A < 1, r1, np.nan)
+
 
 def convert_r1_to_conc(r1, r10, r=4.5, hct=0.45):
     # r=4.5 is Gd-DTPA at 3T (see pydce/params.py RELAXIVITY_TABLE).
     # Pass r=get_relaxivity(agent, field_T) for other agents/fields.
-    '''
+    """
     Convert R1 (effective) to concentration
 
     Parameters
@@ -80,7 +80,7 @@ def convert_r1_to_conc(r1, r10, r=4.5, hct=0.45):
     -----
     If r1 has one additional dimension than r10, r10 will be tiled across
     the extra dimension.
-    '''
+    """
     # If the dimensions are off by one, pad the array along the extra
     # dimension. Otherwise, throw an error.
     # Broadcast R10 to match R1 shape if they differ by one dimension
@@ -91,8 +91,9 @@ def convert_r1_to_conc(r1, r10, r=4.5, hct=0.45):
     # convert from blood to plasma concentration.
     return (r1 - r10) / (r * (1 - hct))
 
+
 def convert_dce_to_conc(dce, tpidx, r10, theta, tr, r, hct, s0=None):
-    '''
+    """
     Convert signal intensities DCE image to conc values using
     the method outlined in the QIBA specification
 
@@ -118,7 +119,7 @@ def convert_dce_to_conc(dce, tpidx, r10, theta, tr, r, hct, s0=None):
     -------
     ct : np.array
 
-    '''
+    """
     dcesz = dce.shape
     s = dce.reshape((np.prod(dce.shape[0:3]), dce.shape[3]))
 
@@ -126,7 +127,7 @@ def convert_dce_to_conc(dce, tpidx, r10, theta, tr, r, hct, s0=None):
     # reference baseline for normalising the dynamic signal.
     if s0 is None:
         # frames 0..tpidx inclusive are pre-contrast
-        s0 = np.mean(s[:, 0:tpidx + 1], axis=1)
+        s0 = np.mean(s[:, 0 : tpidx + 1], axis=1)
     s0 = np.asarray(s0, dtype=float)
     s0 = s0.reshape(-1)[:, None] if s0.ndim else s0
 
@@ -135,23 +136,23 @@ def convert_dce_to_conc(dce, tpidx, r10, theta, tr, r, hct, s0=None):
 
     # Ernst equation factors (same derivation as convert_signal_to_r1)
     E10 = np.exp(-tr * r10)
-    B   = (1 - E10) / (1 - np.cos(theta) * E10)
-    A   = B * s / s0
+    B = (1 - E10) / (1 - np.cos(theta) * E10)
+    A = B * s / s0
 
     # Invert Ernst equation → time-varying R1(t); NaN where saturated (A ≥ 1)
-    with np.errstate(divide='ignore', invalid='ignore'):
+    with np.errstate(divide="ignore", invalid="ignore"):
         r1t = (-1 / tr) * np.log((1 - A) / (1 - np.cos(theta) * A))
     r1t = np.where(A < 1, r1t, np.nan)
 
     # ΔR1 → [Gd] via the linear relaxivity relationship
     ct = (r1t - r10) / (r * (1 - hct))
-    ct = ct.reshape(dcesz)   # restore original 4-D spatial shape
+    ct = ct.reshape(dcesz)  # restore original 4-D spatial shape
 
     return ct
 
 
 def beaumont(dce, tpidx, r10, theta, tr, r, hct):
-    '''
+    """
     Converting signal intensities to T1 values using the method of Beaumont
 
     Parameters
@@ -171,12 +172,12 @@ def beaumont(dce, tpidx, r10, theta, tr, r, hct):
         Gd relaxativity constant
     hct : float
         Hematocrit
-    '''
+    """
     # Flatten to (N_voxels, N_timepoints) for vectorised computation
     s = dce.reshape((np.prod(dce.shape[0:3]), dce.shape[3]))
 
     # Pre-contrast baseline signal per voxel
-    s_baseline = np.mean(s[:, 0:tpidx + 1], axis=1)[:, None]
+    s_baseline = np.mean(s[:, 0 : tpidx + 1], axis=1)[:, None]
     r10 = np.asarray(r10, dtype=float)
     r10 = r10.reshape(-1)[:, None] if r10.ndim else r10
 
@@ -187,7 +188,7 @@ def beaumont(dce, tpidx, r10, theta, tr, r, hct):
     s0 = s_baseline / (1 - np.exp(-tr * r10))
 
     # Invert the saturation-recovery-like model to get T1(t) at each frame
-    with np.errstate(divide='ignore', invalid='ignore'):
+    with np.errstate(divide="ignore", invalid="ignore"):
         r1 = -np.log(1 - (s / s0)) / tr
     r1 = np.where(s < s0, r1, np.nan)
 
@@ -198,7 +199,7 @@ def beaumont(dce, tpidx, r10, theta, tr, r, hct):
 
 
 def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
-    '''
+    """
     Calculate integrated area under the gadolinium concentration curve (IAUGCbn)
 
     Parameters
@@ -220,7 +221,7 @@ def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
     -------
     iaugcbn : np.array
         IAUGCbn
-    '''
+    """
     # Check inputs
     if contrast_index is None:
         contrast_index = determine_contrast_index(cp)
@@ -233,13 +234,13 @@ def calculate_iaugcbn(t, cp, ct, ti=0, tf=90, contrast_index=None):
     final_index = np.where(tdiff <= tf)[0][-1]
 
     # Vascular input function AUC from ti -> tf seconds post-baseline
-    cp_auc = _trapz(cp[start_index:final_index + 1], t[start_index:final_index + 1])
-    ct_auc = _trapz(ct[:, start_index:final_index + 1], t[start_index:final_index + 1])
+    cp_auc = _trapz(cp[start_index : final_index + 1], t[start_index : final_index + 1])
+    ct_auc = _trapz(ct[:, start_index : final_index + 1], t[start_index : final_index + 1])
     return ct_auc / cp_auc
 
 
 def determine_contrast_index(y):
-    '''
+    """
     Given an array (or vector) with a DCE curve, find the timepoint at which
     the contrast agent first passes by
 
@@ -254,7 +255,7 @@ def determine_contrast_index(y):
     -------
     index : int
         Index at which the contrast agent begins to pass by
-    '''
+    """
     if y.ndim > 1:
         y = np.squeeze(y)
         y = np.reshape(y, (np.prod(y.shape[:-1]), y.shape[-1]))
@@ -264,7 +265,7 @@ def determine_contrast_index(y):
 
 
 def calculate_iaugcbn_bins(t, cp, ct, bins, contrast_index=None):
-    '''
+    """
     Calculate IAUGCbn over a series of user-defined time bins.
 
     Each bin is an (ti, tf) interval in seconds relative to contrast arrival,
@@ -299,7 +300,7 @@ def calculate_iaugcbn_bins(t, cp, ct, bins, contrast_index=None):
     ------
     ValueError
         If a bin edge falls outside the acquisition window.
-    '''
+    """
     if contrast_index is None:
         contrast_index = determine_contrast_index(cp)
 
@@ -307,22 +308,25 @@ def calculate_iaugcbn_bins(t, cp, ct, bins, contrast_index=None):
     for ti, tf in bins:
         if tf > t_post_max + 1e-6:
             raise ValueError(
-                f'Bin end {tf:.1f} s exceeds acquisition window '
-                f'({t_post_max:.1f} s post-contrast). '
-                'Shorten the bin or check your time vector.'
+                f"Bin end {tf:.1f} s exceeds acquisition window "
+                f"({t_post_max:.1f} s post-contrast). "
+                "Shorten the bin or check your time vector."
             )
 
     N_voxels = ct.shape[0]
-    N_bins   = len(bins)
+    N_bins = len(bins)
     iaugcbn_bins = np.zeros((N_voxels, N_bins), dtype=np.float64)
-    bin_labels   = []
+    bin_labels = []
 
     for b, (ti, tf) in enumerate(bins):
         iaugcbn_bins[:, b] = calculate_iaugcbn(
-            t, cp, ct,
-            ti=ti, tf=tf,
+            t,
+            cp,
+            ct,
+            ti=ti,
+            tf=tf,
             contrast_index=contrast_index,
         )
-        bin_labels.append(f'IAUGCBN_{ti:.0f}-{tf:.0f}s')
+        bin_labels.append(f"IAUGCBN_{ti:.0f}-{tf:.0f}s")
 
     return iaugcbn_bins, bin_labels

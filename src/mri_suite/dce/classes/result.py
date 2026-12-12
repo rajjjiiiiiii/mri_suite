@@ -15,7 +15,7 @@ from .images import ArrayContainer
 
 
 class DCEResult:
-    '''
+    """
     Class for storing outputs of DCE tool
 
     Attributes
@@ -34,10 +34,10 @@ class DCEResult:
         Note: these will only exist for the fitted parameters (e.g. Kt, ve, vp, kep)
     header : dict
         Key-value pairs to write to image headers when maps are written to files.
-    '''
+    """
 
     def __init__(self, t, Cp, Ct, maps=None, ci_maps=None, header=None, iaugcbn_bin_labels=None):
-        '''
+        """
         Parameters
         ----------
         t : np.ndarray
@@ -60,7 +60,7 @@ class DCEResult:
 
             to ensure your parameter maps are written with the correct spatial
             information
-        '''
+        """
 
         self.inputs = ArrayContainer(t=t, Cp=Cp, Ct=Ct)
         self.maps = maps
@@ -69,48 +69,48 @@ class DCEResult:
         self.iaugcbn_bin_labels = iaugcbn_bin_labels or []
         # Setup headerdata
         default_header = {
-            'Spacing': (1, 1, 1),
-            'Origin': (0, 0, 0),
-            'Direction': list(np.eye(3).flatten()),
+            "Spacing": (1, 1, 1),
+            "Origin": (0, 0, 0),
+            "Direction": list(np.eye(3).flatten()),
         }
         self.header = {**default_header, **(header or {})}
         return
 
     def _nifti_image_info(self, **extra) -> dict:
-        '''
+        """
         Build the base image_info dict used by all write_* methods.
 
         Merges spatial metadata from self.header with any caller-supplied
         extra fields.  The StudyInstanceUID is preserved from the header
         so all series written in one session share the same study.
-        '''
+        """
         return {
-            'PixelSpacing':   self.header['Spacing'][0:2],
-            'SliceThickness': self.header['Spacing'][2],
+            "PixelSpacing": self.header["Spacing"][0:2],
+            "SliceThickness": self.header["Spacing"][2],
             **self.header,
             **extra,
         }
 
-    def _write_single_nifti(self, outfile: str, array: np.ndarray,
-                             base_info: dict, description: str) -> str:
-        '''
+    def _write_single_nifti(
+        self, outfile: str, array: np.ndarray, base_info: dict, description: str
+    ) -> str:
+        """
         Write one NIfTI with a fresh SeriesInstanceUID/SOPInstanceUID.
         The StudyInstanceUID from base_info is preserved (not regenerated).
 
         Returns the SeriesInstanceUID assigned to this series.
-        '''
+        """
         uids = _generate_uid()
-        uids.pop('StudyInstanceUID', None)   # keep study UID from header
+        uids.pop("StudyInstanceUID", None)  # keep study UID from header
         nifti_write(
             outfile,
             array,
-            image_info={**base_info, **uids, 'SeriesDescription': description},
+            image_info={**base_info, **uids, "SeriesDescription": description},
         )
-        return uids['SeriesInstanceUID']
+        return uids["SeriesInstanceUID"]
 
-    def write_maps(self, outdir=None, prefix='', suffix='',
-                   save_inputs_pkl=False, **kwargs):
-        '''
+    def write_maps(self, outdir=None, prefix="", suffix="", save_inputs_pkl=False, **kwargs):
+        """
         Write parameter maps to files
 
         Parameters
@@ -139,7 +139,7 @@ class DCEResult:
         Use the kwargs to include things like UIDs, or other fields in the output JSON headers:
 
         >>> res.write_maps(outdir=outdir, StudyInstanceUID=studyUID)
-        '''
+        """
         outfiles = {}
         series_uids = {}
         if outdir is None:
@@ -150,25 +150,21 @@ class DCEResult:
 
         # Write parameter maps
         for pname, pmap in self.maps.items():
-            outfile = join(outdir, f'{prefix}{pname}{suffix}.nii')
-            series_uids[pname] = self._write_single_nifti(
-                outfile, pmap, base_info, pname
-            )
+            outfile = join(outdir, f"{prefix}{pname}{suffix}.nii")
+            series_uids[pname] = self._write_single_nifti(outfile, pmap, base_info, pname)
             outfiles[pname] = outfile
 
         # Write confidence interval maps
         for pname, pmap in self.ci_maps.items():
-            ci_key  = f'{pname}_CI'
-            outfile = join(outdir, f'{prefix}{pname}CI{suffix}.nii')
-            series_uids[ci_key] = self._write_single_nifti(
-                outfile, pmap, base_info, ci_key
-            )
+            ci_key = f"{pname}_CI"
+            outfile = join(outdir, f"{prefix}{pname}CI{suffix}.nii")
+            series_uids[ci_key] = self._write_single_nifti(outfile, pmap, base_info, ci_key)
             outfiles[ci_key] = outfile
 
         # Optionally write inputs pickle (debugging)
         if save_inputs_pkl:
-            pkl_path = join(outdir, 'Inputs.pkl')
-            with open(pkl_path, 'wb') as f:
+            pkl_path = join(outdir, "Inputs.pkl")
+            with open(pkl_path, "wb") as f:
                 pickle.dump(self.inputs, f)
 
         return outfiles, series_uids
@@ -176,12 +172,12 @@ class DCEResult:
     def write_iaugcbn_bins(
         self,
         outdir=None,
-        prefix='',
-        suffix='',
+        prefix="",
+        suffix="",
         save_4d=True,
         **kwargs,
     ):
-        '''
+        """
         Write binned IAUGCbn maps to NIfTI files.
 
         Each bin is written as a separate 3-D NIfTI named by its time
@@ -214,12 +210,12 @@ class DCEResult:
         RuntimeError
             If no binned IAUGCBN maps are present (run() was called
             without iaugcbn_bins).
-        '''
+        """
         if not self.iaugcbn_bin_labels:
             raise RuntimeError(
-                'No binned IAUGCBN maps found.  '
-                'Re-run DCE.run(iaugcbn_bins=[(ti, tf), ...]) '
-                'to generate them.'
+                "No binned IAUGCBN maps found.  "
+                "Re-run DCE.run(iaugcbn_bins=[(ti, tf), ...]) "
+                "to generate them."
             )
 
         if outdir is None:
@@ -227,33 +223,34 @@ class DCEResult:
         os.makedirs(outdir, exist_ok=True)
 
         base_info = self._nifti_image_info(**kwargs)
-        outfiles   = {}
+        outfiles = {}
         bin_arrays = []
 
         for label in self.iaugcbn_bin_labels:
             if label not in self.maps:
                 continue
-            bmap    = self.maps[label]
-            outfile = join(outdir, f'{prefix}{label}{suffix}.nii')
+            bmap = self.maps[label]
+            outfile = join(outdir, f"{prefix}{label}{suffix}.nii")
             self._write_single_nifti(outfile, bmap, base_info, label)
             outfiles[label] = outfile
             bin_arrays.append(bmap)
 
         # 4-D stack: (x, y, z, N_bins) for easy viewer loading
         if save_4d and bin_arrays:
-            stack      = np.stack(bin_arrays, axis=-1)
-            outfile_4d = join(outdir, f'{prefix}IAUGCBN_bins_4D{suffix}.nii')
+            stack = np.stack(bin_arrays, axis=-1)
+            outfile_4d = join(outdir, f"{prefix}IAUGCBN_bins_4D{suffix}.nii")
             self._write_single_nifti(
-                outfile_4d, stack,
-                {**base_info, 'IAUGCBNBinLabels': self.iaugcbn_bin_labels},
-                'IAUGCBN bins 4D',
+                outfile_4d,
+                stack,
+                {**base_info, "IAUGCBNBinLabels": self.iaugcbn_bin_labels},
+                "IAUGCBN bins 4D",
             )
-            outfiles['IAUGCBN_bins_4D'] = outfile_4d
+            outfiles["IAUGCBN_bins_4D"] = outfile_4d
 
         return outfiles
 
-    def write_plots(self, outdir=None, prefix='', suffix=''):
-        '''
+    def write_plots(self, outdir=None, prefix="", suffix=""):
+        """
         Write QC plots to a file
 
         Parameters
@@ -269,34 +266,35 @@ class DCEResult:
         -------
         outfiles : list
             list containing the paths to each output plot written
-        '''
+        """
         import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
+
         outfiles = []
-        fig, ax = plt.subplots(figsize=(9,6))
+        fig, ax = plt.subplots(figsize=(9, 6))
         fig.patch.set_alpha(0)
         ax.plot(self.inputs.t, self.inputs.Cp)
-        ax.set_title('AIF')
-        ax.set_ylabel('[Gd]')
-        ax.set_xlabel('Time (s)')
-        outfile = join(outdir, f'{prefix}AIF{suffix}.png')
+        ax.set_title("AIF")
+        ax.set_ylabel("[Gd]")
+        ax.set_xlabel("Time (s)")
+        outfile = join(outdir, f"{prefix}AIF{suffix}.png")
         fig.savefig(
             outfile,
             dpi=150,
-            bbox_inches='tight',
+            bbox_inches="tight",
         )
         ax.clear()
         outfiles.append(outfile)
 
         # Average Conc within the ROI
         ax.plot(self.inputs.t, self.inputs.Ct.mean(axis=(0)))
-        ax.set_title('Mean Conc in Tissue')
-        ax.set_xlabel('Time (s)')
-        ax.set_ylabel('[Gd]')
-        outfile = join(outdir, f'{prefix}MeanTissue{suffix}.png')
+        ax.set_title("Mean Conc in Tissue")
+        ax.set_xlabel("Time (s)")
+        ax.set_ylabel("[Gd]")
+        outfile = join(outdir, f"{prefix}MeanTissue{suffix}.png")
         fig.savefig(
             outfile,
             dpi=150,
-            bbox_inches='tight',
+            bbox_inches="tight",
         )
         outfiles.append(outfile)
         plt.close(fig)

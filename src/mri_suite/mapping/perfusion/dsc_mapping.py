@@ -63,10 +63,11 @@ __all__ = [
 # I/O helpers
 # ============================================================================
 
+
 def _load(path: str):
     """Load NIfTI; return (image, array_float32, spacing, origin, json_meta)."""
     im, arr, sp, or_ = load_ants(path)
-    jp   = Path(path).with_suffix("").with_suffix(".json")
+    jp = Path(path).with_suffix("").with_suffix(".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return im, arr, sp, or_, meta
 
@@ -78,9 +79,9 @@ def _save(arr, sp, or_, path, meta=None):
 
 
 def _out(outdir, src, tag):
-    p    = Path(src)
+    p = Path(src)
     stem = p.name.split(".")[0]
-    ext  = "." + ".".join(p.name.split(".")[1:])
+    ext = "." + ".".join(p.name.split(".")[1:])
     return str(Path(outdir) / f"{stem}_{tag}{ext}")
 
 
@@ -88,9 +89,10 @@ def _out(outdir, src, tag):
 # 1. Signal → ΔR2* concentration curve
 # ============================================================================
 
+
 def signal_to_dr2star(
-    signal:     np.ndarray,
-    te_ms:      float,
+    signal: np.ndarray,
+    te_ms: float,
     contrast_tp: int,
 ) -> np.ndarray:
     """
@@ -114,8 +116,8 @@ def signal_to_dr2star(
     dr2star : np.ndarray (x, y, z, t)   ΔR2* curves (s⁻¹).
     """
     te_s = te_ms * 1e-3
-    s0   = signal[..., :contrast_tp + 1].mean(axis=-1, keepdims=True)
-    s0   = np.where(s0 > 0, s0, 1.0)
+    s0 = signal[..., : contrast_tp + 1].mean(axis=-1, keepdims=True)
+    s0 = np.where(s0 > 0, s0, 1.0)
     with np.errstate(divide="ignore", invalid="ignore"):
         dr2 = -np.log(np.maximum(signal / s0, 1e-6)) / te_s
     return dr2.astype(np.float32)
@@ -125,11 +127,12 @@ def signal_to_dr2star(
 # 2. AIF detection
 # ============================================================================
 
+
 def detect_aif_voxels(
-    dr2star:     np.ndarray,
+    dr2star: np.ndarray,
     contrast_tp: int,
-    n_voxels:    int  = 10,
-    mask:        np.ndarray | None = None,
+    n_voxels: int = 10,
+    mask: np.ndarray | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """
     Automatically detect AIF voxels from the ΔR2* time series.
@@ -149,26 +152,28 @@ def detect_aif_voxels(
     aif_curve : np.ndarray (t,)   Mean AIF across selected voxels.
     aif_mask  : np.ndarray (x,y,z) bool   Mask of selected AIF voxels.
     """
-    post = dr2star[..., contrast_tp:]     # (x, y, z, t_post)
-    peak_dr2 = post.max(axis=-1)          # (x, y, z)
-    peak_tp  = post.argmax(axis=-1)       # frame of peak
+    post = dr2star[..., contrast_tp:]  # (x, y, z, t_post)
+    peak_dr2 = post.max(axis=-1)  # (x, y, z)
+    peak_tp = post.argmax(axis=-1)  # frame of peak
 
     if mask is not None:
         peak_dr2 = peak_dr2 * mask
 
     # Score: high peak AND early arrival
     score = peak_dr2 / (peak_tp + 1.0)
-    flat  = score.ravel()
+    flat = score.ravel()
     top_idx = np.argsort(flat)[-n_voxels:]
 
     aif_mask = np.zeros(dr2star.shape[:3], dtype=bool)
     np.put(aif_mask, top_idx, True)
 
-    dr2_2d  = dr2star.reshape(-1, dr2star.shape[-1])
+    dr2_2d = dr2star.reshape(-1, dr2star.shape[-1])
     aif_curve = dr2_2d[aif_mask.ravel(), :].mean(axis=0)
 
-    logger.info(f"[DSC] AIF: {n_voxels} voxels selected, "
-                f"peak ΔR2*={aif_curve.max():.2f} s⁻¹ at frame {aif_curve.argmax()}")
+    logger.info(
+        f"[DSC] AIF: {n_voxels} voxels selected, "
+        f"peak ΔR2*={aif_curve.max():.2f} s⁻¹ at frame {aif_curve.argmax()}"
+    )
     return aif_curve, aif_mask
 
 
@@ -176,10 +181,11 @@ def detect_aif_voxels(
 # 3. SVD deconvolution
 # ============================================================================
 
+
 def deconvolve_svd(
-    ct:          np.ndarray,
-    aif:         np.ndarray,
-    dt:          float,
+    ct: np.ndarray,
+    aif: np.ndarray,
+    dt: float,
     svd_threshold: float = 0.10,
     block_circulant: bool = False,
 ) -> tuple[np.ndarray, np.ndarray]:
@@ -223,18 +229,18 @@ def deconvolve_svd(
     else:
         A = np.zeros((N_tp, N_tp))
         for i in range(N_tp):
-            A[i:, i] = aif[:N_tp - i]
+            A[i:, i] = aif[: N_tp - i]
         A *= dt
 
     U, s, Vt = np.linalg.svd(A, full_matrices=False)
     threshold = svd_threshold * s[0]
     with np.errstate(divide="ignore", invalid="ignore"):
         s_inv = np.where(s >= threshold, 1.0 / s, 0.0)
-    A_inv     = (Vt.T * s_inv) @ U.T    # (N_tp, N_tp)
+    A_inv = (Vt.T * s_inv) @ U.T  # (N_tp, N_tp)
 
     # Apply to all voxels
-    r_map   = ct @ A_inv.T              # (N_vox, N_tp)
-    cbf_map = r_map.max(axis=-1)        # CBF proportional to peak residue
+    r_map = ct @ A_inv.T  # (N_vox, N_tp)
+    cbf_map = r_map.max(axis=-1)  # CBF proportional to peak residue
 
     return cbf_map, r_map
 
@@ -243,17 +249,18 @@ def deconvolve_svd(
 # 4. Complete pipeline
 # ============================================================================
 
+
 def calculate_dsc(
-    dsc_image:      str,
-    te_ms:          float,
-    contrast_tp:    int,
+    dsc_image: str,
+    te_ms: float,
+    contrast_tp: int,
     frame_duration: float | None = None,
-    mask:           str | None   = None,
-    aif_mask:       str | None   = None,
-    svd_threshold:  float        = 0.10,
-    use_csvd:       bool         = False,
-    outdir:         str          = "./",
-    cbf_scale:      float        = 6000.0,
+    mask: str | None = None,
+    aif_mask: str | None = None,
+    svd_threshold: float = 0.10,
+    use_csvd: bool = False,
+    outdir: str = "./",
+    cbf_scale: float = 6000.0,
 ) -> dict:
     """
     Full DSC perfusion pipeline.
@@ -297,8 +304,10 @@ def calculate_dsc(
         _, mask_arr, _, _, _ = _load(mask)
         brain = mask_arr.astype(bool)
     else:
-        s0     = sig[..., :contrast_tp + 1].mean(axis=-1)
-        brain  = s0 > float(np.percentile(s0[s0 > 0], 10)) if s0.any() else np.ones(sig.shape[:3], bool)
+        s0 = sig[..., : contrast_tp + 1].mean(axis=-1)
+        brain = (
+            s0 > float(np.percentile(s0[s0 > 0], 10)) if s0.any() else np.ones(sig.shape[:3], bool)
+        )
 
     logger.info(f"[DSC] Signal → ΔR2* (TE={te_ms} ms) …")
     dr2 = signal_to_dr2star(sig, te_ms, contrast_tp)
@@ -306,7 +315,7 @@ def calculate_dsc(
     # AIF
     if aif_mask is not None:
         _, aif_mask_arr, _, _, _ = _load(aif_mask)
-        aif_bool  = aif_mask_arr.astype(bool)
+        aif_bool = aif_mask_arr.astype(bool)
         aif_curve = dr2.reshape(-1, n_tp)[aif_bool.ravel(), :].mean(axis=0)
         logger.info(f"[DSC] AIF from provided mask ({aif_bool.sum()} voxels)")
     else:
@@ -314,20 +323,23 @@ def calculate_dsc(
         aif_curve, aif_bool = detect_aif_voxels(dr2, contrast_tp, mask=brain)
 
     # Reshape to (N_vox, N_tp) over brain mask
-    dr2_2d   = dr2.reshape(-1, n_tp)
+    dr2_2d = dr2.reshape(-1, n_tp)
     brain_1d = brain.ravel()
-    ct       = dr2_2d[brain_1d, :]
+    ct = dr2_2d[brain_1d, :]
 
-    logger.info(f"[DSC] SVD deconvolution ({ct.shape[0]} voxels, "
-                f"{'cSVD' if use_csvd else 'SVD'}) …")
-    cbf_1d, r_1d = deconvolve_svd(ct, aif_curve, dt,
-                                   svd_threshold=svd_threshold,
-                                   block_circulant=use_csvd)
+    logger.info(
+        f"[DSC] SVD deconvolution ({ct.shape[0]} voxels, {'cSVD' if use_csvd else 'SVD'}) …"
+    )
+    cbf_1d, r_1d = deconvolve_svd(
+        ct, aif_curve, dt, svd_threshold=svd_threshold, block_circulant=use_csvd
+    )
 
     # CBV = ∫Ct dt / ∫AIF dt  (trapezoid integration)
     aif_integral = float(trapezoid(aif_curve, dx=dt))
     if abs(aif_integral) < 1e-9:
-        warnings.warn("DSC AIF integral is near zero. Check AIF selection.", UserWarning, stacklevel=2)
+        warnings.warn(
+            "DSC AIF integral is near zero. Check AIF selection.", UserWarning, stacklevel=2
+        )
         aif_integral = 1.0
     cbv_1d = trapezoid(ct, dx=dt, axis=-1) / aif_integral
 
@@ -345,17 +357,22 @@ def calculate_dsc(
     mtt_map.ravel()[brain_1d] = mtt_1d.astype(np.float32)
 
     # Clip physiological ranges
-    cbf_map = np.clip(cbf_map, 0, 400)      # mL/100g/min: max ~400 in normal brain
-    cbv_map = np.clip(cbv_map, 0, 10)       # mL/100g: normal WM ~2, GM ~4
-    mtt_map = np.clip(mtt_map, 0, 30)       # seconds
+    cbf_map = np.clip(cbf_map, 0, 400)  # mL/100g/min: max ~400 in normal brain
+    cbv_map = np.clip(cbv_map, 0, 10)  # mL/100g: normal WM ~2, GM ~4
+    mtt_map = np.clip(mtt_map, 0, 30)  # seconds
 
     logger.info(f"[DSC] CBF  mean={cbf_map[brain].mean():.1f} mL/100g/min")
     logger.info(f"[DSC] CBV  mean={cbv_map[brain].mean():.2f} mL/100g")
     logger.info(f"[DSC] MTT  mean={mtt_map[brain].mean():.1f} s")
 
-    base_meta = {**meta, "DSCMethod": "cSVD" if use_csvd else "SVD",
-                 "SVD_threshold": svd_threshold, "TE_ms": te_ms,
-                 "FrameDuration_s": dt, "ContrastTP": contrast_tp}
+    base_meta = {
+        **meta,
+        "DSCMethod": "cSVD" if use_csvd else "SVD",
+        "SVD_threshold": svd_threshold,
+        "TE_ms": te_ms,
+        "FrameDuration_s": dt,
+        "ContrastTP": contrast_tp,
+    }
 
     cbf_path = _out(outdir, dsc_image, "CBF")
     cbv_path = _out(outdir, dsc_image, "CBV")
@@ -365,8 +382,12 @@ def calculate_dsc(
     _save(mtt_map, sp, or_, mtt_path, {**base_meta, "Units": "s"})
 
     return {
-        "cbf": cbf_map, "cbv": cbv_map, "mtt": mtt_map,
-        "cbf_path": cbf_path, "cbv_path": cbv_path, "mtt_path": mtt_path,
+        "cbf": cbf_map,
+        "cbv": cbv_map,
+        "mtt": mtt_map,
+        "cbf_path": cbf_path,
+        "cbv_path": cbv_path,
+        "mtt_path": mtt_path,
         "aif_curve": aif_curve,
     }
 
@@ -374,6 +395,7 @@ def calculate_dsc(
 # ============================================================================
 # 5. DSC statistics
 # ============================================================================
+
 
 def dsc_stats(
     cbf: np.ndarray,
@@ -407,11 +429,11 @@ def dsc_stats(
     """
     vals: dict[str, Any] = {
         "cbf_mean": float(np.mean(cbf[mask])),
-        "cbf_std":  float(np.std(cbf[mask])),
+        "cbf_std": float(np.std(cbf[mask])),
         "cbv_mean": float(np.mean(cbv[mask])),
-        "cbv_std":  float(np.std(cbv[mask])),
+        "cbv_std": float(np.std(cbv[mask])),
         "mtt_mean": float(np.mean(mtt[mask])),
-        "mtt_std":  float(np.std(mtt[mask])),
+        "mtt_std": float(np.std(mtt[mask])),
         "n_voxels": int(mask.sum()),
     }
     if rois:

@@ -51,8 +51,6 @@ Quick start
     )
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -85,6 +83,7 @@ __all__ = [
     "SPECIES_TEMPLATE_INFO",
 ]
 
+
 def _save_composites(result: dict, fwd_path: str, inv_path: str | None = None) -> None:
     """Copy the composite transform files of an ``ants.registration`` run.
 
@@ -105,11 +104,11 @@ def _save_composites(result: dict, fwd_path: str, inv_path: str | None = None) -
 
 
 def _bids_name(
-    outdir:     str,
+    outdir: str,
     subject_id: str,
-    space:      str,
-    suffix:     str,
-    ext:        str = ".nii.gz",
+    space: str,
+    suffix: str,
+    ext: str = ".nii.gz",
 ) -> Path:
     """Build a BIDS derivative filename."""
     fname = f"sub-{subject_id}_space-{space}_{suffix}{ext}"
@@ -120,15 +119,16 @@ def _bids_name(
 # Template-space normalisation
 # ============================================================================
 
+
 def register_to_template(
     moving_image: str,
-    template:     str,
-    outdir:       str,
-    subject_id:   str = "sub",
-    space_label:  str = "MNI152",
+    template: str,
+    outdir: str,
+    subject_id: str = "sub",
+    space_label: str = "MNI152",
     type_of_transform: str = "SyN",
-    moving_mask:  str | None = None,
-    verbose:      bool = False,
+    moving_mask: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Normalise a subject image into template space using ANTs SyN.
@@ -165,14 +165,14 @@ def register_to_template(
     """
     os.makedirs(outdir, exist_ok=True)
 
-    fixed  = ants.image_read(template)
+    fixed = ants.image_read(template)
     moving = ants.image_read(moving_image)
 
     kwargs: dict[str, Any] = dict(
-        fixed              = fixed,
-        moving             = moving,
-        type_of_transform  = type_of_transform,
-        verbose            = verbose,
+        fixed=fixed,
+        moving=moving,
+        type_of_transform=type_of_transform,
+        verbose=verbose,
     )
     if moving_mask is not None:
         kwargs["moving_mask"] = ants.image_read(moving_mask)
@@ -180,39 +180,46 @@ def register_to_template(
     logger.info(f"[registration] Registering {Path(moving_image).name} → {space_label} …")
     with tempfile.TemporaryDirectory() as tmp:
         result = ants.registration(
-            **kwargs, write_composite_transform=True,
+            **kwargs,
+            write_composite_transform=True,
             outprefix=os.path.join(tmp, "reg_"),
         )
-        fwd_xfm = str(_bids_name(outdir, subject_id, space_label,
-                                  "from-T1w_to-" + space_label + "_xfm", ".h5"))
-        inv_xfm = str(_bids_name(outdir, subject_id, space_label,
-                                  "from-" + space_label + "_to-T1w_xfm", ".h5"))
+        fwd_xfm = str(
+            _bids_name(
+                outdir, subject_id, space_label, "from-T1w_to-" + space_label + "_xfm", ".h5"
+            )
+        )
+        inv_xfm = str(
+            _bids_name(
+                outdir, subject_id, space_label, "from-" + space_label + "_to-T1w_xfm", ".h5"
+            )
+        )
         _save_composites(result, fwd_xfm, inv_xfm)
 
     # Write BIDS output
-    img_ext    = ".nii.gz"
+    img_ext = ".nii.gz"
     img_suffix = Path(moving_image).name.split(".")[0].split("_")[-1]
-    out_img    = _bids_name(outdir, subject_id, space_label, img_suffix, img_ext)
+    out_img = _bids_name(outdir, subject_id, space_label, img_suffix, img_ext)
     result["warpedmovout"].to_file(str(out_img))
 
     # Write JSON sidecar
     sidecar = {
-        "subject_id":         subject_id,
-        "space":              space_label,
-        "type_of_transform":  type_of_transform,
-        "moving_image":       str(moving_image),
-        "template":           str(template),
+        "subject_id": subject_id,
+        "space": space_label,
+        "type_of_transform": type_of_transform,
+        "moving_image": str(moving_image),
+        "template": str(template),
     }
     jp = Path(str(out_img)).with_suffix("").with_suffix(".json")
     jp.write_text(json.dumps(sidecar, indent=2))
 
     logger.info(f"[registration] Done → {out_img}")
     return {
-        "warped_image":        str(out_img),
+        "warped_image": str(out_img),
         "composite_transform": fwd_xfm,
-        "inverse_transform":   inv_xfm,
-        "subject_id":          subject_id,
-        "space":               space_label,
+        "inverse_transform": inv_xfm,
+        "subject_id": subject_id,
+        "space": space_label,
     }
 
 
@@ -220,14 +227,15 @@ def register_to_template(
 # Longitudinal registration
 # ============================================================================
 
+
 def register_longitudinal(
-    baseline_image:   str,
-    followup_image:   str,
-    outdir:           str,
-    subject_id:       str = "sub",
+    baseline_image: str,
+    followup_image: str,
+    outdir: str,
+    subject_id: str = "sub",
     timepoint_labels: tuple[str, str] = ("BL", "FU"),
     type_of_transform: str = "Rigid",
-    verbose:          bool = False,
+    verbose: bool = False,
 ) -> dict:
     """
     Register a follow-up image to a baseline for voxel-wise comparison.
@@ -262,7 +270,7 @@ def register_longitudinal(
     os.makedirs(outdir, exist_ok=True)
     bl_label, fu_label = timepoint_labels
 
-    fixed  = ants.image_read(baseline_image)
+    fixed = ants.image_read(baseline_image)
     moving = ants.image_read(followup_image)
 
     # Validate compatible image geometry before registration attempt.
@@ -270,42 +278,44 @@ def register_longitudinal(
     # ITK error; a clear message here saves significant debugging time.
     if fixed.numpy().shape[:3] != moving.numpy().shape[:3]:
         import warnings
+
         warnings.warn(
             f"register_longitudinal: baseline shape {fixed.numpy().shape[:3]} "
             f"does not match follow-up shape {moving.numpy().shape[:3]}. "
             "ANTs will attempt to register despite this, but results may be "
             "unreliable. Consider resampling to a common grid first.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
 
     logger.info(f"[registration] Longitudinal: {fu_label} → {bl_label} …")
     xfm_out = Path(outdir) / f"sub-{subject_id}_from-{fu_label}_to-{bl_label}_xfm.h5"
     with tempfile.TemporaryDirectory() as tmp:
         result = ants.registration(
-            fixed             = fixed,
-            moving            = moving,
-            type_of_transform = type_of_transform,
-            verbose           = verbose,
-            write_composite_transform = True,
-            outprefix         = os.path.join(tmp, "reg_"),
+            fixed=fixed,
+            moving=moving,
+            type_of_transform=type_of_transform,
+            verbose=verbose,
+            write_composite_transform=True,
+            outprefix=os.path.join(tmp, "reg_"),
         )
         _save_composites(result, str(xfm_out))
 
     # Registered follow-up
     fu_stem = Path(followup_image).name.split(".")[0]
-    out_fu  = Path(outdir) / f"sub-{subject_id}_ses-{fu_label}_reg-to-{bl_label}_{fu_stem}.nii.gz"
+    out_fu = Path(outdir) / f"sub-{subject_id}_ses-{fu_label}_reg-to-{bl_label}_{fu_stem}.nii.gz"
     result["warpedmovout"].to_file(str(out_fu))
 
     # Difference map (follow-up - baseline after registration)
-    diff     = result["warpedmovout"].numpy() - fixed.numpy()
+    diff = result["warpedmovout"].numpy() - fixed.numpy()
     diff_img = to_ants(diff.astype(np.float32), like=fixed)
     diff_out = Path(outdir) / f"sub-{subject_id}_diff-{fu_label}minus{bl_label}.nii.gz"
     diff_img.to_file(str(diff_out))
 
     return {
         "registered_followup": str(out_fu),
-        "transform":           str(xfm_out),
-        "difference_map":      str(diff_out),
+        "transform": str(xfm_out),
+        "difference_map": str(diff_out),
     }
 
 
@@ -313,14 +323,15 @@ def register_longitudinal(
 # Apply existing transform to a new image
 # ============================================================================
 
+
 def apply_transform(
-    image:       str,
-    transform:   str | list[str],
-    reference:   str,
-    outdir:      str,
+    image: str,
+    transform: str | list[str],
+    reference: str,
+    outdir: str,
     interpolation: str = "linear",
-    subject_id:  str  = "sub",
-    suffix:      str  = "",
+    subject_id: str = "sub",
+    suffix: str = "",
 ) -> str:
     """
     Apply a pre-computed transform (e.g. from register_to_template) to
@@ -350,19 +361,19 @@ def apply_transform(
     """
     os.makedirs(outdir, exist_ok=True)
     moving = ants.image_read(image)
-    fixed  = ants.image_read(reference)
+    fixed = ants.image_read(reference)
 
     if isinstance(transform, str):
         transform = [transform]
 
     warped = ants.apply_transforms(
-        fixed          = fixed,
-        moving         = moving,
-        transformlist  = transform,
-        interpolator   = interpolation,
+        fixed=fixed,
+        moving=moving,
+        transformlist=transform,
+        interpolator=interpolation,
     )
 
-    stem    = Path(image).name.split(".")[0]
+    stem = Path(image).name.split(".")[0]
     out_img = Path(outdir) / f"sub-{subject_id}_{stem}{suffix}_warped.nii.gz"
     warped.to_file(str(out_img))
     return str(out_img)
@@ -372,11 +383,12 @@ def apply_transform(
 # Atlas ROI extraction
 # ============================================================================
 
+
 def extract_atlas_rois(
-    param_map:    str | np.ndarray,
-    atlas:        str | np.ndarray,
+    param_map: str | np.ndarray,
+    atlas: str | np.ndarray,
     atlas_labels: dict[int, str] | None = None,
-    stat:         str = "mean",
+    stat: str = "mean",
 ) -> dict[str, float]:
     """
     Extract summary statistics within atlas-defined ROIs from a parameter map.
@@ -401,30 +413,26 @@ def extract_atlas_rois(
     -------
     dict {roi_name: float}   One entry per atlas label.
     """
-    param_arr = (
-        ants.image_read(param_map).numpy() if isinstance(param_map, str) else param_map
-    )
-    atlas_arr = (
-        ants.image_read(atlas).numpy().astype(int) if isinstance(atlas, str) else atlas
-    )
+    param_arr = ants.image_read(param_map).numpy() if isinstance(param_map, str) else param_map
+    atlas_arr = ants.image_read(atlas).numpy().astype(int) if isinstance(atlas, str) else atlas
 
     assert param_arr.shape == atlas_arr.shape, (
         f"Param map shape {param_arr.shape} ≠ atlas shape {atlas_arr.shape}"
     )
 
     stat_fns: dict[str, Callable[[np.ndarray], Any]] = {
-        "mean":   np.nanmean,
+        "mean": np.nanmean,
         "median": np.nanmedian,
-        "std":    np.nanstd,
-        "p05":    lambda x: np.nanpercentile(x, 5),
-        "p95":    lambda x: np.nanpercentile(x, 95),
+        "std": np.nanstd,
+        "p05": lambda x: np.nanpercentile(x, 5),
+        "p95": lambda x: np.nanpercentile(x, 95),
     }
     if stat not in stat_fns:
         raise ValueError(f"Unknown stat '{stat}'. Choose from: {list(stat_fns)}")
 
     fn = stat_fns[stat]
     labels = np.unique(atlas_arr)
-    labels = labels[labels != 0]   # exclude background
+    labels = labels[labels != 0]  # exclude background
 
     results = {}
     for lbl in labels:
@@ -440,14 +448,15 @@ def extract_atlas_rois(
 # Convenience: warp all maps from a result dict
 # ============================================================================
 
+
 def warp_maps(
-    maps:        dict[str, np.ndarray],
-    spacing:     tuple,
-    origin:      tuple,
-    transform:   str | list[str],
-    reference:   str,
-    outdir:      str,
-    subject_id:  str = "sub",
+    maps: dict[str, np.ndarray],
+    spacing: tuple,
+    origin: tuple,
+    transform: str | list[str],
+    reference: str,
+    outdir: str,
+    subject_id: str = "sub",
 ) -> dict[str, str]:
     """
     Warp all parameter maps in a dict to template space.
@@ -470,6 +479,7 @@ def warp_maps(
     dict {map_name: output_path}
     """
     import tempfile
+
     os.makedirs(outdir, exist_ok=True)
     out_paths = {}
 
@@ -479,8 +489,12 @@ def warp_maps(
             tmp_path = str(Path(tmp) / f"{name}.nii.gz")
             to_ants(arr.astype(np.float32), spacing, origin).to_file(tmp_path)
             out_path = apply_transform(
-                tmp_path, transform, reference, outdir,
-                subject_id=subject_id, suffix=f"_{name}",
+                tmp_path,
+                transform,
+                reference,
+                outdir,
+                subject_id=subject_id,
+                suffix=f"_{name}",
             )
             out_paths[name] = out_path
 
@@ -494,18 +508,18 @@ def warp_maps(
 # Known template download information (for documentation / guidance)
 SPECIES_TEMPLATE_INFO = {
     "human": {
-        "name":      "MNI152 NLin2009cAsym",
-        "space":     "MNI152",
-        "url":       "https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009",
-        "res_mm":    1.0,
-        "notes":     "Standard human template. Part of FSL/fMRIPrep distributions.",
+        "name": "MNI152 NLin2009cAsym",
+        "space": "MNI152",
+        "url": "https://www.bic.mni.mcgill.ca/ServicesAtlases/ICBM152NLin2009",
+        "res_mm": 1.0,
+        "notes": "Standard human template. Part of FSL/fMRIPrep distributions.",
     },
     "nhp": {
-        "name":      "NMT v2.0 symmetric",
-        "space":     "NMT2",
-        "url":       "https://afni.nimh.nih.gov/NMT",
-        "res_mm":    0.5,
-        "notes":     (
+        "name": "NMT v2.0 symmetric",
+        "space": "NMT2",
+        "url": "https://afni.nimh.nih.gov/NMT",
+        "res_mm": 0.5,
+        "notes": (
             "Download from AFNI.nimh.nih.gov. "
             "Primary atlas: D99 v2.0 (Saleem & Logothetis 2012). "
             "Hierarchical atlas: CHARM v1 (Jung et al. 2021). "
@@ -513,22 +527,22 @@ SPECIES_TEMPLATE_INFO = {
         ),
     },
     "rodent_rat": {
-        "name":      "Waxholm Space Rat Brain v4",
-        "space":     "Waxholm",
-        "url":       "https://www.nitrc.org/projects/whs-sd-atlas",
-        "res_mm":    0.039,
-        "notes":     (
+        "name": "Waxholm Space Rat Brain v4",
+        "space": "Waxholm",
+        "url": "https://www.nitrc.org/projects/whs-sd-atlas",
+        "res_mm": 0.039,
+        "notes": (
             "39 µm isotropic, acquired at 9.4T ex-vivo. "
             "76 anatomical brain regions. "
             "Download the NIfTI version from NITRC."
         ),
     },
     "rodent_mouse": {
-        "name":      "DSURQE Mouse Brain Atlas (40 µm)",
-        "space":     "DSURQE",
-        "url":       "https://wiki.mouseimaging.ca",
-        "res_mm":    0.040,
-        "notes":     (
+        "name": "DSURQE Mouse Brain Atlas (40 µm)",
+        "space": "DSURQE",
+        "url": "https://wiki.mouseimaging.ca",
+        "res_mm": 0.040,
+        "notes": (
             "40 µm isotropic. 582 regions from Allen CCFv3. "
             "Recommended for multi-site mouse studies. "
             "Allen Mouse Brain Atlas CCFv3 (25 µm) is an alternative "
@@ -536,11 +550,11 @@ SPECIES_TEMPLATE_INFO = {
         ),
     },
     "rodent_mouse_allen": {
-        "name":      "Allen Mouse Brain CCFv3 (25 µm)",
-        "space":     "AllenCCFv3",
-        "url":       "https://atlas.brain-map.org",
-        "res_mm":    0.025,
-        "notes":     (
+        "name": "Allen Mouse Brain CCFv3 (25 µm)",
+        "space": "AllenCCFv3",
+        "url": "https://atlas.brain-map.org",
+        "res_mm": 0.025,
+        "notes": (
             "25 µm isotropic. 800+ regions hierarchically organised. "
             "Gold standard for mouse connectivity and gene expression studies."
         ),
@@ -549,14 +563,14 @@ SPECIES_TEMPLATE_INFO = {
 
 
 def register_to_species_template(
-    moving_image:        str,
-    template:            str,
-    outdir:              str,
-    species:             str  = "human",
-    subject_id:          str  = "sub",
-    type_of_transform:   str  = "SyN",
-    moving_mask:         str | None = None,
-    verbose:             bool = False,
+    moving_image: str,
+    template: str,
+    outdir: str,
+    species: str = "human",
+    subject_id: str = "sub",
+    type_of_transform: str = "SyN",
+    moving_mask: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Register a subject image to a species-appropriate standard template.
@@ -596,6 +610,7 @@ def register_to_species_template(
     dict — same as register_to_template() plus 'species' and 'template_info' keys.
     """
     import os
+
     if not os.path.exists(template):
         info = SPECIES_TEMPLATE_INFO.get(species, {})
         raise FileNotFoundError(
@@ -607,35 +622,35 @@ def register_to_species_template(
 
     # Derive BIDS space label from species
     space_labels = {
-        "human":          "MNI152",
-        "nhp":            "NMT2",
-        "rodent_rat":     "Waxholm",
-        "rodent_mouse":   "DSURQE",
+        "human": "MNI152",
+        "nhp": "NMT2",
+        "rodent_rat": "Waxholm",
+        "rodent_mouse": "DSURQE",
         "rodent_mouse_allen": "AllenCCFv3",
     }
     space_label = space_labels.get(species, species)
 
     logger.info(f"[registration] Species={species} → {space_label} template")
     result = register_to_template(
-        moving_image       = moving_image,
-        template           = template,
-        outdir             = outdir,
-        subject_id         = subject_id,
-        space_label        = space_label,
-        type_of_transform  = type_of_transform,
-        moving_mask        = moving_mask,
-        verbose            = verbose,
+        moving_image=moving_image,
+        template=template,
+        outdir=outdir,
+        subject_id=subject_id,
+        space_label=space_label,
+        type_of_transform=type_of_transform,
+        moving_mask=moving_mask,
+        verbose=verbose,
     )
-    result["species"]       = species
+    result["species"] = species
     result["template_info"] = SPECIES_TEMPLATE_INFO.get(species, {})
     return result
 
 
 def extract_atlas_rois_species(
-    param_map:    str | np.ndarray,
-    atlas:        str | np.ndarray,
-    species:      str,
-    stat:         str = "mean",
+    param_map: str | np.ndarray,
+    atlas: str | np.ndarray,
+    species: str,
+    stat: str = "mean",
     atlas_labels: dict | None = None,
 ) -> dict:
     """
@@ -714,15 +729,15 @@ def _get_builtin_labels(species: str) -> dict | None:
 
     # Waxholm Space rat brain key regions (partial)
     RAT_WAXHOLM_LABELS = {
-        1:  "neocortex",
-        2:  "hippocampal_formation",
-        3:  "amygdala",
-        4:  "striatum",
-        5:  "pallidum",
-        6:  "thalamus",
-        7:  "hypothalamus",
-        8:  "midbrain",
-        9:  "pons",
+        1: "neocortex",
+        2: "hippocampal_formation",
+        3: "amygdala",
+        4: "striatum",
+        5: "pallidum",
+        6: "thalamus",
+        7: "hypothalamus",
+        8: "midbrain",
+        9: "pons",
         10: "medulla",
         11: "cerebellum",
         12: "olfactory_areas",
@@ -738,15 +753,15 @@ def _get_builtin_labels(species: str) -> dict | None:
 
     # DSURQE mouse key regions (partial)
     MOUSE_DSURQE_LABELS = {
-        1:  "isocortex",
-        2:  "olfactory_areas",
-        3:  "hippocampal_formation",
-        4:  "retrohippocampal_region",
-        5:  "striatum",
-        6:  "pallidum",
-        7:  "thalamus",
-        8:  "hypothalamus",
-        9:  "midbrain",
+        1: "isocortex",
+        2: "olfactory_areas",
+        3: "hippocampal_formation",
+        4: "retrohippocampal_region",
+        5: "striatum",
+        6: "pallidum",
+        7: "thalamus",
+        8: "hypothalamus",
+        9: "midbrain",
         10: "pons",
         11: "medulla",
         12: "cerebellum",
@@ -761,9 +776,9 @@ def _get_builtin_labels(species: str) -> dict | None:
     }
 
     mapping = {
-        "human":        None,
-        "nhp":          NHP_D99_LABELS,
-        "rodent_rat":   RAT_WAXHOLM_LABELS,
+        "human": None,
+        "nhp": NHP_D99_LABELS,
+        "rodent_rat": RAT_WAXHOLM_LABELS,
         "rodent_mouse": MOUSE_DSURQE_LABELS,
     }
     return mapping.get(species)

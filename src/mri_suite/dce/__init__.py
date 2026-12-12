@@ -25,14 +25,22 @@ from mri_suite.dce.summary import StudySummary
 
 __all__ = [
     # Core pipeline
-    "DCE", "DCEResult", "DCEImage", "VFAImage", "NIfTIMask",
+    "DCE",
+    "DCEResult",
+    "DCEImage",
+    "VFAImage",
+    "NIfTIMask",
     # Parameters
-    "init_params", "get_relaxivity",
+    "init_params",
+    "get_relaxivity",
     # Study-level
     "StudySummary",
     # AIF fitting
     "fit_aif",
     # QC
-    "check_frame_duration", "check_t1_map", "recirculation_index",
-    "annotate_exchange_regime", "erode_roi_mask",
+    "check_frame_duration",
+    "check_t1_map",
+    "recirculation_index",
+    "annotate_exchange_regime",
+    "erode_roi_mask",
 ]

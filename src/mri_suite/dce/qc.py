@@ -41,7 +41,7 @@ from scipy.ndimage import binary_erosion
 # IDIF extraction from a large vessel: 2 s is preferred to capture the
 # first-pass bolus shape without aliasing.
 _KTRANS_MIN_FRAME_S = 5.0
-_IDIF_MIN_FRAME_S   = 2.0
+_IDIF_MIN_FRAME_S = 2.0
 
 
 def check_frame_duration(
@@ -64,18 +64,18 @@ def check_frame_duration(
     """
     if idif_enabled and frame_duration_s > _IDIF_MIN_FRAME_S:
         warnings.warn(
-            f'Frame duration is {frame_duration_s:.1f} s.  IDIF extraction from a large vessel '
-            f'requires ≤{_IDIF_MIN_FRAME_S:.0f} s temporal resolution to capture the bolus shape '
-            'without aliasing.  Consider using a population AIF instead, or '
-            're-acquire with faster temporal sampling.',
+            f"Frame duration is {frame_duration_s:.1f} s.  IDIF extraction from a large vessel "
+            f"requires ≤{_IDIF_MIN_FRAME_S:.0f} s temporal resolution to capture the bolus shape "
+            "without aliasing.  Consider using a population AIF instead, or "
+            "re-acquire with faster temporal sampling.",
             UserWarning,
             stacklevel=3,
         )
     elif frame_duration_s > _KTRANS_MIN_FRAME_S:
         warnings.warn(
-            f'Frame duration is {frame_duration_s:.1f} s, which exceeds the QIBA-recommended '
-            f'minimum of {_KTRANS_MIN_FRAME_S:.0f} s for reliable Ktrans mapping.  Fitted Ktrans '
-            'values may be unstable, particularly for fast-enhancing tissue.',
+            f"Frame duration is {frame_duration_s:.1f} s, which exceeds the QIBA-recommended "
+            f"minimum of {_KTRANS_MIN_FRAME_S:.0f} s for reliable Ktrans mapping.  Fitted Ktrans "
+            "values may be unstable, particularly for fast-enhancing tissue.",
             UserWarning,
             stacklevel=3,
         )
@@ -85,11 +85,12 @@ def check_frame_duration(
 # T1 map quality control
 # ============================================================================
 
+
 def check_t1_map(
     t1_ms: np.ndarray,
     t1_min_ms: float = 100.0,
     t1_max_ms: float = 5000.0,
-    label: str = 'T1',
+    label: str = "T1",
 ) -> np.ndarray:
     """
     Flag T1 map voxels with physiologically implausible values.
@@ -119,21 +120,21 @@ def check_t1_map(
         True where the T1 value is outside the physiological range.
         Non-zero voxels only — background (zero) voxels are excluded.
     """
-    non_bg   = t1_ms != 0
-    too_low  = non_bg & (t1_ms < t1_min_ms)
+    non_bg = t1_ms != 0
+    too_low = non_bg & (t1_ms < t1_min_ms)
     too_high = non_bg & (t1_ms > t1_max_ms)
-    qc_mask  = too_low | too_high
+    qc_mask = too_low | too_high
 
-    n_total   = int(non_bg.sum())
+    n_total = int(non_bg.sum())
     n_flagged = int(qc_mask.sum())
 
     if n_total > 0:
         frac = n_flagged / n_total
         if frac > 0.05:
             warnings.warn(
-                f'{frac * 100:.1f}% of {label} voxels have values outside the physiological range '
-                f'[{t1_min_ms:.0f}, {t1_max_ms:.0f}] ms ({int(too_low.sum())} too low, {int(too_high.sum())} too high).  '
-                'Check TR units, B1 map availability, and VFA acquisition quality.',
+                f"{frac * 100:.1f}% of {label} voxels have values outside the physiological range "
+                f"[{t1_min_ms:.0f}, {t1_max_ms:.0f}] ms ({int(too_low.sum())} too low, {int(too_high.sum())} too high).  "
+                "Check TR units, B1 map availability, and VFA acquisition quality.",
                 UserWarning,
                 stacklevel=2,
             )
@@ -144,6 +145,7 @@ def check_t1_map(
 # ============================================================================
 # AIF recirculation index
 # ============================================================================
+
 
 def recirculation_index(
     cp: np.ndarray,
@@ -183,81 +185,82 @@ def recirculation_index(
         'second_peak_t_s'   float — time of recirculation peak (s); nan if not detected
         'recirculation_fraction' float — second_peak / first_peak; nan if not detected
     """
-    post     = cp[contrast_index:]
-    t_post   = t[contrast_index:]
+    post = cp[contrast_index:]
+    t_post = t[contrast_index:]
 
     if post.size < 3:
         return {
-            'detected': False,
-            'first_peak_mM': float(np.nanmax(cp)),
-            'second_peak_mM': np.nan,
-            'second_peak_t_s': np.nan,
-            'recirculation_fraction': np.nan,
+            "detected": False,
+            "first_peak_mM": float(np.nanmax(cp)),
+            "second_peak_mM": np.nan,
+            "second_peak_t_s": np.nan,
+            "recirculation_fraction": np.nan,
         }
 
     # First-pass peak
-    fp_idx     = int(np.argmax(post))
-    fp_amp     = float(post[fp_idx])
-    fp_t       = float(t_post[fp_idx])
+    fp_idx = int(np.argmax(post))
+    fp_amp = float(post[fp_idx])
+    fp_t = float(t_post[fp_idx])
 
     # Search window: 5 s after first peak up to search_window_s
     search_start_t = fp_t + 5.0
-    search_end_t   = fp_t + search_window_s
-    search_mask    = (t_post > search_start_t) & (t_post <= search_end_t)
+    search_end_t = fp_t + search_window_s
+    search_mask = (t_post > search_start_t) & (t_post <= search_end_t)
 
     if search_mask.sum() < 3 or fp_amp <= 0:
         return {
-            'detected': False,
-            'first_peak_mM': fp_amp,
-            'second_peak_mM': np.nan,
-            'second_peak_t_s': np.nan,
-            'recirculation_fraction': np.nan,
+            "detected": False,
+            "first_peak_mM": fp_amp,
+            "second_peak_mM": np.nan,
+            "second_peak_t_s": np.nan,
+            "recirculation_fraction": np.nan,
         }
 
     cp_search = post[search_mask]
-    t_search  = t_post[search_mask]
+    t_search = t_post[search_mask]
 
     # Find local maximum in search window using sign change of gradient
-    grad     = np.diff(cp_search)
+    grad = np.diff(cp_search)
     sign_chg = np.where((grad[:-1] > 0) & (grad[1:] <= 0))[0]
 
-    detected        = False
-    sp_amp          = np.nan
-    sp_t            = np.nan
+    detected = False
+    sp_amp = np.nan
+    sp_t = np.nan
     recirc_fraction = np.nan
 
     if sign_chg.size > 0:
         # Pick the highest local max
         candidates = sign_chg + 1  # peak is one sample after sign change
-        best       = candidates[np.argmax(cp_search[candidates])]
-        sp_amp     = float(cp_search[best])
-        sp_t       = float(t_search[best])
+        best = candidates[np.argmax(cp_search[candidates])]
+        sp_amp = float(cp_search[best])
+        sp_t = float(t_search[best])
 
         # Threshold: only flag if second peak is > 20 % of first peak
         recirc_fraction = sp_amp / fp_amp
         if recirc_fraction > 0.20:
             detected = True
             warnings.warn(
-                f'AIF recirculation detected: second-pass peak at t={sp_t:.0f} s '
-                f'is {recirc_fraction:.0%} of the first-pass peak.  This may bias Ktrans '
-                'estimates.  Consider fitting a bi-exponential AIF (fit_aif) '
-                f'or truncating the acquisition at {fp_t + 5.0:.0f} s.',
+                f"AIF recirculation detected: second-pass peak at t={sp_t:.0f} s "
+                f"is {recirc_fraction:.0%} of the first-pass peak.  This may bias Ktrans "
+                "estimates.  Consider fitting a bi-exponential AIF (fit_aif) "
+                f"or truncating the acquisition at {fp_t + 5.0:.0f} s.",
                 UserWarning,
                 stacklevel=2,
             )
 
     return {
-        'detected':              detected,
-        'first_peak_mM':         fp_amp,
-        'second_peak_mM':        sp_amp,
-        'second_peak_t_s':       sp_t,
-        'recirculation_fraction': recirc_fraction,
+        "detected": detected,
+        "first_peak_mM": fp_amp,
+        "second_peak_mM": sp_amp,
+        "second_peak_t_s": sp_t,
+        "recirculation_fraction": recirc_fraction,
     }
 
 
 # ============================================================================
 # Exchange regime annotation
 # ============================================================================
+
 
 def annotate_exchange_regime(
     kt_map: np.ndarray,
@@ -310,13 +313,13 @@ def annotate_exchange_regime(
         'regime_counts': dict  voxel counts per regime
         'metadata'     : dict  scalar summary values and interpretation notes
     """
-    kt  = np.asarray(kt_map,  dtype=float)
+    kt = np.asarray(kt_map, dtype=float)
     roi = kt > 0  # non-background voxels
 
     # ── Extraction fraction and regime map ───────────────────────────────────
     regime_map = np.zeros(kt.shape, dtype=np.int8)
-    E_map      = np.full(kt.shape, np.nan)
-    ps_map     = np.full(kt.shape, np.nan)
+    E_map = np.full(kt.shape, np.nan)
+    ps_map = np.full(kt.shape, np.nan)
 
     if flow_rate_ml_min is not None and flow_rate_ml_min > 0:
         # Convert F from mL/min/100g to min⁻¹ using voxel volume.
@@ -326,14 +329,14 @@ def annotate_exchange_regime(
         # directly in min⁻¹ by assuming 1 g/mL tissue density and 100 g volume.
         F = flow_rate_ml_min / 100.0  # min⁻¹
 
-        with np.errstate(divide='ignore', invalid='ignore'):
+        with np.errstate(divide="ignore", invalid="ignore"):
             E_map = np.where(roi, kt / F, np.nan)
             E_map = np.clip(E_map, 0.0, 1.0 - 1e-9)  # keep E in [0,1)
 
         # Renkin-Crone PS estimate: PS = -F * ln(1 - E)
         # Valid only where Kt < F (i.e. E < 1); otherwise PS → ∞
         valid_ps = roi & (kt < F * 0.999)
-        ps_map   = np.where(
+        ps_map = np.where(
             valid_ps,
             -F * np.log(np.where(valid_ps, 1.0 - E_map, 0.5)),
             np.nan,
@@ -341,9 +344,9 @@ def annotate_exchange_regime(
 
         # Regime classification thresholds on E = Kt/F: low extraction is
         # permeability-limited (Kt ≈ PS), high extraction flow-limited (Kt ≈ F)
-        perm_lim  = roi & (E_map <  0.3)
-        flow_lim  = roi & (E_map >  0.7)
-        intermed  = roi & (E_map >= 0.3) & (E_map <= 0.7)
+        perm_lim = roi & (E_map < 0.3)
+        flow_lim = roi & (E_map > 0.7)
+        intermed = roi & (E_map >= 0.3) & (E_map <= 0.7)
 
         regime_map[flow_lim] = 1
         regime_map[intermed] = 2
@@ -356,54 +359,55 @@ def annotate_exchange_regime(
 
     # ── Regime counts and metadata ───────────────────────────────────────────
     regime_counts = {
-        'background':          int((regime_map == 0).sum()),
-        'flow_limited':        int((regime_map == 1).sum()),
-        'intermediate':        int((regime_map == 2).sum()),
-        'permeability_limited': int((regime_map == 3).sum()),
+        "background": int((regime_map == 0).sum()),
+        "flow_limited": int((regime_map == 1).sum()),
+        "intermediate": int((regime_map == 2).sum()),
+        "permeability_limited": int((regime_map == 3).sum()),
     }
 
     n_roi = int(roi.sum())
     metadata = {
-        'n_roi_voxels':           n_roi,
-        'flow_rate_ml_min_100g':  flow_rate_ml_min,
-        'kt_mean_min1':           float(np.nanmean(kt[roi])) if n_roi > 0 else np.nan,
-        'ps_mean_min1':           float(np.nanmean(ps_map[roi])) if n_roi > 0 else np.nan,
-        'E_mean':                 float(np.nanmean(E_map[roi]))  if n_roi > 0 else np.nan,
-        'pct_flow_limited':       100.0 * regime_counts['flow_limited']        / max(n_roi, 1),
-        'pct_perm_limited':       100.0 * regime_counts['permeability_limited']/ max(n_roi, 1),
-        'interpretation': (
-            'Ktrans ≈ PS (reliable) for permeability-limited voxels. '
-            'Ktrans ≈ F (underestimates PS) for flow-limited voxels. '
-            'Use ps_map for flow-corrected permeability estimates.'
-            if flow_rate_ml_min else
-            'No flow rate provided — PS correction not applied. '
-            'Interpret Ktrans as an upper bound on PS.'
+        "n_roi_voxels": n_roi,
+        "flow_rate_ml_min_100g": flow_rate_ml_min,
+        "kt_mean_min1": float(np.nanmean(kt[roi])) if n_roi > 0 else np.nan,
+        "ps_mean_min1": float(np.nanmean(ps_map[roi])) if n_roi > 0 else np.nan,
+        "E_mean": float(np.nanmean(E_map[roi])) if n_roi > 0 else np.nan,
+        "pct_flow_limited": 100.0 * regime_counts["flow_limited"] / max(n_roi, 1),
+        "pct_perm_limited": 100.0 * regime_counts["permeability_limited"] / max(n_roi, 1),
+        "interpretation": (
+            "Ktrans ≈ PS (reliable) for permeability-limited voxels. "
+            "Ktrans ≈ F (underestimates PS) for flow-limited voxels. "
+            "Use ps_map for flow-corrected permeability estimates."
+            if flow_rate_ml_min
+            else "No flow rate provided — PS correction not applied. "
+            "Interpret Ktrans as an upper bound on PS."
         ),
     }
 
-    if n_roi > 0 and regime_counts['flow_limited'] / n_roi > 0.3:
+    if n_roi > 0 and regime_counts["flow_limited"] / n_roi > 0.3:
         warnings.warn(
-            '{:.0f}% of ROI voxels are in the flow-limited regime '
-            '(Kt/F < 0.3).  Ktrans underestimates PS in these voxels. '
-            'Provide flow_rate_ml_min to compute Renkin-Crone PS estimates.'.format(
-                100.0 * regime_counts['flow_limited'] / n_roi
+            "{:.0f}% of ROI voxels are in the flow-limited regime "
+            "(Kt/F < 0.3).  Ktrans underestimates PS in these voxels. "
+            "Provide flow_rate_ml_min to compute Renkin-Crone PS estimates.".format(
+                100.0 * regime_counts["flow_limited"] / n_roi
             ),
             UserWarning,
             stacklevel=2,
         )
 
     return {
-        'regime_map':    regime_map,
-        'ps_map':        ps_map,
-        'E_map':         E_map,
-        'regime_counts': regime_counts,
-        'metadata':      metadata,
+        "regime_map": regime_map,
+        "ps_map": ps_map,
+        "E_map": E_map,
+        "regime_counts": regime_counts,
+        "metadata": metadata,
     }
 
 
 # ============================================================================
 # ROI erosion
 # ============================================================================
+
 
 def erode_roi_mask(
     mask: np.ndarray,
@@ -439,20 +443,20 @@ def erode_roi_mask(
         return mask.astype(bool)
 
     # Build a spherical structuring element of the requested radius
-    r     = erosion_voxels
-    grid  = np.mgrid[-r:r+1, -r:r+1, -r:r+1]
-    selem = (grid[0]**2 + grid[1]**2 + grid[2]**2) <= r**2
+    r = erosion_voxels
+    grid = np.mgrid[-r : r + 1, -r : r + 1, -r : r + 1]
+    selem = (grid[0] ** 2 + grid[1] ** 2 + grid[2] ** 2) <= r**2
     if mask.ndim == 3 and mask.shape[2] == 1:
         # Single slice: erode in-plane only, or the whole ROI disappears
-        selem = selem[:, :, r:r + 1]
+        selem = selem[:, :, r : r + 1]
     elif mask.ndim == 2:
         selem = selem[:, :, r]
 
-    eroded    = binary_erosion(mask.astype(bool), structure=selem)
+    eroded = binary_erosion(mask.astype(bool), structure=selem)
     if mask.any() and not eroded.any():
         raise ValueError(
-            f'ROI erosion by {erosion_voxels} voxel(s) removed the whole ROI '
-            f'({int(mask.sum())} voxels). Reduce erosion_voxels or disable ROIErosion.'
+            f"ROI erosion by {erosion_voxels} voxel(s) removed the whole ROI "
+            f"({int(mask.sum())} voxels). Reduce erosion_voxels or disable ROIErosion."
         )
     n_removed = int(mask.sum()) - int(eroded.sum())
 
@@ -460,8 +464,8 @@ def erode_roi_mask(
         frac = n_removed / int(mask.sum())
         if frac > 0.5:
             warnings.warn(
-                f'ROI erosion by {erosion_voxels} voxel(s) removed {frac * 100:.0f}% of the original '
-                f'ROI ({int(mask.sum())} → {int(eroded.sum())} voxels).  Consider reducing erosion_voxels.',
+                f"ROI erosion by {erosion_voxels} voxel(s) removed {frac * 100:.0f}% of the original "
+                f"ROI ({int(mask.sum())} → {int(eroded.sum())} voxels).  Consider reducing erosion_voxels.",
                 UserWarning,
                 stacklevel=2,
             )

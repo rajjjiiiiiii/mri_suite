@@ -53,8 +53,6 @@ Quick start
     print(result['ratios'])           # {'NAA/Cr': 1.82, ...}
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -80,9 +78,9 @@ __all__ = [
 ]
 _DEFAULT_PEAKS: dict[str, list[tuple[float, float]]] = {
     "NAA": [(2.01, 1.0), (2.49, 0.1), (2.67, 0.1)],
-    "Cr":  [(3.03, 1.0), (3.93, 0.6)],
+    "Cr": [(3.03, 1.0), (3.93, 0.6)],
     "Cho": [(3.20, 1.0), (3.50, 0.1)],
-    "mI":  [(3.55, 1.0), (3.27, 0.5), (4.06, 0.3)],
+    "mI": [(3.55, 1.0), (3.27, 0.5), (4.06, 0.3)],
     "Glx": [(2.35, 1.0), (2.12, 0.8), (3.75, 0.5)],
     "Lac": [(1.31, 1.0), (4.10, 0.1)],
 }
@@ -92,7 +90,7 @@ _DEFAULT_RATIOS = [
     ("NAA", "Cr"),
     ("Cho", "Cr"),
     ("NAA", "Cho"),
-    ("mI",  "Cr"),
+    ("mI", "Cr"),
     ("Glx", "Cr"),
 ]
 
@@ -101,18 +99,20 @@ _DEFAULT_RATIOS = [
 # Synthetic basis generation
 # ============================================================================
 
-def _lorentzian(ppm_axis: np.ndarray, centre_ppm: float,
-                amplitude: float, lw_hz: float, sw_hz: float) -> np.ndarray:
+
+def _lorentzian(
+    ppm_axis: np.ndarray, centre_ppm: float, amplitude: float, lw_hz: float, sw_hz: float
+) -> np.ndarray:
     """Lorentzian peak on a ppm axis."""
-    hz_axis = (centre_ppm - ppm_axis) * sw_hz   # convert ppm → Hz offset
-    return amplitude * (lw_hz / 2.0) / (hz_axis ** 2 + (lw_hz / 2.0) ** 2)
+    hz_axis = (centre_ppm - ppm_axis) * sw_hz  # convert ppm → Hz offset
+    return amplitude * (lw_hz / 2.0) / (hz_axis**2 + (lw_hz / 2.0) ** 2)
 
 
 def build_basis_matrix(
-    ppm_axis:   np.ndarray,
+    ppm_axis: np.ndarray,
     metabolites: dict[str, list[tuple[float, float]]] | None = None,
-    lw_hz:      float = 5.0,
-    sw_hz:      float = 2000.0,
+    lw_hz: float = 5.0,
+    sw_hz: float = 2000.0,
 ) -> tuple[np.ndarray, list[str]]:
     """
     Build a basis matrix of Lorentzian metabolite spectra.
@@ -155,6 +155,7 @@ def build_basis_matrix(
 # FID loading
 # ============================================================================
 
+
 def load_mrs_fid(filepath: str) -> tuple[np.ndarray, dict]:
     """
     Load an MRS FID from common file formats.
@@ -183,7 +184,8 @@ def load_mrs_fid(filepath: str) -> tuple[np.ndarray, dict]:
     if ".nii" in ext:
         try:
             import ants
-            im  = ants.image_read(filepath)
+
+            im = ants.image_read(filepath)
             arr = im.numpy()
             # NIfTI-MRS stores real+imag as last two channels
             if arr.ndim >= 4 and arr.shape[-1] == 2:
@@ -206,7 +208,7 @@ def load_mrs_fid(filepath: str) -> tuple[np.ndarray, dict]:
         # Find header end marker
         end = raw.find(b">>> End of header <<<")
         header_bytes = raw[:end].decode("latin-1", errors="ignore")
-        fid_bytes    = raw[end + 25:]
+        fid_bytes = raw[end + 25 :]
 
         header: dict = {}
         for line in header_bytes.splitlines():
@@ -217,34 +219,32 @@ def load_mrs_fid(filepath: str) -> tuple[np.ndarray, dict]:
         n_points = int(header.get("VectorSize", 1024))
         fid_vals = np.frombuffer(fid_bytes, dtype=np.float64)
         if len(fid_vals) >= 2 * n_points:
-            fid = fid_vals[:n_points] + 1j * fid_vals[n_points:2 * n_points]
+            fid = fid_vals[:n_points] + 1j * fid_vals[n_points : 2 * n_points]
         else:
             fid = fid_vals.astype(complex)
 
-        sw  = float(header.get("SweepWidth", 2000.0))
-        te  = float(header.get("TE", 30.0))
-        tr  = float(header.get("TR", 2000.0))
+        sw = float(header.get("SweepWidth", 2000.0))
+        te = float(header.get("TE", 30.0))
+        tr = float(header.get("TR", 2000.0))
         return fid, {"sw_hz": sw, "te_ms": te, "tr_ms": tr}
 
-    raise ValueError(
-        f"Unsupported MRS file format: '{ext}'. "
-        "Supported: .rda, .nii, .nii.gz, .npy"
-    )
+    raise ValueError(f"Unsupported MRS file format: '{ext}'. Supported: .rda, .nii, .nii.gz, .npy")
 
 
 # ============================================================================
 # Spectrum fitting
 # ============================================================================
 
+
 def fit_mrs_spectrum(
-    fid:          np.ndarray,
-    header:       dict | None = None,
-    ppm_range:    tuple[float, float] = (0.5, 4.2),
-    basis:        np.ndarray | None = None,
-    basis_names:  list[str] | None = None,
-    lw_hz:        float = 5.0,
-    n_baseline:   int = 3,
-    apodization:  float = 5.0,
+    fid: np.ndarray,
+    header: dict | None = None,
+    ppm_range: tuple[float, float] = (0.5, 4.2),
+    basis: np.ndarray | None = None,
+    basis_names: list[str] | None = None,
+    lw_hz: float = 5.0,
+    n_baseline: int = 3,
+    apodization: float = 5.0,
 ) -> dict:
     """
     Fit a linear combination of basis spectra to an MRS FID.
@@ -294,8 +294,8 @@ def fit_mrs_spectrum(
         header = {}
 
     sw_hz = float(header.get("sw_hz", 2000.0))
-    B0_T  = float(header.get("B0_T",  3.0))
-    sf_hz = B0_T * 42.577e6     # ¹H Larmor frequency
+    B0_T = float(header.get("B0_T", 3.0))
+    sf_hz = B0_T * 42.577e6  # ¹H Larmor frequency
 
     N = len(fid)
     # Apodize: multiply by decaying exponential to reduce noise truncation
@@ -304,46 +304,43 @@ def fit_mrs_spectrum(
 
     # FFT → complex spectrum; construct ppm axis
     spec_complex = np.fft.fftshift(np.fft.fft(fid_apo))
-    freq_hz      = np.fft.fftshift(np.fft.fftfreq(N, 1.0 / sw_hz))
-    ppm_axis     = freq_hz / sf_hz * 1e6 + 4.7   # reference to water at 4.7 ppm
-    spec_real    = spec_complex.real
+    freq_hz = np.fft.fftshift(np.fft.fftfreq(N, 1.0 / sw_hz))
+    ppm_axis = freq_hz / sf_hz * 1e6 + 4.7  # reference to water at 4.7 ppm
+    spec_real = spec_complex.real
 
     # Restrict to fitting window
     in_range = (ppm_axis >= ppm_range[0]) & (ppm_axis <= ppm_range[1])
-    ppm_fit  = ppm_axis[in_range]
+    ppm_fit = ppm_axis[in_range]
     spec_fit = spec_real[in_range]
-    N_fit    = int(in_range.sum())
+    N_fit = int(in_range.sum())
 
     if N_fit < 10:
         warnings.warn("Fitting window contains fewer than 10 points.", UserWarning, stacklevel=2)
 
     # Build or validate basis matrix
     if basis is None:
-        basis, basis_names = build_basis_matrix(
-            ppm_fit, lw_hz=lw_hz, sw_hz=sw_hz
-        )
+        basis, basis_names = build_basis_matrix(ppm_fit, lw_hz=lw_hz, sw_hz=sw_hz)
     else:
         if basis_names is None:
             raise ValueError("basis_names is required when a custom basis is given")
         basis = basis[in_range, :]
 
     # Polynomial baseline columns
-    ppm_norm  = (ppm_fit - ppm_fit.mean()) / max(ppm_fit.std(), 1e-9)
-    baseline  = np.column_stack([ppm_norm ** i for i in range(n_baseline + 1)])
+    ppm_norm = (ppm_fit - ppm_fit.mean()) / max(ppm_fit.std(), 1e-9)
+    baseline = np.column_stack([ppm_norm**i for i in range(n_baseline + 1)])
 
     # NNLS for metabolite columns; baseline can be negative so solve jointly
     # via unconstrained LS for baseline and NNLS for metabolites.
     # Two-step: NNLS metabolites first, then unconstrained baseline residual.
     coeffs_met, _ = nnls(basis, spec_fit)
-    residual_1    = spec_fit - basis @ coeffs_met
+    residual_1 = spec_fit - basis @ coeffs_met
     coeffs_bl, _, _, _ = np.linalg.lstsq(baseline, residual_1, rcond=None)
 
-    fitted   = basis @ coeffs_met + baseline @ coeffs_bl
+    fitted = basis @ coeffs_met + baseline @ coeffs_bl
     residual = spec_fit - fitted
 
     # Concentrations (relative to NAA if present)
-    concentrations = {name: float(coeffs_met[i])
-                      for i, name in enumerate(basis_names)}
+    concentrations = {name: float(coeffs_met[i]) for i, name in enumerate(basis_names)}
 
     # Normalise to Cr if present (most stable reference)
     ref_key = "Cr" if "Cr" in concentrations else None
@@ -358,8 +355,7 @@ def fit_mrs_spectrum(
     for a, b in _DEFAULT_RATIOS:
         if a in concentrations and b in concentrations:
             den = concentrations[b]
-            ratios[f"{a}/{b}"] = (concentrations[a] / den
-                                   if den > 0 else np.nan)
+            ratios[f"{a}/{b}"] = concentrations[a] / den if den > 0 else np.nan
 
     # SNR estimate: max(spec) / std(residual)
     snr = float(spec_fit.max() / max(np.std(residual), 1e-12))
@@ -369,21 +365,21 @@ def fit_mrs_spectrum(
     if naa_region.sum() > 3:
         naa_peak = float(spec_fit[naa_region].max())
         half_max = naa_peak / 2.0
-        above    = ppm_fit[naa_region][spec_fit[naa_region] >= half_max]
-        lw_ppm   = float(above[-1] - above[0]) if len(above) > 1 else np.nan
+        above = ppm_fit[naa_region][spec_fit[naa_region] >= half_max]
+        lw_ppm = float(above[-1] - above[0]) if len(above) > 1 else np.nan
         lw_fitted_hz = lw_ppm * sf_hz / 1e6
     else:
         lw_fitted_hz = np.nan
 
     return {
-        "concentrations":  concentrations,
+        "concentrations": concentrations,
         "concentrations_normalised": concentrations_norm,
-        "ratios":          ratios,
-        "spectrum":        spec_fit,
-        "fitted":          fitted,
-        "residual":        residual,
-        "ppm_axis":        ppm_fit,
-        "snr":             snr,
-        "lw_hz_fitted":    lw_fitted_hz,
-        "basis_names":     basis_names,
+        "ratios": ratios,
+        "spectrum": spec_fit,
+        "fitted": fitted,
+        "residual": residual,
+        "ppm_axis": ppm_fit,
+        "snr": snr,
+        "lw_hz_fitted": lw_fitted_hz,
+        "basis_names": basis_names,
     }

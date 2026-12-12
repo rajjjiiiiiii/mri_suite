@@ -20,16 +20,17 @@ logger = logging.getLogger(__name__)
 # 1. Bias field correction (N4ITK)
 # ============================================================================
 
+
 def correct_bias_field(
-    image:       str,
-    outdir:      str        = "./",
-    mask:        str | None = None,
+    image: str,
+    outdir: str = "./",
+    mask: str | None = None,
     n_iterations: list[int] | None = None,
     convergence_threshold: float = 0.001,
-    shrink_factor: int      = 4,
-    spline_order:  int      = 3,
+    shrink_factor: int = 4,
+    spline_order: int = 3,
     n_control_points: list[int] | None = None,
-    return_field:  bool     = True,
+    return_field: bool = True,
 ) -> dict:
     """
     Correct multiplicative receive-coil B1⁻ bias field using N4ITK.
@@ -108,20 +109,20 @@ def correct_bias_field(
         from mri_suite.preprocessing.spatial import foreground_mask
 
         mask_arr = foreground_mask(im.numpy())["mask"]
-        mask_im  = to_ants(mask_arr.astype(np.float32), like=im)
+        mask_im = to_ants(mask_arr.astype(np.float32), like=im)
 
     # Run N4 via ANTs Python wrapper
     corrected = ants.n4_bias_field_correction(
         im,
-        mask              = mask_im,
-        shrink_factor     = shrink_factor,
-        convergence       = {
+        mask=mask_im,
+        shrink_factor=shrink_factor,
+        convergence={
             "iters": n_iterations,
-            "tol":   convergence_threshold,
+            "tol": convergence_threshold,
         },
-        spline_param      = n_control_points,
-        return_bias_field = return_field,
-        verbose           = False,
+        spline_param=n_control_points,
+        return_bias_field=return_field,
+        verbose=False,
     )
 
     # ANTs returns the corrected image when return_bias_field=False,
@@ -130,39 +131,57 @@ def correct_bias_field(
         corrected_im, field_im = corrected
     else:
         corrected_im = corrected
-        field_im     = None
+        field_im = None
 
-    out_corr  = _out(outdir, image, "N4corrected")
+    out_corr = _out(outdir, image, "N4corrected")
     corrected_im.to_file(out_corr)
 
     _, sp, or_, base_meta = _load(image)
-    _save(corrected_im.numpy(), sp, or_, out_corr,
-          {**base_meta, "BiasFieldCorrection": "N4ITK",
-           "ShrinkFactor": shrink_factor, "N4Iterations": n_iterations})
+    _save(
+        corrected_im.numpy(),
+        sp,
+        or_,
+        out_corr,
+        {
+            **base_meta,
+            "BiasFieldCorrection": "N4ITK",
+            "ShrinkFactor": shrink_factor,
+            "N4Iterations": n_iterations,
+        },
+    )
 
     result = {"corrected_image": out_corr, "method": "N4ITK"}
 
     if field_im is not None:
         out_field = _out(outdir, image, "BiasField")
         field_im.to_file(out_field)
-        _save(field_im.numpy(), sp, or_, out_field,
-              {**base_meta, "SeriesDescription": "N4ITK Bias Field Estimate"})
+        _save(
+            field_im.numpy(),
+            sp,
+            or_,
+            out_field,
+            {**base_meta, "SeriesDescription": "N4ITK Bias Field Estimate"},
+        )
         result["bias_field"] = out_field
-        logger.info(f"  Bias field range: [{field_im.numpy().min():.3f}, "
-              f"{field_im.numpy().max():.3f}]  (ideal = all 1.0)")
+        logger.info(
+            f"  Bias field range: [{field_im.numpy().min():.3f}, "
+            f"{field_im.numpy().max():.3f}]  (ideal = all 1.0)"
+        )
 
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return result
+
 
 # ============================================================================
 # 3. Rician noise bias correction
 # ============================================================================
 
+
 def correct_rician_bias(
-    image:       str,
-    sigma:       float | str | np.ndarray = "auto",
-    outdir:      str         = "./",
-    method:      str         = "gudbjartsson",
+    image: str,
+    sigma: float | str | np.ndarray = "auto",
+    outdir: str = "./",
+    method: str = "gudbjartsson",
 ) -> dict:
     """
     Correct the Rician noise floor bias in magnitude MRI images.
@@ -221,9 +240,7 @@ def correct_rician_bias(
     )
 
     if method not in ("gudbjartsson", "koay", "moments"):
-        raise ValueError(
-            f"Unknown method '{method}'. Choose 'gudbjartsson', 'koay' or 'moments'."
-        )
+        raise ValueError(f"Unknown method '{method}'. Choose 'gudbjartsson', 'koay' or 'moments'.")
     os.makedirs(outdir, exist_ok=True)
     arr, sp, or_, meta = _load(image)
 
@@ -233,8 +250,9 @@ def correct_rician_bias(
         sigma_arr = sigma_est
         logger.info(f"[Rician] Auto σ = {sigma_est:.3f}  (Rayleigh ML, background air)")
     elif isinstance(sigma, (str, Path, np.ndarray)):
-        sigma_arr = np.asarray(_load(sigma)[0] if isinstance(sigma, (str, Path)) else sigma,
-                               dtype=np.float64)
+        sigma_arr = np.asarray(
+            _load(sigma)[0] if isinstance(sigma, (str, Path)) else sigma, dtype=np.float64
+        )
         if sigma_arr.shape != arr.shape[:3]:
             raise ValueError(f"sigma map shape {sigma_arr.shape} != image {arr.shape[:3]}")
         if arr.ndim == 4:
@@ -249,7 +267,8 @@ def correct_rician_bias(
     corrected = rician_bias_correct(arr, sigma_arr, method)
 
     out_corr = _out(outdir, image, "Rician")
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "RicianCorrection": method, "NoiseSigma": sigma_est})
+    _save(
+        corrected, sp, or_, out_corr, {**meta, "RicianCorrection": method, "NoiseSigma": sigma_est}
+    )
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return {"corrected_image": out_corr, "sigma_used": sigma_est, "method": method}

@@ -13,19 +13,21 @@ from mri_suite.core.io import load_ants, save_nifti
 
 def _load(path: str) -> tuple[np.ndarray, tuple, tuple, dict]:
     _, arr, sp, or_ = load_ants(path)
-    jp  = Path(path).parent / (Path(path).name.split(".")[0] + ".json")
+    jp = Path(path).parent / (Path(path).name.split(".")[0] + ".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return arr, sp, or_, meta
 
-def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str,
-          meta: dict | None = None) -> None:
+
+def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str, meta: dict | None = None) -> None:
     save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
 
+
 def _out(outdir: str, src: str, tag: str) -> str:
-    p    = Path(src)
+    p = Path(src)
     stem = p.name.split(".")[0]
-    ext  = "." + ".".join(p.name.split(".")[1:])
+    ext = "." + ".".join(p.name.split(".")[1:])
     return str(Path(outdir) / f"{stem}_{tag}{ext}")
+
 
 def _require_fsl(tool: str) -> str:
     """Return the full path to an FSL tool, or raise if not found."""
@@ -37,6 +39,7 @@ def _require_fsl(tool: str) -> str:
             "or use the pure-Python fallback where available."
         )
     return exe
+
 
 def _require_mrtrix(tool: str) -> str:
     exe = shutil.which(tool)

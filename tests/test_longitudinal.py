@@ -41,6 +41,7 @@ def _rand(shape: tuple = (4, 4, 4)) -> np.ndarray:
 # TestComputePercentChange
 # ============================================================================
 
+
 class TestComputePercentChange:
     """≥ 5 tests for compute_percent_change."""
 
@@ -102,28 +103,29 @@ class TestComputePercentChange:
 # TestComputeZscoreChange
 # ============================================================================
 
+
 class TestComputeZscoreChange:
     """≥ 4 tests for compute_zscore_change."""
 
     def test_zero_change_vs_normative_gives_zero_z(self):
         """change_map == normative_mean → z_map == 0 everywhere."""
         mean_map = _rand()
-        std_map  = _rand() * 0.5
+        std_map = _rand() * 0.5
         out = compute_zscore_change(mean_map, mean_map, std_map)
         np.testing.assert_allclose(out["z_map"], 0.0, atol=1e-5)
 
     def test_two_std_gives_z_of_two(self):
         """change = normative_mean + 2*std → z = 2 everywhere."""
         mean_map = _cube(0.0)
-        std_map  = _cube(1.0)
-        change   = _cube(2.0)   # 2 std above mean
+        std_map = _cube(1.0)
+        change = _cube(2.0)  # 2 std above mean
         out = compute_zscore_change(change, mean_map, std_map)
         np.testing.assert_allclose(out["z_map"], 2.0, atol=1e-5)
 
     def test_abnormal_mask_correct_threshold(self):
         """|Z| > 2 → abnormal_mask True; |Z| == 1 → False."""
         mean_map = _cube(0.0)
-        std_map  = _cube(1.0)
+        std_map = _cube(1.0)
 
         # All voxels have z = 3 → all abnormal
         out_high = compute_zscore_change(_cube(3.0), mean_map, std_map)
@@ -135,10 +137,10 @@ class TestComputeZscoreChange:
 
     def test_mask_zeros_outside(self):
         """Voxels outside the mask should have z_map == 0."""
-        shape    = (4, 4, 4)
+        shape = (4, 4, 4)
         mean_map = _cube(0.0, shape)
-        std_map  = _cube(1.0, shape)
-        change   = _cube(5.0, shape)  # large z without mask
+        std_map = _cube(1.0, shape)
+        change = _cube(5.0, shape)  # large z without mask
 
         mask = np.zeros(shape, dtype=bool)
         mask[0, 0, 0] = True  # only one voxel inside
@@ -159,6 +161,7 @@ class TestComputeZscoreChange:
 # ============================================================================
 # TestComputeAnnualisedRate
 # ============================================================================
+
 
 class TestComputeAnnualisedRate:
     """≥ 3 tests for compute_annualised_rate."""
@@ -197,14 +200,13 @@ class TestComputeAnnualisedRate:
         followup = _cube(5.0)
         out_full = compute_annualised_rate(baseline, followup, interval_days=365.25)
         out_half = compute_annualised_rate(baseline, followup, interval_days=182.625)
-        np.testing.assert_allclose(
-            out_half["annual_rate"], out_full["annual_rate"] * 2, rtol=1e-4
-        )
+        np.testing.assert_allclose(out_half["annual_rate"], out_full["annual_rate"] * 2, rtol=1e-4)
 
 
 # ============================================================================
 # TestComputeJacobianDeterminant
 # ============================================================================
+
 
 class TestComputeJacobianDeterminant:
     """≥ 4 tests for compute_jacobian_determinant."""
@@ -212,8 +214,8 @@ class TestComputeJacobianDeterminant:
     def test_identity_warp_gives_one(self):
         """Zero displacement field → Jacobian = 1 everywhere (interior)."""
         shape = (8, 8, 8)
-        warp  = np.zeros((*shape, 3), dtype=np.float64)
-        out   = compute_jacobian_determinant(warp)
+        warp = np.zeros((*shape, 3), dtype=np.float64)
+        out = compute_jacobian_determinant(warp)
         # Interior voxels (avoid boundary effects from finite differences)
         interior = out["jacobian"][1:-1, 1:-1, 1:-1]
         np.testing.assert_allclose(interior, 1.0, atol=1e-6)
@@ -227,17 +229,17 @@ class TestComputeJacobianDeterminant:
         """
         alpha = 0.1
         shape = (10, 10, 10)
-        xs    = np.arange(shape[0], dtype=np.float64)
-        ys    = np.arange(shape[1], dtype=np.float64)
-        zs    = np.arange(shape[2], dtype=np.float64)
+        xs = np.arange(shape[0], dtype=np.float64)
+        ys = np.arange(shape[1], dtype=np.float64)
+        zs = np.arange(shape[2], dtype=np.float64)
         X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
 
-        warp       = np.zeros((*shape, 3), dtype=np.float64)
+        warp = np.zeros((*shape, 3), dtype=np.float64)
         warp[..., 0] = alpha * X
         warp[..., 1] = alpha * Y
         warp[..., 2] = alpha * Z
 
-        out      = compute_jacobian_determinant(warp, voxel_size_mm=(1.0, 1.0, 1.0))
+        out = compute_jacobian_determinant(warp, voxel_size_mm=(1.0, 1.0, 1.0))
         interior = out["jacobian"][2:-2, 2:-2, 2:-2]
         expected = (1.0 + alpha) ** 3
         np.testing.assert_allclose(interior, expected, rtol=1e-3)
@@ -245,14 +247,14 @@ class TestComputeJacobianDeterminant:
     def test_fold_mask_empty_for_identity(self):
         """Zero displacement → no voxels should be flagged as folds."""
         warp = np.zeros((6, 6, 6, 3), dtype=np.float64)
-        out  = compute_jacobian_determinant(warp)
+        out = compute_jacobian_determinant(warp)
         assert not np.any(out["fold_mask"])
 
     def test_output_shape_matches_spatial(self):
         """All output arrays must have the same spatial shape as the input."""
         shape = (5, 7, 9)
-        warp  = np.zeros((*shape, 3), dtype=np.float64)
-        out   = compute_jacobian_determinant(warp)
+        warp = np.zeros((*shape, 3), dtype=np.float64)
+        out = compute_jacobian_determinant(warp)
         for key in ("jacobian", "log_jacobian", "fold_mask", "expansion_mask"):
             assert out[key].shape == shape, f"{key} shape mismatch"
 
@@ -265,11 +267,11 @@ class TestComputeJacobianDeterminant:
         """A strongly expanding warp (alpha > 0) must set expansion_mask."""
         alpha = 0.5
         shape = (8, 8, 8)
-        xs    = np.arange(shape[0], dtype=np.float64)
-        ys    = np.arange(shape[1], dtype=np.float64)
-        zs    = np.arange(shape[2], dtype=np.float64)
+        xs = np.arange(shape[0], dtype=np.float64)
+        ys = np.arange(shape[1], dtype=np.float64)
+        zs = np.arange(shape[2], dtype=np.float64)
         X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
-        warp       = np.zeros((*shape, 3), dtype=np.float64)
+        warp = np.zeros((*shape, 3), dtype=np.float64)
         warp[..., 0] = alpha * X
         warp[..., 1] = alpha * Y
         warp[..., 2] = alpha * Z
@@ -281,6 +283,7 @@ class TestComputeJacobianDeterminant:
 # ============================================================================
 # TestLongitudinalROISummary
 # ============================================================================
+
 
 class TestLongitudinalROISummary:
     """≥ 3 tests for longitudinal_roi_summary."""
@@ -294,7 +297,7 @@ class TestLongitudinalROISummary:
         """Output list length must equal the number of ROI masks supplied."""
         baseline, followup = self._make_maps()
         shape = baseline.shape
-        rois  = {
+        rois = {
             "roi_a": np.ones(shape, dtype=bool),
             "roi_b": np.ones(shape, dtype=bool),
             "roi_c": np.ones(shape, dtype=bool),
@@ -304,52 +307,50 @@ class TestLongitudinalROISummary:
 
     def test_pct_change_matches_compute_percent_change(self):
         """ROI summary pct_change must match voxel-wise function over the same mask."""
-        shape    = (8, 8, 8)
+        shape = (8, 8, 8)
         baseline = _rand(shape)
         followup = baseline * 1.1  # 10 % increase
-        mask     = np.ones(shape, dtype=bool)
-        rois     = {"whole": mask}
+        mask = np.ones(shape, dtype=bool)
+        rois = {"whole": mask}
 
-        roi_out  = longitudinal_roi_summary(baseline, followup, rois, 365.25)
-        pct_out  = compute_percent_change(baseline, followup, mask=mask)
+        roi_out = longitudinal_roi_summary(baseline, followup, rois, 365.25)
+        pct_out = compute_percent_change(baseline, followup, mask=mask)
 
         # The ROI summary uses scalar means, so compare against the mean pct.
         # We can also verify analytically: pct ≈ 10 %.
-        assert roi_out[0]["pct_change"] == pytest.approx(
-            pct_out["pct_change"].mean(), rel=0.05
-        )
+        assert roi_out[0]["pct_change"] == pytest.approx(pct_out["pct_change"].mean(), rel=0.05)
 
     def test_empty_roi_handled_gracefully(self):
         """An all-False ROI mask must not raise and must return NaN fields."""
-        shape    = (4, 4, 4)
+        shape = (4, 4, 4)
         baseline = _rand(shape)
         followup = _rand(shape)
-        rois     = {"empty": np.zeros(shape, dtype=bool)}
-        result   = longitudinal_roi_summary(baseline, followup, rois, 365.25)
+        rois = {"empty": np.zeros(shape, dtype=bool)}
+        result = longitudinal_roi_summary(baseline, followup, rois, 365.25)
         assert len(result) == 1
         assert math.isnan(result[0]["pct_change"])
         assert math.isnan(result[0]["baseline_mean"])
 
     def test_roi_names_preserved(self):
         """Each result dict must carry the corresponding 'roi' name."""
-        shape    = (4, 4, 4)
+        shape = (4, 4, 4)
         baseline = _rand(shape)
         followup = _rand(shape)
-        names    = ["hippo", "cortex", "thalamus"]
-        rois     = {n: np.ones(shape, dtype=bool) for n in names}
-        result   = longitudinal_roi_summary(baseline, followup, rois, 365.25)
+        names = ["hippo", "cortex", "thalamus"]
+        rois = {n: np.ones(shape, dtype=bool) for n in names}
+        result = longitudinal_roi_summary(baseline, followup, rois, 365.25)
         returned_names = [r["roi"] for r in result]
         assert set(returned_names) == set(names)
 
     def test_annual_rate_consistent_with_abs_change(self):
         """annual_rate should equal abs_change / interval_years."""
-        shape    = (4, 4, 4)
+        shape = (4, 4, 4)
         baseline = _rand(shape)
         followup = baseline + 2.0
-        rois     = {"region": np.ones(shape, dtype=bool)}
+        rois = {"region": np.ones(shape, dtype=bool)}
         interval = 730.5  # 2 years
-        result   = longitudinal_roi_summary(baseline, followup, rois, interval)
-        row      = result[0]
+        result = longitudinal_roi_summary(baseline, followup, rois, interval)
+        row = result[0]
         expected = row["abs_change"] / (interval / 365.25)
         assert row["annual_rate"] == pytest.approx(expected, rel=1e-5)
 
@@ -358,13 +359,14 @@ class TestLongitudinalROISummary:
 # TestLongitudinalResult
 # ============================================================================
 
+
 class TestLongitudinalResult:
     """≥ 2 tests for the LongitudinalResult dataclass."""
 
     def test_dataclass_instantiation(self):
         """LongitudinalResult must instantiate with a pct_change_map array."""
         pct_map = np.zeros((4, 4, 4), dtype=np.float32)
-        result  = LongitudinalResult(pct_change_map=pct_map, interval_days=365.25)
+        result = LongitudinalResult(pct_change_map=pct_map, interval_days=365.25)
         assert result.pct_change_map is pct_map
         assert result.interval_days == pytest.approx(365.25)
 
@@ -377,9 +379,9 @@ class TestLongitudinalResult:
 
     def test_optional_fields_can_be_set(self):
         """Optional fields must accept array/list values when provided."""
-        pct   = np.zeros((3, 3, 3))
-        z     = np.ones((3, 3, 3))
-        jac   = np.ones((3, 3, 3)) * 1.05
+        pct = np.zeros((3, 3, 3))
+        z = np.ones((3, 3, 3))
+        jac = np.ones((3, 3, 3)) * 1.05
         roi_s = [{"roi": "test", "pct_change": -5.0}]
         result = LongitudinalResult(
             pct_change_map=pct,

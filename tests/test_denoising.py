@@ -306,7 +306,10 @@ def test_correct_rician_bias_vst_alias_removed(phantom, tmp_path):
 
     _, truth = phantom
     src = save_nifti(_magnitude(truth, 20.0, seed=23), tmp_path / "dwi.nii.gz", provenance=False)
-    assert correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "a"))["method"] == "gudbjartsson"
+    assert (
+        correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "a"))["method"]
+        == "gudbjartsson"
+    )
     with pytest.raises(ValueError, match="Unknown method"):
         correct_rician_bias(str(src), sigma=20.0, outdir=str(tmp_path / "b"), method="vst")
 

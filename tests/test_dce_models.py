@@ -17,20 +17,30 @@ def _parker_cp(t_min, t_arrival_min, hct=0.45):
 
 def _ode(t, cp, rhs, n_state):
     """Solve a linear compartment ODE driven by a piecewise-linear cp."""
+
     def f(tt, y):
         return rhs(np.interp(tt, t, cp), y)
-    sol = solve_ivp(f, (t[0], t[-1]), np.zeros(n_state), t_eval=t,
-                    rtol=1e-10, atol=1e-12, max_step=np.min(np.diff(t)) / 4)
+
+    sol = solve_ivp(
+        f,
+        (t[0], t[-1]),
+        np.zeros(n_state),
+        t_eval=t,
+        rtol=1e-10,
+        atol=1e-12,
+        max_step=np.min(np.diff(t)) / 4,
+    )
     return sol.y
 
 
-T_MIN = np.arange(0, 6, 5 / 60)                       # 5 s frames, minutes
+T_MIN = np.arange(0, 6, 5 / 60)  # 5 s frames, minutes
 
 
 CP = _parker_cp(T_MIN, T_MIN[5])
 
 
 # ── kinetic models vs ODE ────────────────────────────────────────────────────
+
 
 def test_tofts_matches_ode_on_nonuniform_grid():
     t = np.sort(np.concatenate([np.linspace(0, 6, 40), [0.33, 0.41, 0.47]]))
@@ -61,25 +71,25 @@ def test_biexp_aif_zero_before_arrival():
 
 
 def test_patlak_contrast_index_is_not_a_fitted_parameter():
-    assert models.MODEL_PATLAK.param_names == ['Ki', 'Vp']
+    assert models.MODEL_PATLAK.param_names == ["Ki", "Vp"]
 
 
 # ============================================================================
 # Patlak model ground truth
 # ============================================================================
 
-class TestPatlak:
 
+class TestPatlak:
     def test_patlak_transform_linear(self):
         """Patlak x-variable should linearise the Ct/Cp ratio."""
         from mri_suite.dce.models import patlak, patlak_transform
 
-        t  = np.linspace(0, 10, 60)
+        t = np.linspace(0, 10, 60)
         cp = np.exp(-0.3 * t) + 0.2
         Ki = 0.08
         Vp = 0.05
         Ct = patlak(t, cp, Ki, Vp, contrast_index=0)
-        x  = patlak_transform(t, cp, contrast_index=0)
+        x = patlak_transform(t, cp, contrast_index=0)
 
         # Ct / Cp = Ki * x + Vp  should be a straight line
         with np.errstate(divide="ignore", invalid="ignore"):
@@ -95,7 +105,7 @@ class TestPatlak:
         """MODEL_PATLAK should fit Ki and Vp from noiseless data."""
         from mri_suite.dce.models import MODEL_PATLAK, patlak
 
-        t  = np.linspace(0, 10, 60)
+        t = np.linspace(0, 10, 60)
         cp = np.exp(-0.3 * t) + 0.2
         Ki, Vp = 0.08, 0.05
         Ct = patlak(t, cp, Ki, Vp)
@@ -113,8 +123,8 @@ class TestPatlak:
 # 2CXM model
 # ============================================================================
 
-class TestTwoCompartment:
 
+class TestTwoCompartment:
     def test_2cxm_reduces_to_extended_tofts_low_flow(self):
         """2CXM physical constraints: amplitude sum = F, Ct positive and finite.
 
@@ -123,31 +133,33 @@ class TestTwoCompartment:
         (conservation of contrast agent mass) is always satisfied.
         """
         from mri_suite.dce.models import twocompartment
-        t  = np.linspace(0, 10, 60)
+
+        t = np.linspace(0, 10, 60)
         cp = np.exp(-0.5 * t) + 0.1
 
         Ct = twocompartment(t, cp, F=10.0, PS=0.2, ve=0.2, vp=0.05)
 
-        assert np.isfinite(Ct).all(),  "2CXM Ct must be finite everywhere"
-        assert np.all(Ct >= -1e-6),    "2CXM Ct must be non-negative"
-        assert Ct.max() > 0,           "2CXM Ct must be positive post-bolus"
+        assert np.isfinite(Ct).all(), "2CXM Ct must be finite everywhere"
+        assert np.all(Ct >= -1e-6), "2CXM Ct must be non-negative"
+        assert Ct.max() > 0, "2CXM Ct must be positive post-bolus"
 
         # Amplitude-sum physical check: A_plus + A_minus = F
         F, PS, ve, vp = 10.0, 0.2, 0.2, 0.05
-        Fp = F; b = PS / ve
-        a  = (Fp + PS) / vp
-        disc = np.sqrt((a - b)**2 + 4.0 * PS * Fp / (vp * ve))
+        Fp = F
+        b = PS / ve
+        a = (Fp + PS) / vp
+        disc = np.sqrt((a - b) ** 2 + 4.0 * PS * Fp / (vp * ve))
         K_plus = (a + b + disc) / 2.0
         K_minus = (a + b - disc) / 2.0
-        A_plus  = Fp * (K_plus - b)  / (K_plus - K_minus)
+        A_plus = Fp * (K_plus - b) / (K_plus - K_minus)
         A_minus = Fp * (b - K_minus) / (K_plus - K_minus)
         assert abs(A_plus + A_minus - F) < 1e-6, (
-            f"Sourbron amplitude constraint: A_plus+A_minus={A_plus+A_minus:.6f}, "
-            f"expected F={F}"
+            f"Sourbron amplitude constraint: A_plus+A_minus={A_plus + A_minus:.6f}, expected F={F}"
         )
 
     def test_2cxm_model_object_instantiates(self):
         from mri_suite.dce.models import MODEL_2CXM
+
         assert MODEL_2CXM is not None
         assert set(MODEL_2CXM.param_names) == {"F", "PS", "ve", "vp"}
 
@@ -156,13 +168,13 @@ class TestTwoCompartment:
 # Tofts model regression (ensures physics unchanged after refactoring)
 # ============================================================================
 
-class TestToftsRegression:
 
+class TestToftsRegression:
     def test_standard_tofts_noiseless(self):
         """Fit noiseless Standard Tofts: should recover Kt and ve within 1%."""
         from mri_suite.dce.models import MODEL_TOFTS, tofts
 
-        t  = np.linspace(0, 10, 80)
+        t = np.linspace(0, 10, 80)
         cp = 5.0 * np.exp(-1.5 * t) + 0.5 * np.exp(-0.05 * t)
         Kt_true, ve_true = 0.15, 0.25
         Ct = tofts(t, cp, Kt=Kt_true, ve=ve_true)
@@ -178,7 +190,7 @@ class TestToftsRegression:
     def test_extended_tofts_noiseless(self):
         from mri_suite.dce.models import MODEL_TOFTS_EXTENDED, tofts_extended
 
-        t  = np.linspace(0, 10, 80)
+        t = np.linspace(0, 10, 80)
         cp = 5.0 * np.exp(-1.5 * t) + 0.3 * np.exp(-0.05 * t)
         Kt_true, ve_true, vp_true = 0.12, 0.20, 0.04
         Ct = tofts_extended(t, cp, Kt=Kt_true, ve=ve_true, vp=vp_true)

@@ -90,11 +90,13 @@ def _stem(path: str | Path) -> str:
 def _as_3d_ants(img: Any) -> Any:
     """First volume of a 3-D or 4-D ANTs image, as a 3-D ANTs image."""
     import ants
+
     if img.dimension == 3:
         return img
     arr = img.numpy()[..., 0]
-    return ants.from_numpy(arr, spacing=img.spacing[:3], origin=img.origin[:3],
-                           direction=_direction(img))
+    return ants.from_numpy(
+        arr, spacing=img.spacing[:3], origin=img.origin[:3], direction=_direction(img)
+    )
 
 
 def fieldmap_to_displacement(
@@ -124,6 +126,7 @@ def fieldmap_to_displacement(
         Signed shift along the PE voxel axis, in voxels.
     """
     import ants
+
     axis, sign = _pe_axis(phase_encoding_dir)
     if not total_readout_time or total_readout_time <= 0:
         raise ValueError("total_readout_time must be a positive number of seconds.")
@@ -131,16 +134,22 @@ def fieldmap_to_displacement(
     shift_vox = sign * f * float(total_readout_time)
     step_world = _direction(fieldmap_hz)[:, axis] * float(fieldmap_hz.spacing[axis])
     disp = shift_vox[..., None] * step_world[None, None, None, :]
-    field = ants.from_numpy(disp.astype(np.float32), spacing=fieldmap_hz.spacing[:3],
-                            origin=fieldmap_hz.origin[:3],
-                            direction=_direction(fieldmap_hz), has_components=True)
+    field = ants.from_numpy(
+        disp.astype(np.float32),
+        spacing=fieldmap_hz.spacing[:3],
+        origin=fieldmap_hz.origin[:3],
+        direction=_direction(fieldmap_hz),
+        has_components=True,
+    )
     return field, shift_vox
 
 
-def _apply_field(series: np.ndarray, ref: Any, field: Any, jac: np.ndarray | None,
-                 interpolation: str) -> np.ndarray:
+def _apply_field(
+    series: np.ndarray, ref: Any, field: Any, jac: np.ndarray | None, interpolation: str
+) -> np.ndarray:
     """Warp every volume of ``series`` (x, y, z[, t]) through ``field``."""
     import ants
+
     tx = ants.transform_from_displacement_field(field)
     vols = series[..., None] if series.ndim == 3 else series
     out = np.empty(vols.shape, dtype=np.float32)
@@ -214,8 +223,12 @@ def correct_distortion_fieldmap(
     ref = _as_3d_ants(epi_img)
     fm = ants.image_read(str(fieldmap))
     fm = _as_3d_ants(fm)
-    if fm.shape != ref.shape or not np.allclose(fm.spacing, ref.spacing) \
-            or not np.allclose(fm.origin, ref.origin) or not np.allclose(_direction(fm), _direction(ref)):
+    if (
+        fm.shape != ref.shape
+        or not np.allclose(fm.spacing, ref.spacing)
+        or not np.allclose(fm.origin, ref.origin)
+        or not np.allclose(_direction(fm), _direction(ref))
+    ):
         fm = ants.resample_image_to_target(fm, ref, interp_type="linear")
     fm_hz = fm.numpy().astype(np.float64)
     if fieldmap_units == "rad/s":
@@ -231,17 +244,27 @@ def correct_distortion_fieldmap(
         Path(outdir).mkdir(parents=True, exist_ok=True)
         out_path = str(Path(outdir) / f"{_stem(epi)}_sdc.nii.gz")
         shift_path = str(Path(outdir) / f"{_stem(epi)}_sdc-shift.nii.gz")
-        side = {**meta, "B0DistortionCorrection": "Fieldmap",
-                "PhaseEncodingDirection": phase_encoding_dir,
-                "TotalReadoutTime": float(trt), "JacobianModulation": bool(jacobian)}
+        side = {
+            **meta,
+            "B0DistortionCorrection": "Fieldmap",
+            "PhaseEncodingDirection": phase_encoding_dir,
+            "TotalReadoutTime": float(trt),
+            "JacobianModulation": bool(jacobian),
+        }
         save_nifti(corrected, out_path, reference=epi, sidecar=side)
-        save_nifti(shift_vox.astype(np.float32), shift_path,
-                   geometry=ImageGeometry.from_ants(ref),
-                   sidecar={"Units": "voxels along PE",
-                            "PhaseEncodingDirection": phase_encoding_dir})
-    return {"corrected": corrected, "shift_vox": shift_vox,
-            "max_shift_vox": float(np.abs(shift_vox).max()),
-            "corrected_path": out_path, "shift_path": shift_path}
+        save_nifti(
+            shift_vox.astype(np.float32),
+            shift_path,
+            geometry=ImageGeometry.from_ants(ref),
+            sidecar={"Units": "voxels along PE", "PhaseEncodingDirection": phase_encoding_dir},
+        )
+    return {
+        "corrected": corrected,
+        "shift_vox": shift_vox,
+        "max_shift_vox": float(np.abs(shift_vox).max()),
+        "corrected_path": out_path,
+        "shift_path": shift_path,
+    }
 
 
 def correct_distortion_syn(
@@ -322,8 +345,12 @@ def correct_distortion_syn(
         ref_arr = arr[..., reference_volume]
     else:
         ref_arr = arr
-    ref = ants.from_numpy(ref_arr.astype(np.float32), spacing=epi_img.spacing[:3],
-                          origin=epi_img.origin[:3], direction=_direction(epi_img))
+    ref = ants.from_numpy(
+        ref_arr.astype(np.float32),
+        spacing=epi_img.spacing[:3],
+        origin=epi_img.origin[:3],
+        direction=_direction(epi_img),
+    )
 
     t1 = _as_3d_ants(ants.image_read(str(t1w)))
     t1_mask = ants.image_read(str(t1w_mask)) if t1w_mask is not None else None
@@ -333,8 +360,9 @@ def correct_distortion_syn(
     t1_epi = rig["warpedmovout"]
     mask_epi = None
     if t1_mask is not None:
-        mask_epi = ants.apply_transforms(ref, t1_mask, rig["fwdtransforms"],
-                                         interpolator="nearestNeighbor")
+        mask_epi = ants.apply_transforms(
+            ref, t1_mask, rig["fwdtransforms"], interpolator="nearestNeighbor"
+        )
 
     # 2. EPI → T1w(in EPI grid), SyN restricted to the PE axis in world space.
     pe_world = _direction(ref)[:, axis]
@@ -345,16 +373,24 @@ def correct_distortion_syn(
             f"The phase-encode axis is {tilt:.0f}° from the nearest world axis; "
             "the SyN deformation is restricted to that world axis, so the "
             "correction is approximate for this oblique acquisition.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
     restrict = tuple(1.0 if i == k else 0.0 for i in range(3))
     with tempfile.TemporaryDirectory() as tmp:
         reg = ants.registration(
-            fixed=t1_epi, moving=ref, type_of_transform="SyNOnly",
-            syn_metric=metric, mask=mask_epi, restrict_transformation=restrict,
-            reg_iterations=_SYN_ITERATIONS, flow_sigma=_SYN_FLOW_SIGMA,
+            fixed=t1_epi,
+            moving=ref,
+            type_of_transform="SyNOnly",
+            syn_metric=metric,
+            mask=mask_epi,
+            restrict_transformation=restrict,
+            reg_iterations=_SYN_ITERATIONS,
+            flow_sigma=_SYN_FLOW_SIGMA,
             total_sigma=_SYN_TOTAL_SIGMA,
-            outprefix=str(Path(tmp) / "sdc_"), random_seed=1, verbose=False,
+            outprefix=str(Path(tmp) / "sdc_"),
+            random_seed=1,
+            verbose=False,
         )
         warp_file = next(f for f in reg["fwdtransforms"] if f.endswith(".nii.gz"))
         warp = ants.image_read(warp_file)
@@ -363,24 +399,31 @@ def correct_distortion_syn(
             jac = ants.create_jacobian_determinant_image(ref, warp_file, do_log=False).numpy()
             jac = np.clip(jac, 0.0, None).astype(np.float32)
 
-    disp = warp.numpy()                                   # (x, y, z, 3), world mm
+    disp = warp.numpy()  # (x, y, z, 3), world mm
     step_world = _direction(ref)[:, axis] * float(ref.spacing[axis])
     # Correction samples the EPI at x + disp; the distortion shift is the same.
     shift_vox = (disp @ step_world) / float(step_world @ step_world)
     fieldmap_hz = None if not trt else (sign * shift_vox / float(trt))
     corrected = _apply_field(arr, ref, warp, jac, "linear")
 
-    paths: dict[str, str | None] = {"corrected_path": None, "warp_path": None,
-                                    "fieldmap_path": None}
+    paths: dict[str, str | None] = {
+        "corrected_path": None,
+        "warp_path": None,
+        "fieldmap_path": None,
+    }
     if outdir is not None:
         Path(outdir).mkdir(parents=True, exist_ok=True)
         stem = _stem(epi)
         corrected_path = str(Path(outdir) / f"{stem}_sdc.nii.gz")
         paths["corrected_path"] = corrected_path
-        side = {**meta, "B0DistortionCorrection": "SyN-SDC (fieldmap-less)",
-                "PhaseEncodingDirection": phase_encoding_dir,
-                "SDCMetric": metric, "JacobianModulation": bool(jacobian),
-                "SDCReferenceT1w": str(t1w)}
+        side = {
+            **meta,
+            "B0DistortionCorrection": "SyN-SDC (fieldmap-less)",
+            "PhaseEncodingDirection": phase_encoding_dir,
+            "SDCMetric": metric,
+            "JacobianModulation": bool(jacobian),
+            "SDCReferenceT1w": str(t1w),
+        }
         save_nifti(corrected, corrected_path, reference=epi, sidecar=side)
         warp_path = str(Path(outdir) / f"{stem}_sdc-warp.nii.gz")
         paths["warp_path"] = warp_path
@@ -388,11 +431,21 @@ def correct_distortion_syn(
         if fieldmap_hz is not None and trt is not None:
             fieldmap_path = str(Path(outdir) / f"{stem}_sdc-fieldmap.nii.gz")
             paths["fieldmap_path"] = fieldmap_path
-            save_nifti(fieldmap_hz.astype(np.float32), fieldmap_path,
-                       geometry=ImageGeometry.from_ants(ref),
-                       sidecar={"Units": "Hz",
-                                "Description": "Field map estimated by SyN-SDC",
-                                "TotalReadoutTime": float(trt)})
-    return {"corrected": corrected, "shift_vox": shift_vox, "fieldmap_hz": fieldmap_hz,
-            "t1w_in_epi": t1_epi.numpy(), "phase_encoding_dir": phase_encoding_dir,
-            **paths}
+            save_nifti(
+                fieldmap_hz.astype(np.float32),
+                fieldmap_path,
+                geometry=ImageGeometry.from_ants(ref),
+                sidecar={
+                    "Units": "Hz",
+                    "Description": "Field map estimated by SyN-SDC",
+                    "TotalReadoutTime": float(trt),
+                },
+            )
+    return {
+        "corrected": corrected,
+        "shift_vox": shift_vox,
+        "fieldmap_hz": fieldmap_hz,
+        "t1w_in_epi": t1_epi.numpy(),
+        "phase_encoding_dir": phase_encoding_dir,
+        **paths,
+    }

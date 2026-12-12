@@ -1,4 +1,3 @@
-
 __all__ = [
     "QIBAParameters",
     "generate_qiba_truth",
@@ -15,13 +14,14 @@ from mri_suite.dce.util import downsample_by_ten
 
 
 class QIBAParameters:
-    '''
+    """
     Class for storing QIBA parameters
-    '''
-    def __init__(self, version='4'):
+    """
+
+    def __init__(self, version="4"):
         self.version = version
-        if version == '4':
-            self.Model = 'Extended'
+        if version == "4":
+            self.Model = "Extended"
             self.FlipAngle = 25
             self.TR = 5 / 1000
             self.FrameDuration = 0.5
@@ -33,14 +33,14 @@ class QIBAParameters:
             self.SliceBlood = slice(180, 200)
             # True parameter values
             self.ParameterValues = {
-                'Kt': np.array([0, 0.01, 0.02, 0.05, 0.1, 0.2]),
-                've': np.array([0.1, 0.2, 0.5]),
-                'vp': np.array([0.001, 0.005, 0.01, 0.02, 0.05, 0.1])
+                "Kt": np.array([0, 0.01, 0.02, 0.05, 0.1, 0.2]),
+                "ve": np.array([0.1, 0.2, 0.5]),
+                "vp": np.array([0.001, 0.005, 0.01, 0.02, 0.05, 0.1]),
             }
-        elif version == '6':
+        elif version == "6":
             # QIBA_v06 Data
             # Standard Tofts-Kermode model
-            self.Model = 'Standard'
+            self.Model = "Standard"
             self.FlipAngle = 30
             self.TR = 5 / 1000
             self.FrameDuration = 0.5
@@ -51,13 +51,13 @@ class QIBAParameters:
             self.SliceTissue = slice(10, 70)
             self.SliceBlood = slice(70, 80)
             self.ParameterValues = {
-                'Kt': np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
-                've': np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
+                "Kt": np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
+                "ve": np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
             }
-        elif version == '7':
+        elif version == "7":
             # QIBA_v7 Data
             # Standard Tofts-Kermode model
-            self.Model = 'Standard'
+            self.Model = "Standard"
             self.FlipAngle = 30
             self.TR = 5 / 1000
             self.FrameDuration = 0.5
@@ -68,11 +68,11 @@ class QIBAParameters:
             self.SliceTissue = slice(10, 70)
             self.SliceBlood = slice(70, 80)
             self.ParameterValues = {
-                'Kt': np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
-                've': np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
+                "Kt": np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
+                "ve": np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
             }
-        elif version == '9':
-            self.Model = 'Standard'
+        elif version == "9":
+            self.Model = "Standard"
             self.FlipAngle = 30
             self.TR = 5 / 1000
             self.FrameDuration = 6
@@ -83,12 +83,13 @@ class QIBAParameters:
             self.SliceTissue = slice(10, 70)
             self.SliceBlood = slice(70, 80)
             self.ParameterValues = {
-                'Kt': np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
-                've': np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
+                "Kt": np.array([0.01, 0.02, 0.05, 0.1, 0.2, 0.35]),
+                "ve": np.array([0.01, 0.05, 0.1, 0.2, 0.5]),
             }
         return
 
-#class QIBAOutput:
+
+# class QIBAOutput:
 #    '''
 #    Convenience class for analyzing QIBA outputs
 #    '''
@@ -284,7 +285,7 @@ class QIBAParameters:
 #            return
 #
 def generate_qiba_truth(Kt=[], ve=[], vp=[], average=True):
-    '''
+    """
     Generate true parameter maps for QIBA data
 
     Parameters
@@ -295,12 +296,12 @@ def generate_qiba_truth(Kt=[], ve=[], vp=[], average=True):
         Vector of ve values
     vp : list, array, optional
         Vector of vp values (if running Extended Tofts-Kety model)
-    '''
+    """
 
     if len(vp) == 0:
         odims = (len(ve) * 10, len(Kt) * 10)
-        Kt_map = np.repeat(Kt, np.prod(odims)/len(Kt)).reshape(odims[::-1])
-        ve_map = np.repeat(ve, np.prod(odims)/len(ve)).reshape(odims).T
+        Kt_map = np.repeat(Kt, np.prod(odims) / len(Kt)).reshape(odims[::-1])
+        ve_map = np.repeat(ve, np.prod(odims) / len(ve)).reshape(odims).T
         if average:
             Kt_map = downsample_by_ten(Kt_map)
             ve_map = downsample_by_ten(ve_map)
@@ -310,22 +311,23 @@ def generate_qiba_truth(Kt=[], ve=[], vp=[], average=True):
         Kt_map = np.zeros(odims)
         ve_map = np.zeros(odims)
         vp_map = np.zeros(odims)
-        coord_iter = product(range(0, odims[1], 10), range(0,odims[0],10))
+        coord_iter = product(range(0, odims[1], 10), range(0, odims[0], 10))
         param_iter = product(vp, ve, Kt)
         for coord, param in zip(coord_iter, param_iter):
             y, x = coord
             vp, ve, ktrans = param
-            Kt_map[x:(x+10), y:(y+10)] = ktrans
-            ve_map[x:(x+10), y:(y+10)] = ve
-            vp_map[x:(x+10), y:(y+10)] = vp
+            Kt_map[x : (x + 10), y : (y + 10)] = ktrans
+            ve_map[x : (x + 10), y : (y + 10)] = ve
+            vp_map[x : (x + 10), y : (y + 10)] = vp
         if average:
             Kt_map = downsample_by_ten(Kt_map)
             ve_map = downsample_by_ten(ve_map)
             vp_map = downsample_by_ten(vp_map)
         return Kt_map.T, ve_map.T, vp_map.T
 
+
 def compare_output(maps_fit, maps_truth, outdir, scales=None, out_stem=None):
-    '''
+    """
     Compare output parameters against ground truth
 
     Parameters
@@ -344,30 +346,31 @@ def compare_output(maps_fit, maps_truth, outdir, scales=None, out_stem=None):
     Returns
     -------
     None
-    '''
+    """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
     from matplotlib.colors import (
         LinearSegmentedColormap,  # deferred: heavy, only needed for plotting
     )
+
     cmap_err = LinearSegmentedColormap.from_list(
-        'inverror',
-        [(62/255, 115/255, 147/255), (1, 1, 1), (156/255, 41/255, 83/255)],
+        "inverror",
+        [(62 / 255, 115 / 255, 147 / 255), (1, 1, 1), (156 / 255, 41 / 255, 83 / 255)],
         N=256,
     )
     # Check inputs
     if not os.path.exists(outdir):
         os.makedirs(outdir)
     if out_stem is None:
-        out_stem = 'Output'
+        out_stem = "Output"
 
     nparams = len(maps_fit)
     if nparams == 2:
-        params = ['Kt', 've']
+        params = ["Kt", "ve"]
     elif nparams == 3:
-        params = ['Kt', 've', 'vp']
+        params = ["Kt", "ve", "vp"]
 
     # 1. Plots of calculated and ground truth maps separately
-    for map_type, maps in zip(['Fitted', 'True'], [maps_fit, maps_truth]):
+    for map_type, maps in zip(["Fitted", "True"], [maps_fit, maps_truth]):
         fig, ax = plt.subplots(nrows=1, ncols=nparams, figsize=(6 * nparams, 6))
         fig.patch.set_alpha(0)
         for i, param in enumerate(params):
@@ -376,21 +379,21 @@ def compare_output(maps_fit, maps_truth, outdir, scales=None, out_stem=None):
                 vmin, vmax = scales[param]
             else:
                 vmin, vmax = None, None
-            h = ax[i].imshow(im, cmap='viridis', vmin=vmin, vmax=vmax)
+            h = ax[i].imshow(im, cmap="viridis", vmin=vmin, vmax=vmax)
             divider = make_axes_locatable(ax[i])
-            cax = divider.append_axes('right', size='5%', pad=0.1)
+            cax = divider.append_axes("right", size="5%", pad=0.1)
             plt.colorbar(h, cax=cax)
             ax[i].set_title(param)
             ax[i].set_xticks([])
             ax[i].set_yticks([])
         # Save
-        fig.suptitle(f'{map_type} Parameter Maps')
-        out_file = os.path.join(outdir, f'{out_stem}-{map_type}Params.png')
+        fig.suptitle(f"{map_type} Parameter Maps")
+        out_file = os.path.join(outdir, f"{out_stem}-{map_type}Params.png")
         fig.savefig(
-                out_file,
-                bbox_inches='tight',
-                dpi=150,
-            )
+            out_file,
+            bbox_inches="tight",
+            dpi=150,
+        )
         plt.close(fig)
 
     # 2. Plot error
@@ -404,18 +407,17 @@ def compare_output(maps_fit, maps_truth, outdir, scales=None, out_stem=None):
         lim = np.max(np.abs((np.min(im), np.max(im))))
         h = ax[i].imshow(im, cmap=cmap_err, vmin=-lim, vmax=lim)
         divider = make_axes_locatable(ax[i])
-        cax = divider.append_axes('right', size='5%', pad=0.1)
+        cax = divider.append_axes("right", size="5%", pad=0.1)
         plt.colorbar(h, cax=cax)
-        ax[i].set_title(f'% error in {param}')
+        ax[i].set_title(f"% error in {param}")
         ax[i].set_xticks([])
         ax[i].set_yticks([])
     # Save
-    out_file = os.path.join(outdir, f'{out_stem}-RelativeError.png')
+    out_file = os.path.join(outdir, f"{out_stem}-RelativeError.png")
     fig.savefig(
-            out_file,
-            bbox_inches='tight',
-            dpi=150,
-        )
+        out_file,
+        bbox_inches="tight",
+        dpi=150,
+    )
     plt.close(fig)
     return
-

@@ -47,8 +47,6 @@ Quick start
     )
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -96,15 +94,16 @@ from mri_suite.core.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
 
 logger = logging.getLogger(__name__)
 
-T1_BLOOD_S = _ASL_CONSTANTS["human"]["T1_BLOOD_S"][3.0]   # 1.65 s at 3T (Alsop 2015)
-LAMBDA       = 0.9    # mL/g blood-brain partition coefficient (species-conserved)
-ALPHA_PCASL  = 0.85   # labelling efficiency for pCASL, human/NHP at 3T
-ALPHA_PASL   = 0.98   # labelling efficiency for PASL (PICORE/Q2TIPS)
+T1_BLOOD_S = _ASL_CONSTANTS["human"]["T1_BLOOD_S"][3.0]  # 1.65 s at 3T (Alsop 2015)
+LAMBDA = 0.9  # mL/g blood-brain partition coefficient (species-conserved)
+ALPHA_PCASL = 0.85  # labelling efficiency for pCASL, human/NHP at 3T
+ALPHA_PASL = 0.98  # labelling efficiency for PASL (PICORE/Q2TIPS)
 
 
 # ============================================================================
 # I/O helpers
 # ============================================================================
+
 
 def _load_image(path: str):
     return load_ants(path, dtype=None)
@@ -112,19 +111,18 @@ def _load_image(path: str):
 
 def _load_json(path: str) -> dict:
     stem = Path(path).name.split(".")[0]
-    jp   = Path(path).parent / f"{stem}.json"
+    jp = Path(path).parent / f"{stem}.json"
     return json.loads(jp.read_text()) if jp.exists() else {}
 
 
 def _save_nifti(arr, spacing, origin, out_path, base_json, overrides) -> None:
     """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
-    save_nifti(arr, out_path, spacing=spacing, origin=origin,
-               sidecar={**base_json, **overrides})
+    save_nifti(arr, out_path, spacing=spacing, origin=origin, sidecar={**base_json, **overrides})
 
 
 def _out(outdir, img_path, suffix):
     stem = img_path.name.split(".")[0]
-    ext  = "." + ".".join(img_path.name.split(".")[1:])
+    ext = "." + ".".join(img_path.name.split(".")[1:])
     return Path(outdir) / f"{stem}-asl{suffix}{ext}"
 
 
@@ -132,14 +130,15 @@ def _out(outdir, img_path, suffix):
 # Single-PLD pCASL / PASL quantification
 # ============================================================================
 
+
 def _quantify_single_pld(
     delta_m: np.ndarray,
-    m0:      np.ndarray,
-    pld_s:   float,
-    tau_s:   float,
-    t1b_s:   float,
-    alpha:   float,
-    lam:     float,
+    m0: np.ndarray,
+    pld_s: float,
+    tau_s: float,
+    t1b_s: float,
+    alpha: float,
+    lam: float,
 ) -> np.ndarray:
     """
     Quantify CBF from a single-PLD difference image using the simplified
@@ -168,8 +167,13 @@ def _quantify_single_pld(
     """
     denom = 2.0 * alpha * t1b_s * m0 * (1.0 - np.exp(-tau_s / t1b_s))
     with np.errstate(divide="ignore", invalid="ignore"):
-        cbf = (6000.0 * lam * delta_m * np.exp(pld_s / t1b_s)
-               / np.where(np.abs(denom) > 1e-12, denom, np.nan))
+        cbf = (
+            6000.0
+            * lam
+            * delta_m
+            * np.exp(pld_s / t1b_s)
+            / np.where(np.abs(denom) > 1e-12, denom, np.nan)
+        )
     return cbf
 
 
@@ -177,22 +181,30 @@ def _quantify_single_pld(
 # Multi-TI model (simultaneous CBF + ATT)
 # ============================================================================
 
+
 def _pcasl_signal(ti_s, cbf_ml100gmin, att_s, tau_s, t1b_s, alpha, m0, lam):
     """
     pCASL label-control difference signal at inflow time ti_s.
     cbf in mL/100g/min → convert to mL/g/s for the formula.
     """
-    cbf_mlgs = cbf_ml100gmin / 6000.0    # mL/g/s
+    cbf_mlgs = cbf_ml100gmin / 6000.0  # mL/g/s
     # Arrival phase: label not yet arrived
-    arrived  = ti_s > att_s
+    arrived = ti_s > att_s
     # Duration in tissue: how long the label has been present
     t_in_tissue = np.minimum(ti_s - att_s, tau_s)
     t_in_tissue = np.where(arrived, t_in_tissue, 0.0)
 
-    dm = (2.0 * m0 * alpha * cbf_mlgs * t1b_s / lam
-          * np.exp(-att_s / t1b_s)
-          * np.exp(-(ti_s - att_s - t_in_tissue) / t1b_s)
-          * (1.0 - np.exp(-t_in_tissue / t1b_s)))
+    dm = (
+        2.0
+        * m0
+        * alpha
+        * cbf_mlgs
+        * t1b_s
+        / lam
+        * np.exp(-att_s / t1b_s)
+        * np.exp(-(ti_s - att_s - t_in_tissue) / t1b_s)
+        * (1.0 - np.exp(-t_in_tissue / t1b_s))
+    )
     return np.where(arrived, dm, 0.0)
 
 
@@ -206,10 +218,12 @@ def _fit_multi_ti_pixel(ti_s, delta_m, m0_val, tau_s, t1b_s, alpha, lam):
 
     try:
         popt, _ = curve_fit(
-            _model, ti_s, delta_m,
-            p0     = [60.0, 1.0],
-            bounds = ([0.0, 0.0], [300.0, 4.0]),
-            maxfev = 3000,
+            _model,
+            ti_s,
+            delta_m,
+            p0=[60.0, 1.0],
+            bounds=([0.0, 0.0], [300.0, 4.0]),
+            maxfev=3000,
         )
         return float(popt[0]), float(popt[1])
     except (RuntimeError, ValueError):
@@ -225,14 +239,15 @@ def _fit_multi_ti_row(ti_s, tau_s, t1b_s, alpha, lam, row):
 # Public API
 # ============================================================================
 
+
 def calculate_cbf(
-    asl_image:  str,
-    model:      str = "pcasl",
+    asl_image: str,
+    model: str = "pcasl",
     acq_params: dict | None = None,
-    outdir:     str = "./",
-    mask:       np.ndarray | None = None,
-    cbf_max:    float = 300.0,
-    n_jobs:     int | None = None,
+    outdir: str = "./",
+    mask: np.ndarray | None = None,
+    cbf_max: float = 300.0,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Quantify cerebral blood flow from an ASL difference image.
@@ -301,11 +316,11 @@ def calculate_cbf(
     m0_flat = m0_arr.ravel()
 
     # Acquisition parameters
-    t1b  = float(acq_params.get("t1b_s",   T1_BLOOD_S))
-    lam  = float(acq_params.get("lambda_", LAMBDA))
-    tau  = float(acq_params.get("tau_s",   1.8))
+    t1b = float(acq_params.get("t1b_s", T1_BLOOD_S))
+    lam = float(acq_params.get("lambda_", LAMBDA))
+    tau = float(acq_params.get("tau_s", 1.8))
     alpha_default = ALPHA_PCASL if model in ("pcasl", "multi") else ALPHA_PASL
-    alpha = float(acq_params.get("alpha",  alpha_default))
+    alpha = float(acq_params.get("alpha", alpha_default))
 
     # Warn if user appears to be using defaults without explicitly overriding.
     # This catches the common error of running rodent/NHP data with human defaults.
@@ -314,12 +329,13 @@ def calculate_cbf(
             "asl_mapping: using default t1b_s=1.65 s (human 3T, stacklevel=2). "
             "For NHP use t1b_s≈1.40 s; for rodent at 9.4T use t1b_s≈1.45 s. "
             "Pass t1b_s in acq_params or use species_params.get_asl_constants().",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
 
     # Spatial shape
     spatial_shape = im_arr.shape[:3]
-    N             = int(np.prod(spatial_shape))
+    N = int(np.prod(spatial_shape))
 
     if mask is None:
         mask = m0_arr > 0
@@ -339,8 +355,13 @@ def calculate_cbf(
             dm_flat = im_arr.ravel()
 
         cbf_vals = _quantify_single_pld(
-            dm_flat[mask_flat], m0_flat[mask_flat],
-            pld, tau, t1b, alpha, lam,
+            dm_flat[mask_flat],
+            m0_flat[mask_flat],
+            pld,
+            tau,
+            t1b,
+            alpha,
+            lam,
         )
         cbf_flat[mask_flat] = cbf_vals.astype(np.float32)
 
@@ -353,19 +374,25 @@ def calculate_cbf(
         voxels = np.where(mask_flat)[0]
         logger.info(f"[ASL-multi] Fitting {len(voxels):,} voxels …")
         rows = np.concatenate(
-            [im_arr.reshape(N, -1)[voxels].astype(float),
-             np.asarray(m0_flat[voxels], float)[:, None]], axis=1,
+            [
+                im_arr.reshape(N, -1)[voxels].astype(float),
+                np.asarray(m0_flat[voxels], float)[:, None],
+            ],
+            axis=1,
         )
         fits = np.asarray(
-            map_voxels(_fit_multi_ti_row, rows, before=(ti_s, tau, t1b, alpha, lam),
-                       n_jobs=n_jobs, label="ASL-multi"),
+            map_voxels(
+                _fit_multi_ti_row,
+                rows,
+                before=(ti_s, tau, t1b, alpha, lam),
+                n_jobs=n_jobs,
+                label="ASL-multi",
+            ),
             dtype=float,
         ).reshape(-1, 2)
         cbf_flat[voxels], att_flat[voxels] = fits.T
     else:
-        raise ValueError(
-            f"Unknown ASL model '{model}'. Choose from: pcasl, pasl, multi."
-        )
+        raise ValueError(f"Unknown ASL model '{model}'. Choose from: pcasl, pasl, multi.")
 
     # Clip and reshape
     cbf_flat = np.clip(cbf_flat, 0.0, cbf_max)
@@ -375,8 +402,8 @@ def calculate_cbf(
     cbf_msk = ((cbf_map == 0.0) | (cbf_map >= cbf_max)).astype(np.float32)
 
     # Save
-    base_uid  = base_json.get("SeriesInstanceUID", "")
-    base_sop  = base_json.get("SOPInstanceUID",    "")
+    base_uid = base_json.get("SeriesInstanceUID", "")
+    base_sop = base_json.get("SOPInstanceUID", "")
     base_desc = base_json.get("SeriesDescription", "ASL")
 
     outputs = [
@@ -387,17 +414,28 @@ def calculate_cbf(
         outputs.append((att_map, "-att", 3, f"{base_desc} [ATT s]", "s"))
 
     for arr, suffix, n, desc, units in outputs:
-        _save_nifti(arr, spacing3, origin3, _out(outdir, img_path, suffix),
-                    base_json, {
-                        "SeriesInstanceUID": f"{base_uid}.{n}",
-                        "SOPInstanceUID":    f"{base_sop}.{n}",
-                        "Units": units, "SeriesDescription": desc,
-                    })
+        _save_nifti(
+            arr,
+            spacing3,
+            origin3,
+            _out(outdir, img_path, suffix),
+            base_json,
+            {
+                "SeriesInstanceUID": f"{base_uid}.{n}",
+                "SOPInstanceUID": f"{base_sop}.{n}",
+                "Units": units,
+                "SeriesDescription": desc,
+            },
+        )
 
-    logger.info(f"[ASL] Done. CBF range: [{cbf_map[mask].min():.1f}, "
-          f"{cbf_map[mask].max():.1f}] mL/100g/min")
+    logger.info(
+        f"[ASL] Done. CBF range: [{cbf_map[mask].min():.1f}, {cbf_map[mask].max():.1f}] mL/100g/min"
+    )
 
     return {
-        "cbf": cbf_map, "att": att_map, "cbf_msk": cbf_msk,
-        "model": model, "im": im_arr,
+        "cbf": cbf_map,
+        "att": att_map,
+        "cbf_msk": cbf_msk,
+        "model": model,
+        "im": im_arr,
     }

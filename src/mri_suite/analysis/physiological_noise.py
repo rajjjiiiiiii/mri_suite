@@ -118,6 +118,7 @@ __all__ = [
 # Internal helpers
 # ============================================================================
 
+
 def _resample_to_bold(trace: np.ndarray, n_volumes: int) -> np.ndarray:
     """
     Sample a smooth, *unwrapped* physio-rate trace at the volume times.
@@ -139,8 +140,7 @@ def _volume_times(tr_s: float, n_volumes: int) -> np.ndarray:
     return np.arange(n_volumes) * float(tr_s)
 
 
-def _detect_cardiac_peaks(cardiac_trace: np.ndarray,
-                          physio_fs: float) -> np.ndarray:
+def _detect_cardiac_peaks(cardiac_trace: np.ndarray, physio_fs: float) -> np.ndarray:
     """
     R-peak times in seconds (sub-sample precision via parabolic refinement).
     """
@@ -154,8 +154,7 @@ def _detect_cardiac_peaks(cardiac_trace: np.ndarray,
     inner = (peaks > 0) & (peaks < len(cardiac_trace) - 1)
     if inner.any():
         i = peaks[inner]
-        y0, y1, y2 = (cardiac_trace[i - 1], cardiac_trace[i],
-                      cardiac_trace[i + 1])
+        y0, y1, y2 = (cardiac_trace[i - 1], cardiac_trace[i], cardiac_trace[i + 1])
         denom = y0 - 2.0 * y1 + y2
         with np.errstate(divide="ignore", invalid="ignore"):
             delta = np.where(denom != 0.0, 0.5 * (y0 - y2) / denom, 0.0)
@@ -163,18 +162,17 @@ def _detect_cardiac_peaks(cardiac_trace: np.ndarray,
     return pk / physio_fs
 
 
-def _interp_envelope(times: np.ndarray, values: np.ndarray,
-                     query_times: np.ndarray) -> np.ndarray:
+def _interp_envelope(times: np.ndarray, values: np.ndarray, query_times: np.ndarray) -> np.ndarray:
     """Linear interpolation between landmark times; clamps outside range."""
     if len(times) < 2:
         return np.full(len(query_times), values[0] if len(values) == 1 else 0.0)
-    return np.interp(query_times, times, values,
-                     left=values[0], right=values[-1])
+    return np.interp(query_times, times, values, left=values[0], right=values[-1])
 
 
 # ============================================================================
 # Cardiac phase
 # ============================================================================
+
 
 def cardiac_phase(
     cardiac_trace: np.ndarray,
@@ -219,8 +217,7 @@ def cardiac_phase(
     peak_t = _detect_cardiac_peaks(cardiac_trace, physio_fs)
 
     if len(peak_t) < 2:
-        logger.warning("[cardiac_phase] Fewer than 2 R-peaks detected; "
-                       "returning zeros.")
+        logger.warning("[cardiac_phase] Fewer than 2 R-peaks detected; returning zeros.")
         return np.zeros(n_volumes)
 
     t_vol = _volume_times(tr_s, n_volumes)
@@ -228,16 +225,17 @@ def cardiac_phase(
     phase = np.interp(t_vol, peak_t, 2.0 * np.pi * np.arange(len(peak_t)))
     before = t_vol < peak_t[0]
     after = t_vol > peak_t[-1]
-    phase[before] = 2.0 * np.pi * (t_vol[before] - peak_t[0]) / (
-        peak_t[1] - peak_t[0])
-    phase[after] = 2.0 * np.pi * (len(peak_t) - 1) + 2.0 * np.pi * (
-        t_vol[after] - peak_t[-1]) / (peak_t[-1] - peak_t[-2])
+    phase[before] = 2.0 * np.pi * (t_vol[before] - peak_t[0]) / (peak_t[1] - peak_t[0])
+    phase[after] = 2.0 * np.pi * (len(peak_t) - 1) + 2.0 * np.pi * (t_vol[after] - peak_t[-1]) / (
+        peak_t[-1] - peak_t[-2]
+    )
     return np.mod(phase, 2.0 * np.pi).astype(np.float64)
 
 
 # ============================================================================
 # Respiratory phase
 # ============================================================================
+
 
 def respiratory_phase(
     resp_trace: np.ndarray,
@@ -292,8 +290,7 @@ def respiratory_phase(
     resp_demeaned = resp_trace - resp_trace.mean()
 
     if resp_demeaned.std() < 1e-10:
-        logger.warning("[respiratory_phase] Trace has near-zero variance; "
-                       "returning zeros.")
+        logger.warning("[respiratory_phase] Trace has near-zero variance; returning zeros.")
         return np.zeros(n_volumes)
 
     if method == "hilbert":
@@ -330,6 +327,7 @@ def respiratory_phase(
 # ============================================================================
 # RETROICOR regressor matrix
 # ============================================================================
+
 
 def build_retroicor_regressors(
     cardiac_trace: np.ndarray,
@@ -386,6 +384,7 @@ def build_retroicor_regressors(
 # Heart-rate variability (HRV)
 # ============================================================================
 
+
 def compute_hrv(
     cardiac_trace: np.ndarray,
     tr_s: float,
@@ -418,21 +417,19 @@ def compute_hrv(
     total_duration_s = tr_s * n_volumes
     physio_fs = n_physio / total_duration_s
 
-    peak_times = _detect_cardiac_peaks(
-        np.asarray(cardiac_trace, dtype=np.float64), physio_fs)
+    peak_times = _detect_cardiac_peaks(np.asarray(cardiac_trace, dtype=np.float64), physio_fs)
 
     if len(peak_times) < 2:
         logger.warning("[compute_hrv] Fewer than 2 R-peaks; returning zeros.")
         return np.zeros(n_volumes)
 
-    rr_s = np.diff(peak_times)      # RR intervals in seconds
-    hr_bpm = 60.0 / rr_s            # heart rate at each inter-peak midpoint
+    rr_s = np.diff(peak_times)  # RR intervals in seconds
+    hr_bpm = 60.0 / rr_s  # heart rate at each inter-peak midpoint
     hr_times = (peak_times[:-1] + peak_times[1:]) / 2.0
 
     # Interpolate HR onto physio time grid
     physio_times = np.arange(n_physio) / physio_fs
-    hr_physio = np.interp(physio_times, hr_times, hr_bpm,
-                          left=hr_bpm[0], right=hr_bpm[-1])
+    hr_physio = np.interp(physio_times, hr_times, hr_bpm, left=hr_bpm[0], right=hr_bpm[-1])
 
     # Running std with window_s-second window
     half_win = int(window_s * physio_fs / 2)
@@ -451,6 +448,7 @@ def compute_hrv(
 # ============================================================================
 # Respiratory volume per unit time (RVT)
 # ============================================================================
+
 
 def compute_rvt(
     resp_trace: np.ndarray,
@@ -487,31 +485,29 @@ def compute_rvt(
 
     # Find peaks and troughs
     min_distance = int(0.5 * physio_fs)  # min ~0.5 s between breaths
-    peaks, _  = sp_signal.find_peaks( resp_trace, distance=max(min_distance, 1))
+    peaks, _ = sp_signal.find_peaks(resp_trace, distance=max(min_distance, 1))
     troughs, _ = sp_signal.find_peaks(-resp_trace, distance=max(min_distance, 1))
 
     physio_times = np.arange(n_physio) / physio_fs
 
     if len(peaks) < 2 or len(troughs) < 2:
-        logger.warning("[compute_rvt] Insufficient peaks/troughs; "
-                       "returning zeros.")
+        logger.warning("[compute_rvt] Insufficient peaks/troughs; returning zeros.")
         return np.zeros(n_volumes)
 
     # Amplitude envelope
-    peak_env   = _interp_envelope(physio_times[peaks],   resp_trace[peaks],
-                                  physio_times)
-    trough_env = _interp_envelope(physio_times[troughs], resp_trace[troughs],
-                                  physio_times)
-    amplitude  = peak_env - trough_env
-    amplitude  = np.maximum(amplitude, 0.0)
+    peak_env = _interp_envelope(physio_times[peaks], resp_trace[peaks], physio_times)
+    trough_env = _interp_envelope(physio_times[troughs], resp_trace[troughs], physio_times)
+    amplitude = peak_env - trough_env
+    amplitude = np.maximum(amplitude, 0.0)
 
     # Respiratory rate: 60 / inter-peak interval, interpolated
     peak_times = physio_times[peaks]
-    rp_intervals = np.diff(peak_times)                    # in seconds
-    resp_rate    = 60.0 / rp_intervals                    # in cycles/min
-    rate_times   = (peak_times[:-1] + peak_times[1:]) / 2.0
-    resp_rate_physio = np.interp(physio_times, rate_times, resp_rate,
-                                  left=resp_rate[0], right=resp_rate[-1])
+    rp_intervals = np.diff(peak_times)  # in seconds
+    resp_rate = 60.0 / rp_intervals  # in cycles/min
+    rate_times = (peak_times[:-1] + peak_times[1:]) / 2.0
+    resp_rate_physio = np.interp(
+        physio_times, rate_times, resp_rate, left=resp_rate[0], right=resp_rate[-1]
+    )
 
     rvt_physio = amplitude * resp_rate_physio
     rvt_physio = np.maximum(rvt_physio, 0.0)
@@ -524,6 +520,7 @@ def compute_rvt(
 # ============================================================================
 # apply_retroicor — end-to-end wrapper
 # ============================================================================
+
 
 def apply_retroicor(
     bold_data: np.ndarray,
@@ -597,54 +594,55 @@ def apply_retroicor(
 
     try:
         XtX_inv = np.linalg.pinv(X.T @ X)
-        H = X @ XtX_inv @ X.T          # hat matrix
-        P = np.eye(n_volumes) - H       # residual projection
+        H = X @ XtX_inv @ X.T  # hat matrix
+        P = np.eye(n_volumes) - H  # residual projection
     except np.linalg.LinAlgError:
-        warnings.warn("apply_retroicor: singular regressor matrix; "
-                      "returning unmodified BOLD.", UserWarning, stacklevel=2)
+        warnings.warn(
+            "apply_retroicor: singular regressor matrix; returning unmodified BOLD.",
+            UserWarning,
+            stacklevel=2,
+        )
         return {
             "bold_cleaned": bold_data.copy(),
-            "regressors":   regressors,
-            "r2_map":       np.zeros(spatial_shape, dtype=np.float32),
+            "regressors": regressors,
+            "r2_map": np.zeros(spatial_shape, dtype=np.float32),
         }
 
-    bold_2d    = bold_data.reshape(-1, n_volumes).astype(np.float64)
-    flat_mask  = mask.ravel()
+    bold_2d = bold_data.reshape(-1, n_volumes).astype(np.float64)
+    flat_mask = mask.ravel()
 
     cleaned_2d = bold_2d.copy()
-    r2_flat    = np.zeros(bold_2d.shape[0], dtype=np.float32)
+    r2_flat = np.zeros(bold_2d.shape[0], dtype=np.float32)
 
-    Y_masked = bold_2d[flat_mask]           # (V_mask, T)
-    Y_res    = (P @ Y_masked.T).T           # residuals (V_mask, T)
+    Y_masked = bold_2d[flat_mask]  # (V_mask, T)
+    Y_res = (P @ Y_masked.T).T  # residuals (V_mask, T)
     cleaned_2d[flat_mask] = Y_res
 
     # R² = 1 - SS_res / SS_tot (fraction of variance explained by physio)
     ss_tot = ((Y_masked - Y_masked.mean(axis=1, keepdims=True)) ** 2).sum(axis=1)
-    ss_res = ((Y_res    - Y_res.mean(axis=1, keepdims=True))    ** 2).sum(axis=1)
+    ss_res = ((Y_res - Y_res.mean(axis=1, keepdims=True)) ** 2).sum(axis=1)
     with np.errstate(divide="ignore", invalid="ignore"):
         r2 = np.where(ss_tot > 0, 1.0 - ss_res / ss_tot, 0.0)
     r2_flat[flat_mask] = r2.astype(np.float32)
 
-    bold_cleaned = cleaned_2d.reshape(spatial_shape + (n_volumes,)).astype(
-        np.float32
-    )
+    bold_cleaned = cleaned_2d.reshape(spatial_shape + (n_volumes,)).astype(np.float32)
     r2_map = r2_flat.reshape(spatial_shape)
 
     logger.info(
-        f"[RETROICOR] {n_reg} regressors applied.  "
-        f"Median R²={float(np.median(r2_map[mask])):.3f}"
+        f"[RETROICOR] {n_reg} regressors applied.  Median R²={float(np.median(r2_map[mask])):.3f}"
     )
 
     return {
         "bold_cleaned": bold_cleaned,
-        "regressors":   regressors,
-        "r2_map":       r2_map,
+        "regressors": regressors,
+        "r2_map": r2_map,
     }
 
 
 # ============================================================================
 # PhysioRegressors — container class
 # ============================================================================
+
 
 class PhysioRegressors:
     """
@@ -682,9 +680,9 @@ class PhysioRegressors:
         n_volumes: int,
     ) -> None:
         self.cardiac_trace = np.asarray(cardiac_trace, dtype=np.float64)
-        self.resp_trace    = np.asarray(resp_trace,    dtype=np.float64)
-        self.tr_s          = float(tr_s)
-        self.n_volumes     = int(n_volumes)
+        self.resp_trace = np.asarray(resp_trace, dtype=np.float64)
+        self.tr_s = float(tr_s)
+        self.n_volumes = int(n_volumes)
         self.regressors_: np.ndarray | None = None
         self.column_names_: list[str] = []
 
@@ -719,8 +717,10 @@ class PhysioRegressors:
 
         # ── RETROICOR Fourier basis ──────────────────────────────────────────
         retro = build_retroicor_regressors(
-            self.cardiac_trace, self.resp_trace,
-            self.tr_s, self.n_volumes,
+            self.cardiac_trace,
+            self.resp_trace,
+            self.tr_s,
+            self.n_volumes,
             cardiac_order=cardiac_order,
             resp_order=resp_order,
         )
@@ -742,7 +742,7 @@ class PhysioRegressors:
             cols.append(rvt[:, np.newaxis])
             names.append("rvt")
 
-        self.regressors_   = np.hstack(cols).astype(np.float64)
+        self.regressors_ = np.hstack(cols).astype(np.float64)
         self.column_names_ = names
         return self.regressors_
 

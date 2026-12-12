@@ -118,6 +118,7 @@ __all__ = [
 # Tensor utilities
 # ============================================================================
 
+
 def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
     """
     Extract the primary eigenvector (PEV) at each voxel of a DTI tensor array.
@@ -142,9 +143,7 @@ def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
     """
     tensor_array = np.asarray(tensor_array, dtype=np.float64)
     if tensor_array.ndim != 4 or tensor_array.shape[-1] != 6:
-        raise ValueError(
-            f"tensor_array must have shape (x,y,z,6), got {tensor_array.shape}"
-        )
+        raise ValueError(f"tensor_array must have shape (x,y,z,6), got {tensor_array.shape}")
     nx, ny, nz = tensor_array.shape[:3]
 
     # Unpack upper-triangular elements
@@ -168,7 +167,7 @@ def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
     D_mat[..., 2, 2] = Dzz
 
     # Flatten spatial dims for batched eigh
-    flat_mats = D_mat.reshape(-1, 3, 3)               # (N, 3, 3)
+    flat_mats = D_mat.reshape(-1, 3, 3)  # (N, 3, 3)
     try:
         eigvals, eigvecs = np.linalg.eigh(flat_mats)  # eigvals ascending
     except np.linalg.LinAlgError:
@@ -176,7 +175,7 @@ def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
         return np.zeros((nx, ny, nz, 3), dtype=np.float32)
 
     # PEV = eigenvector of largest eigenvalue (last column of eigvecs)
-    pev_flat = eigvecs[:, :, -1]                       # (N, 3)
+    pev_flat = eigvecs[:, :, -1]  # (N, 3)
 
     # Normalise (eigh already returns unit vectors, but guard for numerics)
     norms = np.linalg.norm(pev_flat, axis=-1, keepdims=True)
@@ -184,7 +183,7 @@ def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
     pev_flat = pev_flat / norms
 
     # Zero out voxels where the largest eigenvalue is non-positive
-    max_eval = eigvals[:, -1]                           # (N,)
+    max_eval = eigvals[:, -1]  # (N,)
     mask_bad = max_eval <= 0
     pev_flat[mask_bad] = 0.0
 
@@ -194,6 +193,7 @@ def extract_primary_eigenvector(tensor_array: np.ndarray) -> np.ndarray:
 # ============================================================================
 # Interpolation helpers
 # ============================================================================
+
 
 def _mm_to_vox(pos_mm: np.ndarray, voxel_size: tuple) -> np.ndarray:
     """Convert mm coordinates to voxel indices (continuous)."""
@@ -249,12 +249,14 @@ def _pev_trilinear(
     coords = np.array([[pos_vox[0]], [pos_vox[1]], [pos_vox[2]]])
     pev = np.empty(3, dtype=np.float64)
     for i in range(3):
-        pev[i] = float(map_coordinates(
-            pev_field[..., i].astype(np.float64),
-            coords,
-            order=1,
-            mode="nearest",
-        )[0])
+        pev[i] = float(
+            map_coordinates(
+                pev_field[..., i].astype(np.float64),
+                coords,
+                order=1,
+                mode="nearest",
+            )[0]
+        )
     norm = np.linalg.norm(pev)
     if norm > 1e-10:
         return pev / norm
@@ -294,16 +296,13 @@ def _in_mask(
 
 def _in_bounds(pos_vox: np.ndarray, shape: tuple) -> bool:
     """Return True if pos_vox is within the array bounds."""
-    return (
-        0 <= pos_vox[0] < shape[0]
-        and 0 <= pos_vox[1] < shape[1]
-        and 0 <= pos_vox[2] < shape[2]
-    )
+    return 0 <= pos_vox[0] < shape[0] and 0 <= pos_vox[1] < shape[1] and 0 <= pos_vox[2] < shape[2]
 
 
 # ============================================================================
 # Single-direction propagation kernel
 # ============================================================================
+
 
 def _propagate_one_direction(
     pev_field: np.ndarray,
@@ -442,6 +441,7 @@ def _pev_rk4_step(
 # Public tractography functions
 # ============================================================================
 
+
 def track_streamline_fact(
     pev_field: np.ndarray,
     fa_map: np.ndarray,
@@ -508,16 +508,32 @@ def track_streamline_fact(
 
     # Forward direction
     fwd = _propagate_one_direction(
-        pev_field, fa_map, seed_mm, init_dir, voxel_size,
-        step_mm, fa_threshold, angle_threshold_deg, max_length_mm,
-        brain_mask, "fact",
+        pev_field,
+        fa_map,
+        seed_mm,
+        init_dir,
+        voxel_size,
+        step_mm,
+        fa_threshold,
+        angle_threshold_deg,
+        max_length_mm,
+        brain_mask,
+        "fact",
     )
 
     # Backward direction
     bwd = _propagate_one_direction(
-        pev_field, fa_map, seed_mm, -init_dir, voxel_size,
-        step_mm, fa_threshold, angle_threshold_deg, max_length_mm,
-        brain_mask, "fact",
+        pev_field,
+        fa_map,
+        seed_mm,
+        -init_dir,
+        voxel_size,
+        step_mm,
+        fa_threshold,
+        angle_threshold_deg,
+        max_length_mm,
+        brain_mask,
+        "fact",
     )
 
     # Concatenate: reverse bwd (excluding seed to avoid duplicate), then fwd
@@ -584,15 +600,31 @@ def track_streamline_rk4(
     init_dir /= norm
 
     fwd = _propagate_one_direction(
-        pev_field, fa_map, seed_mm, init_dir, voxel_size,
-        step_mm, fa_threshold, angle_threshold_deg, max_length_mm,
-        brain_mask, "rk4",
+        pev_field,
+        fa_map,
+        seed_mm,
+        init_dir,
+        voxel_size,
+        step_mm,
+        fa_threshold,
+        angle_threshold_deg,
+        max_length_mm,
+        brain_mask,
+        "rk4",
     )
 
     bwd = _propagate_one_direction(
-        pev_field, fa_map, seed_mm, -init_dir, voxel_size,
-        step_mm, fa_threshold, angle_threshold_deg, max_length_mm,
-        brain_mask, "rk4",
+        pev_field,
+        fa_map,
+        seed_mm,
+        -init_dir,
+        voxel_size,
+        step_mm,
+        fa_threshold,
+        angle_threshold_deg,
+        max_length_mm,
+        brain_mask,
+        "rk4",
     )
 
     if bwd:
@@ -668,15 +700,14 @@ def generate_streamlines(
         if sl is not None:
             streamlines.append(sl)
 
-    logger.info(
-        f"[tractography] Done. {len(streamlines)}/{n_seeds} valid streamlines."
-    )
+    logger.info(f"[tractography] Done. {len(streamlines)}/{n_seeds} valid streamlines.")
     return streamlines
 
 
 # ============================================================================
 # Tract statistics
 # ============================================================================
+
 
 def tract_profile(
     streamline: np.ndarray,
@@ -709,9 +740,7 @@ def tract_profile(
     """
     streamline = np.asarray(streamline, dtype=np.float64)
     if streamline.ndim != 2 or streamline.shape[1] != 3:
-        raise ValueError(
-            f"streamline must have shape (N,3), got {streamline.shape}"
-        )
+        raise ValueError(f"streamline must have shape (N,3), got {streamline.shape}")
     n_pts_orig = len(streamline)
     vs = np.asarray(voxel_size, dtype=np.float64)
 
@@ -776,11 +805,11 @@ def bundle_statistics(
     """
     if not streamlines:
         return {
-            "n_streamlines":  0,
+            "n_streamlines": 0,
             "mean_length_mm": 0.0,
-            "std_length_mm":  0.0,
-            "mean_fa":        float("nan"),
-            "std_fa":         float("nan"),
+            "std_length_mm": 0.0,
+            "mean_fa": float("nan"),
+            "std_fa": float("nan"),
             "total_length_mm": 0.0,
         }
 
@@ -810,11 +839,11 @@ def bundle_statistics(
     fa_arr = np.asarray(all_fa, dtype=np.float64)
 
     return {
-        "n_streamlines":  len(streamlines),
+        "n_streamlines": len(streamlines),
         "mean_length_mm": float(lengths_arr.mean()),
-        "std_length_mm":  float(lengths_arr.std()),
-        "mean_fa":        float(fa_arr.mean()),
-        "std_fa":         float(fa_arr.std()),
+        "std_length_mm": float(lengths_arr.std()),
+        "mean_fa": float(fa_arr.mean()),
+        "std_fa": float(fa_arr.std()),
         "total_length_mm": float(lengths_arr.sum()),
     }
 
@@ -822,6 +851,7 @@ def bundle_statistics(
 # ============================================================================
 # Tractogram class
 # ============================================================================
+
 
 class Tractogram:
     """
@@ -1055,12 +1085,16 @@ class Tractogram:
 
         trk = nib.streamlines.load(infile)
         affine = np.asarray(trk.header["voxel_to_rasmm"], dtype=np.float64)
-        vs = (np.asarray(trk.header["voxel_sizes"], dtype=np.float64)
-              if voxel_size is None else np.asarray(voxel_size, dtype=np.float64))
+        vs = (
+            np.asarray(trk.header["voxel_sizes"], dtype=np.float64)
+            if voxel_size is None
+            else np.asarray(voxel_size, dtype=np.float64)
+        )
         ras_to_voxmm = np.diag([*vs, 1.0]) @ np.linalg.inv(affine)
         streamlines = [
-            (np.asarray(sl, dtype=np.float64) @ ras_to_voxmm[:3, :3].T
-             + ras_to_voxmm[:3, 3]).astype(np.float32)
+            (
+                np.asarray(sl, dtype=np.float64) @ ras_to_voxmm[:3, :3].T + ras_to_voxmm[:3, 3]
+            ).astype(np.float32)
             for sl in trk.streamlines
         ]
         return cls(streamlines, metadata={"affine": affine, "voxel_size": tuple(vs)})

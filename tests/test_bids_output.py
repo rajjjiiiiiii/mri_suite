@@ -11,17 +11,22 @@ import numpy as np
 # BIDS output
 # ============================================================================
 
-class TestBIDS:
 
+class TestBIDS:
     def test_bids_filename_format(self, tmp_path):
         from mri_suite.io.bids_output import BIDSWriter
 
         writer = BIDSWriter(str(tmp_path / "bids"))
-        arr    = np.ones((4, 4, 3), dtype=np.float32)
+        arr = np.ones((4, 4, 3), dtype=np.float32)
         p = writer.write_map(
-            arr, spacing=(1.5,1.5,4.0), origin=(0,0,0),
-            subject_id="01", suffix="Ktmap",
-            session_id="BL", space="individual", desc="Tofts",
+            arr,
+            spacing=(1.5, 1.5, 4.0),
+            origin=(0, 0, 0),
+            subject_id="01",
+            suffix="Ktmap",
+            session_id="BL",
+            space="individual",
+            desc="Tofts",
         )
         fname = Path(p).name
         assert "sub-01" in fname
@@ -33,10 +38,13 @@ class TestBIDS:
         from mri_suite.io.bids_output import BIDSWriter
 
         writer = BIDSWriter(str(tmp_path / "bids"))
-        arr    = np.zeros((4, 4, 2), dtype=np.float32)
+        arr = np.zeros((4, 4, 2), dtype=np.float32)
         p = writer.write_map(
-            arr, (1,1,1), (0,0,0),
-            subject_id="02", suffix="MDmap",
+            arr,
+            (1, 1, 1),
+            (0, 0, 0),
+            subject_id="02",
+            suffix="MDmap",
             meta={"Units": "mm2/s"},
         )
         jp = Path(p).with_suffix("").with_suffix(".json")
@@ -50,8 +58,8 @@ class TestBIDS:
 
         writer = BIDSWriter(str(tmp_path / "bids"))
         p = writer.write_dataset_description(
-            name    = "Test Dataset",
-            authors = ["Smith, J."],
+            name="Test Dataset",
+            authors=["Smith, J."],
         )
         assert Path(p).exists()
         desc = json.loads(Path(p).read_text())

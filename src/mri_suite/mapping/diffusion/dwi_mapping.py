@@ -47,8 +47,6 @@ Quick start
     fig, ax = check_fit(out, x=64, y=80, z=5)
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -79,6 +77,7 @@ __all__ = [
     "plot_dti_summary",
 ]
 
+
 def _load_image(path: str):
     return load_ants(path, dtype=None)
 
@@ -95,13 +94,12 @@ def _load_json(path: str) -> dict:
 
 def _save_nifti(arr, spacing, origin, out_path, base_json, overrides) -> None:
     """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
-    save_nifti(arr, out_path, spacing=spacing, origin=origin,
-               sidecar={**base_json, **overrides})
+    save_nifti(arr, out_path, spacing=spacing, origin=origin, sidecar={**base_json, **overrides})
 
 
 def _out_path(outdir: str, img_path: Path, tag: str, suffix: str) -> Path:
     stem = img_path.name.split(".")[0]
-    ext  = "." + ".".join(img_path.name.split(".")[1:])
+    ext = "." + ".".join(img_path.name.split(".")[1:])
     return Path(outdir) / f"{stem}-{tag}{suffix}{ext}"
 
 
@@ -119,6 +117,7 @@ def _uid(base: str, n: int) -> str:
 # fails (e.g. near-zero signal at high b).
 # ============================================================================
 
+
 def _adc_loglin(b_vals: np.ndarray, signal: np.ndarray) -> tuple[float, float]:
     """
     Log-linear ADC fit:  ln S = ln S0 - b·ADC.
@@ -127,7 +126,7 @@ def _adc_loglin(b_vals: np.ndarray, signal: np.ndarray) -> tuple[float, float]:
     pos = signal > 0
     if pos.sum() < 2:
         return 0.0, 0.0
-    b_pos  = b_vals[pos]
+    b_pos = b_vals[pos]
     ln_sig = np.log(signal[pos])
     # Weighted least squares: weight by signal magnitude
     w = signal[pos]
@@ -135,7 +134,7 @@ def _adc_loglin(b_vals: np.ndarray, signal: np.ndarray) -> tuple[float, float]:
     A = np.column_stack([np.ones_like(b_pos), -b_pos])
     try:
         coeffs, _, _, _ = np.linalg.lstsq(W @ A, W @ ln_sig, rcond=None)
-        s0  = float(np.exp(coeffs[0]))
+        s0 = float(np.exp(coeffs[0]))
         adc = float(coeffs[1])
         if adc < 0 or not np.isfinite(adc):
             return 0.0, 0.0
@@ -160,10 +159,14 @@ def _fit_adc_pixel(
 
     # Refine with nonlinear fit to get uncertainty estimate
     try:
+
         def _f(b, s0_, adc_):
             return s0_ * np.exp(-b * adc_)
+
         popt, pcov = curve_fit(
-            _f, b_vals, signal,
+            _f,
+            b_vals,
+            signal,
             p0=[s0, adc],
             bounds=([0.0, 0.0], [np.inf, adc_max]),
             maxfev=3000,
@@ -199,7 +202,10 @@ def _fit_adc_batched(b_vals: np.ndarray, signals: np.ndarray, adc_max: float) ->
         return out
     out[idx, 0], out[idx, 1] = s0[idx], adc[idx]
     fit = batch_least_squares(
-        _adc_func, b_vals, signals[idx], np.column_stack([s0[idx], adc[idx]]),
+        _adc_func,
+        b_vals,
+        signals[idx],
+        np.column_stack([s0[idx], adc[idx]]),
         ([0.0, 0.0], [np.inf, adc_max]),
     )
     ok = idx[fit.ok]
@@ -257,15 +263,13 @@ def calculate_adc(
     """
     solver = check_solver(solver)
     os.makedirs(outdir, exist_ok=True)
-    b_vals   = np.asarray(b_vals, dtype=float)
+    b_vals = np.asarray(b_vals, dtype=float)
     img_path = Path(input_image)
     im, im_arr, spacing3, origin3 = _load_image(input_image)
     base_json = _load_json(input_image)
     nx, ny, nz, n_vols = im_arr.shape
 
-    assert n_vols == len(b_vals), (
-        f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
-    )
+    assert n_vols == len(b_vals), f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
 
     # Default mask: use b=0 volume (lowest b)
     b0_idx = int(np.argmin(b_vals))
@@ -274,7 +278,7 @@ def calculate_adc(
 
     adc_map = np.zeros((nx, ny, nz), dtype=np.float32)
     adc_std = np.zeros((nx, ny, nz), dtype=np.float32)
-    s0_map  = np.zeros((nx, ny, nz), dtype=np.float32)
+    s0_map = np.zeros((nx, ny, nz), dtype=np.float32)
 
     voxels = np.argwhere(mask)
     logger.info(f"[ADC] Fitting {len(voxels):,} voxels …")
@@ -282,41 +286,57 @@ def calculate_adc(
     if solver == "batched":
         fits = _fit_adc_batched(b_vals, im_arr[mask].astype(np.float64), adc_max)
     else:
-        fits = np.asarray(map_voxels(_fit_adc_pixel, im_arr[mask], before=(b_vals,),
-                                     after=(adc_max,), n_jobs=n_jobs, label="ADC"),
-                          dtype=np.float64)
+        fits = np.asarray(
+            map_voxels(
+                _fit_adc_pixel,
+                im_arr[mask],
+                before=(b_vals,),
+                after=(adc_max,),
+                n_jobs=n_jobs,
+                label="ADC",
+            ),
+            dtype=np.float64,
+        )
     if len(voxels):
         s0_map[mask], adc_map[mask], adc_std[mask] = fits.T
 
     adc_map[~mask] = 0.0
-    adc_msk = (
-        (adc_map == 0.0) | (adc_map >= adc_max) | ~np.isfinite(adc_std)
-    ).astype(np.float32)
+    adc_msk = ((adc_map == 0.0) | (adc_map >= adc_max) | ~np.isfinite(adc_std)).astype(np.float32)
 
     # Save
-    base_uid  = base_json.get("SeriesInstanceUID", "")
-    base_sop  = base_json.get("SOPInstanceUID",    "")
+    base_uid = base_json.get("SeriesInstanceUID", "")
+    base_sop = base_json.get("SOPInstanceUID", "")
     base_desc = base_json.get("SeriesDescription", "DWI")
 
     for arr, suffix, n, desc, units in [
-        (adc_map, "-adc",     1, f"{base_desc} [ADC]",     "mm2/s"),
+        (adc_map, "-adc", 1, f"{base_desc} [ADC]", "mm2/s"),
         (adc_std, "-adc_std", 2, f"{base_desc} [ADC std]", "mm2/s"),
-        (adc_msk, "-adc_msk", 3, f"{base_desc} [ADC mask]","UNK"),
-        (s0_map,  "-s0",      4, f"{base_desc} [S0]",      "a.u."),
+        (adc_msk, "-adc_msk", 3, f"{base_desc} [ADC mask]", "UNK"),
+        (s0_map, "-s0", 4, f"{base_desc} [S0]", "a.u."),
     ]:
-        _save_nifti(arr, spacing3, origin3,
-                    _out_path(outdir, img_path, "adc", suffix),
-                    base_json, {
-                        "SeriesInstanceUID": _uid(base_uid, n),
-                        "SOPInstanceUID":    _uid(base_sop, n),
-                        "Units":             units,
-                        "SeriesDescription": desc,
-                    })
+        _save_nifti(
+            arr,
+            spacing3,
+            origin3,
+            _out_path(outdir, img_path, "adc", suffix),
+            base_json,
+            {
+                "SeriesInstanceUID": _uid(base_uid, n),
+                "SOPInstanceUID": _uid(base_sop, n),
+                "Units": units,
+                "SeriesDescription": desc,
+            },
+        )
 
     logger.info(f"[ADC] Done.  Outputs written to '{outdir}'.")
     return {
-        "adc": adc_map, "adc_std": adc_std, "adc_msk": adc_msk,
-        "s0": s0_map, "b_vals": b_vals, "im": im_arr, "model": "adc",
+        "adc": adc_map,
+        "adc_std": adc_std,
+        "adc_msk": adc_msk,
+        "s0": s0_map,
+        "b_vals": b_vals,
+        "im": im_arr,
+        "model": "adc",
     }
 
 
@@ -335,8 +355,8 @@ def calculate_adc(
 # parameters simultaneously, which suffers from strong D/D* correlation.
 # ============================================================================
 
-def _ivim_func_fixed_D(b: np.ndarray, s0: float, f: float, d_star: float,
-                        D: float) -> np.ndarray:
+
+def _ivim_func_fixed_D(b: np.ndarray, s0: float, f: float, d_star: float, D: float) -> np.ndarray:
     """Full IVIM model with D fixed (passed as closure arg, not fitted)."""
     return s0 * (f * np.exp(-b * (D + d_star)) + (1.0 - f) * np.exp(-b * D))
 
@@ -369,18 +389,26 @@ def _fit_ivim_pixel(
     def _f(b, s0, f, d_star):
         return _ivim_func_fixed_D(b, s0, f, d_star, D)
 
-    s0_guess = float(signal[b_vals == b_vals.min()].mean()) if (b_vals == b_vals.min()).any() else float(np.max(signal))
-    p0     = [s0_guess, 0.1, 10e-3]
-    bounds = ([0.0, 0.0, D],     [np.inf, 0.7, d_star_max])
+    s0_guess = (
+        float(signal[b_vals == b_vals.min()].mean())
+        if (b_vals == b_vals.min()).any()
+        else float(np.max(signal))
+    )
+    p0 = [s0_guess, 0.1, 10e-3]
+    bounds = ([0.0, 0.0, D], [np.inf, 0.7, d_star_max])
 
     try:
         popt, pcov = curve_fit(
-            _f, b_vals, signal,
-            p0=p0, bounds=bounds, maxfev=5000,
+            _f,
+            b_vals,
+            signal,
+            p0=p0,
+            bounds=bounds,
+            maxfev=5000,
         )
-        d_std  = 0.0                          # D fixed in stage 2; no pcov for it
+        d_std = 0.0  # D fixed in stage 2; no pcov for it
         s0_fit = float(popt[0])
-        f_fit  = float(np.clip(popt[1], 0.0, 1.0))
+        f_fit = float(np.clip(popt[1], 0.0, 1.0))
         ds_fit = float(popt[2])
         return D, ds_fit, f_fit, s0_fit, d_std
     except (RuntimeError, ValueError):
@@ -452,7 +480,11 @@ def _fit_ivim_batched(
     if idx.size == 0:
         return out
     fit = batch_least_squares(
-        _ivim_func_fixed_D, b_vals, signals[idx], p0[idx], (lower[idx], upper[idx]),
+        _ivim_func_fixed_D,
+        b_vals,
+        signals[idx],
+        p0[idx],
+        (lower[idx], upper[idx]),
         extra=(D[idx],),
     )
     ok = idx[fit.ok]
@@ -521,69 +553,87 @@ def calculate_ivim(
     """
     solver = check_solver(solver)
     os.makedirs(outdir, exist_ok=True)
-    b_vals   = np.asarray(b_vals, dtype=float)
+    b_vals = np.asarray(b_vals, dtype=float)
     img_path = Path(input_image)
     im, im_arr, spacing3, origin3 = _load_image(input_image)
     base_json = _load_json(input_image)
     nx, ny, nz, n_vols = im_arr.shape
 
-    assert n_vols == len(b_vals), (
-        f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
-    )
+    assert n_vols == len(b_vals), f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
 
     b0_idx = int(np.argmin(b_vals))
     if mask is None:
         mask = im_arr[..., b0_idx] > 0
 
-    D_map     = np.zeros((nx, ny, nz), dtype=np.float32)
-    Ds_map    = np.zeros((nx, ny, nz), dtype=np.float32)
-    f_map     = np.zeros((nx, ny, nz), dtype=np.float32)
-    s0_map    = np.zeros((nx, ny, nz), dtype=np.float32)
+    D_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    Ds_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    f_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    s0_map = np.zeros((nx, ny, nz), dtype=np.float32)
 
     voxels = np.argwhere(mask)
     logger.info(f"[IVIM] Fitting {len(voxels):,} voxels (split b={ivim_split_b} s/mm²) …")
 
     if solver == "batched":
-        fits = _fit_ivim_batched(b_vals, im_arr[mask].astype(np.float64),
-                                 ivim_split_b, d_max, d_star_max)
+        fits = _fit_ivim_batched(
+            b_vals, im_arr[mask].astype(np.float64), ivim_split_b, d_max, d_star_max
+        )
     else:
-        fits = np.asarray(map_voxels(_fit_ivim_pixel, im_arr[mask], before=(b_vals,),
-                                     after=(ivim_split_b, d_max, d_star_max),
-                                     n_jobs=n_jobs, label="IVIM"), dtype=np.float64)
+        fits = np.asarray(
+            map_voxels(
+                _fit_ivim_pixel,
+                im_arr[mask],
+                before=(b_vals,),
+                after=(ivim_split_b, d_max, d_star_max),
+                n_jobs=n_jobs,
+                label="IVIM",
+            ),
+            dtype=np.float64,
+        )
     if len(voxels):
         D_map[mask], Ds_map[mask], f_map[mask], s0_map[mask] = fits[:, :4].T
 
-    D_map[~mask]  = 0.0
+    D_map[~mask] = 0.0
     Ds_map[~mask] = 0.0
-    f_map[~mask]  = 0.0
+    f_map[~mask] = 0.0
 
     d_msk = ((D_map == 0.0) | (D_map >= d_max)).astype(np.float32)
 
     # Save
-    base_uid  = base_json.get("SeriesInstanceUID", "")
-    base_sop  = base_json.get("SOPInstanceUID",    "")
+    base_uid = base_json.get("SeriesInstanceUID", "")
+    base_sop = base_json.get("SOPInstanceUID", "")
     base_desc = base_json.get("SeriesDescription", "DWI")
 
     for arr, suffix, n, desc, units in [
-        (D_map,  "-D",      1, f"{base_desc} [IVIM D]",    "mm2/s"),
-        (Ds_map, "-Dstar",  2, f"{base_desc} [IVIM D*]",   "mm2/s"),
-        (f_map,  "-f",      3, f"{base_desc} [IVIM f]",    "fraction"),
-        (s0_map, "-s0",     4, f"{base_desc} [S0]",        "a.u."),
-        (d_msk,  "-d_msk",  5, f"{base_desc} [IVIM mask]", "UNK"),
+        (D_map, "-D", 1, f"{base_desc} [IVIM D]", "mm2/s"),
+        (Ds_map, "-Dstar", 2, f"{base_desc} [IVIM D*]", "mm2/s"),
+        (f_map, "-f", 3, f"{base_desc} [IVIM f]", "fraction"),
+        (s0_map, "-s0", 4, f"{base_desc} [S0]", "a.u."),
+        (d_msk, "-d_msk", 5, f"{base_desc} [IVIM mask]", "UNK"),
     ]:
-        _save_nifti(arr, spacing3, origin3,
-                    _out_path(outdir, img_path, "ivim", suffix),
-                    base_json, {
-                        "SeriesInstanceUID": _uid(base_uid, n),
-                        "SOPInstanceUID":    _uid(base_sop, n),
-                        "Units":             units,
-                        "SeriesDescription": desc,
-                    })
+        _save_nifti(
+            arr,
+            spacing3,
+            origin3,
+            _out_path(outdir, img_path, "ivim", suffix),
+            base_json,
+            {
+                "SeriesInstanceUID": _uid(base_uid, n),
+                "SOPInstanceUID": _uid(base_sop, n),
+                "Units": units,
+                "SeriesDescription": desc,
+            },
+        )
 
     logger.info(f"[IVIM] Done.  Outputs written to '{outdir}'.")
     return {
-        "D": D_map, "D_star": Ds_map, "f": f_map, "s0": s0_map,
-        "d_msk": d_msk, "b_vals": b_vals, "im": im_arr, "model": "ivim",
+        "D": D_map,
+        "D_star": Ds_map,
+        "f": f_map,
+        "s0": s0_map,
+        "d_msk": d_msk,
+        "b_vals": b_vals,
+        "im": im_arr,
+        "model": "ivim",
     }
 
 
@@ -614,6 +664,7 @@ def calculate_ivim(
 # before fitting to improve SNR.  Multiple b=0 acquisitions are supported.
 # ============================================================================
 
+
 def _build_dti_design(b_vals: np.ndarray, b_vecs: np.ndarray) -> np.ndarray:
     """
     Build the DTI design matrix A, shape (N_volumes, 7).
@@ -621,8 +672,8 @@ def _build_dti_design(b_vals: np.ndarray, b_vecs: np.ndarray) -> np.ndarray:
     Columns: [1, -b·gx², -b·gy², -b·gz², -2b·gx·gy, -2b·gx·gz, -2b·gy·gz]
     b=0 rows have all diffusion columns = 0, contributing only to ln S0.
     """
-    N  = len(b_vals)
-    A  = np.zeros((N, 7), dtype=np.float64)
+    N = len(b_vals)
+    A = np.zeros((N, 7), dtype=np.float64)
     A[:, 0] = 1.0
     gx, gy, gz = b_vecs[:, 0], b_vecs[:, 1], b_vecs[:, 2]
     b = b_vals
@@ -652,15 +703,15 @@ def _fit_dti_pixel(
 
     # Mask out non-positive signal (log undefined)
     pos = signal > 0
-    if pos.sum() < 7:          # need at least 7 measurements to fit 7 params
+    if pos.sum() < 7:  # need at least 7 measurements to fit 7 params
         return zeros
 
     ln_sig = np.log(signal[pos])
-    Ap     = A[pos]
-    w      = signal[pos]       # signal-weighted
+    Ap = A[pos]
+    w = signal[pos]  # signal-weighted
 
     # Weighted least squares:  (AᵀWA)x = AᵀWy
-    W  = np.diag(w)
+    W = np.diag(w)
     try:
         AtWA = Ap.T @ W @ Ap
         AtWy = Ap.T @ (w * ln_sig)
@@ -673,18 +724,20 @@ def _fit_dti_pixel(
     Dxy, Dxz, Dyz = x[4], x[5], x[6]
 
     # Reconstruct symmetric tensor and compute eigenvalues
-    D_mat = np.array([
-        [Dxx, Dxy, Dxz],
-        [Dxy, Dyy, Dyz],
-        [Dxz, Dyz, Dzz],
-    ])
+    D_mat = np.array(
+        [
+            [Dxx, Dxy, Dxz],
+            [Dxy, Dyy, Dyz],
+            [Dxz, Dyz, Dzz],
+        ]
+    )
 
     try:
-        eigvals = np.linalg.eigvalsh(D_mat)   # sorted ascending
+        eigvals = np.linalg.eigvalsh(D_mat)  # sorted ascending
     except np.linalg.LinAlgError:
         return zeros
 
-    eigvals = np.sort(eigvals)[::-1]          # descending: λ1 ≥ λ2 ≥ λ3
+    eigvals = np.sort(eigvals)[::-1]  # descending: λ1 ≥ λ2 ≥ λ3
     l1, l2, l3 = eigvals
 
     # Guard: unphysical if any eigenvalue negative (non-positive-definite tensor)
@@ -699,13 +752,15 @@ def _fit_dti_pixel(
     if denom <= 0:
         FA = 0.0
     else:
-        FA = float(np.sqrt(1.5) *
-                   np.sqrt((l1 - MD)**2 + (l2 - MD)**2 + (l3 - MD)**2) /
-                   np.sqrt(denom))
+        FA = float(
+            np.sqrt(1.5)
+            * np.sqrt((l1 - MD) ** 2 + (l2 - MD) ** 2 + (l3 - MD) ** 2)
+            / np.sqrt(denom)
+        )
     FA = float(np.clip(FA, 0.0, 1.0))
 
     tensor_elems = np.array([Dxx, Dyy, Dzz, Dxy, Dxz, Dyz], dtype=np.float32)
-    return tensor_elems, MD, FA, AD, RD, 0.0   # last elem reserved for future use
+    return tensor_elems, MD, FA, AD, RD, 0.0  # last elem reserved for future use
 
 
 def calculate_dti(
@@ -769,12 +824,8 @@ def calculate_dti(
     base_json = _load_json(input_image)
     nx, ny, nz, n_vols = im_arr.shape
 
-    assert n_vols == len(b_vals), (
-        f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
-    )
-    assert n_vols >= 7, (
-        "DTI requires at least 7 volumes (1 b=0 + 6 independent directions)."
-    )
+    assert n_vols == len(b_vals), f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
+    assert n_vols >= 7, "DTI requires at least 7 volumes (1 b=0 + 6 independent directions)."
 
     # Build design matrix once (shared across all voxels)
     A = _build_dti_design(b_vals, b_vecs)
@@ -785,10 +836,10 @@ def calculate_dti(
         b0_mean = im_arr[..., b0_mask].mean(axis=-1) if b0_mask.any() else im_arr[..., 0]
         mask = b0_mean > 0
 
-    MD_map     = np.zeros((nx, ny, nz), dtype=np.float32)
-    FA_map     = np.zeros((nx, ny, nz), dtype=np.float32)
-    AD_map     = np.zeros((nx, ny, nz), dtype=np.float32)
-    RD_map     = np.zeros((nx, ny, nz), dtype=np.float32)
+    MD_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    FA_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    AD_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    RD_map = np.zeros((nx, ny, nz), dtype=np.float32)
     tensor_map = np.zeros((nx, ny, nz, 6), dtype=np.float32)
 
     voxels = np.argwhere(mask)
@@ -800,10 +851,10 @@ def calculate_dti(
         signal = im_arr[x, y, z, :].astype(np.float64)
         tensor_elems, MD, FA, AD, RD, _ = _fit_dti_pixel(A, signal)
         tensor_map[x, y, z] = tensor_elems
-        MD_map[x, y, z]     = MD
-        FA_map[x, y, z]     = FA
-        AD_map[x, y, z]     = AD
-        RD_map[x, y, z]     = RD
+        MD_map[x, y, z] = MD
+        FA_map[x, y, z] = FA
+        AD_map[x, y, z] = AD
+        RD_map[x, y, z] = RD
 
     # Clip and mask
     for arr in (MD_map, AD_map, RD_map):
@@ -812,55 +863,70 @@ def calculate_dti(
     for arr in (MD_map, FA_map, AD_map, RD_map):
         arr[~mask] = 0.0
 
-    dti_msk = (
-        (MD_map == 0.0) | (MD_map >= md_max) | (FA_map == 0.0)
-    ).astype(np.float32)
+    dti_msk = ((MD_map == 0.0) | (MD_map >= md_max) | (FA_map == 0.0)).astype(np.float32)
 
     # Save scalar maps
-    base_uid  = base_json.get("SeriesInstanceUID", "")
-    base_sop  = base_json.get("SOPInstanceUID",    "")
+    base_uid = base_json.get("SeriesInstanceUID", "")
+    base_sop = base_json.get("SOPInstanceUID", "")
     base_desc = base_json.get("SeriesDescription", "DTI")
 
     scalar_outputs = [
-        (MD_map,  "-MD",      1, f"{base_desc} [MD]",   "mm2/s"),
-        (FA_map,  "-FA",      2, f"{base_desc} [FA]",   "fraction"),
-        (AD_map,  "-AD",      3, f"{base_desc} [AD]",   "mm2/s"),
-        (RD_map,  "-RD",      4, f"{base_desc} [RD]",   "mm2/s"),
+        (MD_map, "-MD", 1, f"{base_desc} [MD]", "mm2/s"),
+        (FA_map, "-FA", 2, f"{base_desc} [FA]", "fraction"),
+        (AD_map, "-AD", 3, f"{base_desc} [AD]", "mm2/s"),
+        (RD_map, "-RD", 4, f"{base_desc} [RD]", "mm2/s"),
         (dti_msk, "-dti_msk", 5, f"{base_desc} [mask]", "UNK"),
     ]
     for arr, suffix, n, desc, units in scalar_outputs:
-        _save_nifti(arr, spacing3, origin3,
-                    _out_path(outdir, img_path, "dti", suffix),
-                    base_json, {
-                        "SeriesInstanceUID": _uid(base_uid, n),
-                        "SOPInstanceUID":    _uid(base_sop, n),
-                        "Units":             units,
-                        "SeriesDescription": desc,
-                    })
+        _save_nifti(
+            arr,
+            spacing3,
+            origin3,
+            _out_path(outdir, img_path, "dti", suffix),
+            base_json,
+            {
+                "SeriesInstanceUID": _uid(base_uid, n),
+                "SOPInstanceUID": _uid(base_sop, n),
+                "Units": units,
+                "SeriesDescription": desc,
+            },
+        )
 
     # Save tensor as 4-D image (6 elements per voxel)
     tensor_path = _out_path(outdir, img_path, "dti", "-tensor")
     to_ants(tensor_map, spacing3, origin3).to_file(str(tensor_path))
     with open(tensor_path.with_suffix("").with_suffix(".json"), "w") as fh:
-        json.dump({**base_json,
-                   "SeriesInstanceUID": _uid(base_uid, 6),
-                   "SOPInstanceUID":    _uid(base_sop, 6),
-                   "Units": "mm2/s",
-                   "SeriesDescription": f"{base_desc} [tensor Dxx Dyy Dzz Dxy Dxz Dyz]",
-                   }, fh, indent=2)
+        json.dump(
+            {
+                **base_json,
+                "SeriesInstanceUID": _uid(base_uid, 6),
+                "SOPInstanceUID": _uid(base_sop, 6),
+                "Units": "mm2/s",
+                "SeriesDescription": f"{base_desc} [tensor Dxx Dyy Dzz Dxy Dxz Dyz]",
+            },
+            fh,
+            indent=2,
+        )
 
     logger.info(f"[DTI] Done.  Outputs written to '{outdir}'.")
     return {
-        "MD": MD_map, "FA": FA_map, "AD": AD_map, "RD": RD_map,
-        "tensor": tensor_map, "dti_msk": dti_msk,
-        "b_vals": b_vals, "b_vecs": b_vecs,
-        "im": im_arr, "model": "dti",
+        "MD": MD_map,
+        "FA": FA_map,
+        "AD": AD_map,
+        "RD": RD_map,
+        "tensor": tensor_map,
+        "dti_msk": dti_msk,
+        "b_vals": b_vals,
+        "b_vecs": b_vecs,
+        "im": im_arr,
+        "model": "dti",
     }
 
 
 # ============================================================================
 # Diagnostic plots
 # ============================================================================
+
 
 def check_fit(
     output: dict,
@@ -878,15 +944,16 @@ def check_fit(
     x, y, z : voxel indices
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
-    model  = output["model"]
+
+    model = output["model"]
     b_vals = output["b_vals"]
     signal = output["im"][x, y, z, :]
 
     if model == "adc":
         adc = float(output["adc"][x, y, z])
-        s0  = float(output["s0"][x, y, z])
+        s0 = float(output["s0"][x, y, z])
         b_fine = np.linspace(0, b_vals.max(), 300)
-        fit    = s0 * np.exp(-b_fine * adc)
+        fit = s0 * np.exp(-b_fine * adc)
 
         fig, ax = plt.subplots()
         ax.semilogy(b_vals, signal, "ko", label="Data", zorder=3)
@@ -899,25 +966,21 @@ def check_fit(
         return fig, ax
 
     elif model == "ivim":
-        D   = float(output["D"][x, y, z])
-        Ds  = float(output["D_star"][x, y, z])
-        f   = float(output["f"][x, y, z])
-        s0  = float(output["s0"][x, y, z])
+        D = float(output["D"][x, y, z])
+        Ds = float(output["D_star"][x, y, z])
+        f = float(output["f"][x, y, z])
+        s0 = float(output["s0"][x, y, z])
         b_fine = np.linspace(0, b_vals.max(), 300)
-        fit_full = s0 * (f * np.exp(-b_fine * (D + Ds)) +
-                         (1 - f) * np.exp(-b_fine * D))
-        fit_D    = s0 * (1 - f) * np.exp(-b_fine * D)
+        fit_full = s0 * (f * np.exp(-b_fine * (D + Ds)) + (1 - f) * np.exp(-b_fine * D))
+        fit_D = s0 * (1 - f) * np.exp(-b_fine * D)
 
         fig, ax = plt.subplots()
         ax.semilogy(b_vals, signal, "ko", label="Data", zorder=3)
         ax.semilogy(b_fine, fit_full, label="Full IVIM fit")
-        ax.semilogy(b_fine, fit_D,   "--", label=f"Tissue only (D={D:.2e})")
+        ax.semilogy(b_fine, fit_D, "--", label=f"Tissue only (D={D:.2e})")
         ax.set_xlabel("b-value (s/mm²)")
         ax.set_ylabel("Signal (log scale)")
-        ax.set_title(
-            f"[IVIM]  Voxel ({x},{y},{z})\n"
-            f"D={D:.2e}  D*={Ds:.2e}  f={f:.3f}"
-        )
+        ax.set_title(f"[IVIM]  Voxel ({x},{y},{z})\nD={D:.2e}  D*={Ds:.2e}  f={f:.3f}")
         ax.legend()
         fig.tight_layout()
         return fig, ax
@@ -939,17 +1002,18 @@ def plot_dti_summary(output: dict, z: int = 0) -> tuple:
     z : slice index
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
+
     fig, axes = plt.subplots(1, 4, figsize=(14, 3.5))
     maps = [
-        (output["MD"],  "MD (mm²/s)",  "hot",      None),
-        (output["FA"],  "FA",           "gray",    (0, 1)),
-        (output["AD"],  "AD (mm²/s)",  "hot",      None),
-        (output["RD"],  "RD (mm²/s)",  "hot",      None),
+        (output["MD"], "MD (mm²/s)", "hot", None),
+        (output["FA"], "FA", "gray", (0, 1)),
+        (output["AD"], "AD (mm²/s)", "hot", None),
+        (output["RD"], "RD (mm²/s)", "hot", None),
     ]
     for ax, (arr, title, cmap, clim) in zip(axes, maps):
-        sl  = arr[:, :, z].T
+        sl = arr[:, :, z].T
         vmin, vmax = clim if clim else (None, None)
-        im  = ax.imshow(sl, cmap=cmap, origin="lower", vmin=vmin, vmax=vmax)
+        im = ax.imshow(sl, cmap=cmap, origin="lower", vmin=vmin, vmax=vmax)
         ax.set_title(title, fontsize=10)
         ax.axis("off")
         plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
@@ -962,11 +1026,12 @@ def plot_dti_summary(output: dict, z: int = 0) -> tuple:
 # DKI — Diffusion Kurtosis Imaging
 # ============================================================================
 
+
 def _fit_dki_pixel(
-    b_vals:  np.ndarray,
-    signal:  np.ndarray,
+    b_vals: np.ndarray,
+    signal: np.ndarray,
     adc_max: float = 4e-3,
-    k_max:   float = 3.0,
+    k_max: float = 3.0,
 ) -> tuple[float, float]:
     """
     Fit DKI model to one voxel: ln(S) = ln(S0) - b*ADC + (b²*ADC²*K)/6
@@ -978,8 +1043,8 @@ def _fit_dki_pixel(
         return 0.0, 0.0
 
     ln_s = np.log(signal[pos])
-    b    = b_vals[pos]
-    b2   = b ** 2
+    b = b_vals[pos]
+    b2 = b**2
 
     # Linear DKI in log-space: y = c0 - c1*b + c2*b² where c2 = ADC²*K/6
     A = np.column_stack([np.ones_like(b), -b, b2])
@@ -988,9 +1053,9 @@ def _fit_dki_pixel(
         adc = float(coeffs[1])
         # c2 = ADC² * K / 6  →  K = 6 * c2 / ADC²
         adc = max(adc, 1e-6)
-        K   = float(6.0 * coeffs[2] / adc ** 2)
+        K = float(6.0 * coeffs[2] / adc**2)
         adc = np.clip(adc, 0.0, adc_max)
-        K   = np.clip(K, -k_max, k_max)
+        K = np.clip(K, -k_max, k_max)
         return adc, K
     except np.linalg.LinAlgError:
         return 0.0, 0.0
@@ -998,11 +1063,11 @@ def _fit_dki_pixel(
 
 def calculate_dki(
     input_image: str,
-    b_vals:      list[float] | np.ndarray,
-    outdir:      str = "./",
-    adc_max:     float = 4e-3,
-    k_max:       float = 3.0,
-    mask:        np.ndarray | None = None,
+    b_vals: list[float] | np.ndarray,
+    outdir: str = "./",
+    adc_max: float = 4e-3,
+    k_max: float = 3.0,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Diffusion Kurtosis Imaging (DKI) — extends ADC with kurtosis coefficient K.
@@ -1037,12 +1102,12 @@ def calculate_dki(
     from tqdm import tqdm
 
     os.makedirs(outdir, exist_ok=True)
-    b_vals   = np.asarray(b_vals, dtype=float)
+    b_vals = np.asarray(b_vals, dtype=float)
     img_path = Path(input_image)
-    im       = ants.image_read(input_image)
-    im_arr   = im.numpy()
+    im = ants.image_read(input_image)
+    im_arr = im.numpy()
     spacing3 = tuple(im.spacing[:3])
-    origin3  = tuple(im.origin[:3])
+    origin3 = tuple(im.origin[:3])
 
     nx, ny, nz, n_vols = im_arr.shape
     assert n_vols == len(b_vals)
@@ -1052,10 +1117,10 @@ def calculate_dki(
     if mask is None:
         mask = im_arr[..., b0_idx] > 0
 
-    N        = nx * ny * nz
+    N = nx * ny * nz
     adc_flat = np.zeros(N, dtype=np.float32)
-    K_flat   = np.zeros(N, dtype=np.float32)
-    voxels   = np.where(mask.ravel())[0]
+    K_flat = np.zeros(N, dtype=np.float32)
+    voxels = np.where(mask.ravel())[0]
 
     logger.info(f"[DKI] Fitting {len(voxels):,} voxels …")
     im_flat = im_arr.reshape(N, n_vols)
@@ -1063,41 +1128,41 @@ def calculate_dki(
     for idx in tqdm(voxels):
         adc, K = _fit_dki_pixel(b_vals, im_flat[idx], adc_max, k_max)
         adc_flat[idx] = adc
-        K_flat[idx]   = K
+        K_flat[idx] = K
 
     adc_map = adc_flat.reshape(nx, ny, nz)
-    K_map   = K_flat.reshape(nx, ny, nz)
+    K_map = K_flat.reshape(nx, ny, nz)
 
     def _save_dki(arr, suf, desc, units):
         stem = img_path.name.split(".")[0]
-        ext  = "." + ".".join(img_path.name.split(".")[1:])
-        out  = Path(outdir) / f"{stem}-dki{suf}{ext}"
+        ext = "." + ".".join(img_path.name.split(".")[1:])
+        out = Path(outdir) / f"{stem}-dki{suf}{ext}"
         to_ants(arr.astype(np.float32), spacing3, origin3).to_file(str(out))
         jp = out.with_suffix("").with_suffix(".json")
         jp.write_text(json.dumps({"SeriesDescription": desc, "Units": units}))
 
-    _save_dki(adc_map, "-adc",  "DKI ADC (mm2/s)", "mm2/s")
-    _save_dki(K_map,   "-K",    "DKI Kurtosis",     "dimensionless")
-    _save_dki(K_map,   "-MK",   "DKI Mean Kurtosis","dimensionless")
+    _save_dki(adc_map, "-adc", "DKI ADC (mm2/s)", "mm2/s")
+    _save_dki(K_map, "-K", "DKI Kurtosis", "dimensionless")
+    _save_dki(K_map, "-MK", "DKI Mean Kurtosis", "dimensionless")
 
     logger.info("[DKI] Done.")
-    return {"adc": adc_map, "K": K_map, "mk": K_map,
-            "b_vals": b_vals, "im": im_arr, "model": "dki"}
+    return {"adc": adc_map, "K": K_map, "mk": K_map, "b_vals": b_vals, "im": im_arr, "model": "dki"}
 
 
 # ============================================================================
 # FWE-DTI — Free Water Eliminated DTI
 # ============================================================================
 
+
 def calculate_fwe_dti(
     input_image: str,
-    b_vals:      list[float] | np.ndarray,
-    b_vecs:      np.ndarray,
-    outdir:      str = "./",
-    d_free:      float = 3.0e-3,
-    md_max:      float = 4e-3,
-    mask:        np.ndarray | None = None,
-    max_iter:    int = 100,
+    b_vals: list[float] | np.ndarray,
+    b_vecs: np.ndarray,
+    outdir: str = "./",
+    d_free: float = 3.0e-3,
+    md_max: float = 4e-3,
+    mask: np.ndarray | None = None,
+    max_iter: int = 100,
 ) -> dict:
     """
     Free Water Eliminated DTI (FWE-DTI).
@@ -1134,17 +1199,17 @@ def calculate_fwe_dti(
     from tqdm import tqdm
 
     os.makedirs(outdir, exist_ok=True)
-    b_vals   = np.asarray(b_vals, dtype=np.float64)
-    b_vecs   = np.asarray(b_vecs, dtype=np.float64)
+    b_vals = np.asarray(b_vals, dtype=np.float64)
+    b_vecs = np.asarray(b_vecs, dtype=np.float64)
     # Normalise b-vecs
-    norms    = np.linalg.norm(b_vecs, axis=1, keepdims=True)
-    b_vecs   = b_vecs / np.where(norms > 0, norms, 1.0)
+    norms = np.linalg.norm(b_vecs, axis=1, keepdims=True)
+    b_vecs = b_vecs / np.where(norms > 0, norms, 1.0)
 
     img_path = Path(input_image)
-    im       = ants.image_read(input_image)
-    im_arr   = im.numpy()
-    sp3      = tuple(im.spacing[:3])
-    or3      = tuple(im.origin[:3])
+    im = ants.image_read(input_image)
+    im_arr = im.numpy()
+    sp3 = tuple(im.spacing[:3])
+    or3 = tuple(im.origin[:3])
     nx, ny, nz, nv = im_arr.shape
     N = nx * ny * nz
 
@@ -1156,25 +1221,25 @@ def calculate_fwe_dti(
     # Build DTI design matrix (7 params: lnS0, Dxx, Dyy, Dzz, Dxy, Dxz, Dyz)
     A = _build_dti_design(b_vals, b_vecs)
 
-    f_flat  = np.zeros(N, np.float32)
+    f_flat = np.zeros(N, np.float32)
     MD_flat = np.zeros(N, np.float32)
     FA_flat = np.zeros(N, np.float32)
     AD_flat = np.zeros(N, np.float32)
     RD_flat = np.zeros(N, np.float32)
     tensor_flat = np.zeros((N, 6), np.float32)
 
-    voxels   = np.where(mask.ravel())[0]
-    im_flat  = im_arr.reshape(N, nv)
-    s_free   = np.exp(-b_vals * d_free)   # free water signal (normalised)
+    voxels = np.where(mask.ravel())[0]
+    im_flat = im_arr.reshape(N, nv)
+    s_free = np.exp(-b_vals * d_free)  # free water signal (normalised)
 
     logger.info(f"[FWE-DTI] Fitting {len(voxels):,} voxels (IRLS) …")
     n_failed = 0
     for idx in tqdm(voxels):
         sig = im_flat[idx].astype(np.float64)
-        b0  = sig[b0_mask].mean() if b0_mask.any() else sig.max()
+        b0 = sig[b0_mask].mean() if b0_mask.any() else sig.max()
         if not np.isfinite(b0) or b0 <= 0:
             continue
-        s_norm = sig / b0    # normalise to b=0
+        s_norm = sig / b0  # normalise to b=0
 
         # Iterative: alternate between f and D estimation
         f = 0.0
@@ -1188,7 +1253,7 @@ def calculate_fwe_dti(
             if pos.sum() < 7:
                 break
             Ap = A[pos]
-            w  = s_tissue[pos]
+            w = s_tissue[pos]
             try:
                 x, _, _, _ = np.linalg.lstsq(
                     Ap.T @ np.diag(w) @ Ap,
@@ -1198,15 +1263,13 @@ def calculate_fwe_dti(
             except np.linalg.LinAlgError:
                 break
 
-            D_mat = np.array([[x[1],x[4],x[5]],
-                               [x[4],x[2],x[6]],
-                               [x[5],x[6],x[3]]])
+            D_mat = np.array([[x[1], x[4], x[5]], [x[4], x[2], x[6]], [x[5], x[6], x[3]]])
             s_tissue_pred = np.exp(A @ x)
 
             # Update f via least squares on normalised signal
             numer = np.sum(w * (s_norm[pos] - s_tissue_pred[pos]) * s_free[pos])
             denom = np.sum(w * s_free[pos] ** 2)
-            f     = float(np.clip(numer / max(denom, 1e-12), 0.0, 0.95))
+            f = float(np.clip(numer / max(denom, 1e-12), 0.0, 0.95))
 
         # Extract tensor metrics
         try:
@@ -1214,47 +1277,66 @@ def calculate_fwe_dti(
             l1, l2, l3 = evals
             if l3 < 0:
                 continue
-            MD = float((l1+l2+l3)/3)
+            MD = float((l1 + l2 + l3) / 3)
             AD = float(l1)
-            RD = float((l2+l3)/2)
-            den2 = l1**2+l2**2+l3**2
-            FA = float(np.sqrt(1.5)*np.sqrt((l1-MD)**2+(l2-MD)**2+(l3-MD)**2)/np.sqrt(den2)) if den2 > 0 else 0
+            RD = float((l2 + l3) / 2)
+            den2 = l1**2 + l2**2 + l3**2
+            FA = (
+                float(
+                    np.sqrt(1.5)
+                    * np.sqrt((l1 - MD) ** 2 + (l2 - MD) ** 2 + (l3 - MD) ** 2)
+                    / np.sqrt(den2)
+                )
+                if den2 > 0
+                else 0
+            )
             f_flat[idx] = f
             MD_flat[idx] = np.clip(MD, 0, md_max)
             FA_flat[idx] = np.clip(FA, 0, 1)
             AD_flat[idx] = np.clip(AD, 0, md_max)
             RD_flat[idx] = np.clip(RD, 0, md_max)
-            tensor_flat[idx] = [x[1],x[2],x[3],x[4],x[5],x[6]]
+            tensor_flat[idx] = [x[1], x[2], x[3], x[4], x[5], x[6]]
         except FIT_ERRORS:
             n_failed += 1
 
     if n_failed:
         logger.warning(
             "FWE-DTI: the tensor fit failed for %d of %d voxels; their maps stay 0.",
-            n_failed, len(voxels),
+            n_failed,
+            len(voxels),
         )
 
-    def _reshape(a): return a.reshape(nx,ny,nz)
+    def _reshape(a):
+        return a.reshape(nx, ny, nz)
+
     def _save_fwe(arr, suf, desc, units):
         stem = img_path.name.split(".")[0]
-        ext  = "." + ".".join(img_path.name.split(".")[1:])
-        out  = Path(outdir) / f"{stem}-fwedti{suf}{ext}"
+        ext = "." + ".".join(img_path.name.split(".")[1:])
+        out = Path(outdir) / f"{stem}-fwedti{suf}{ext}"
         to_ants(arr.astype(np.float32), sp3, or3).to_file(str(out))
         out.with_suffix("").with_suffix(".json").write_text(
-            json.dumps({"SeriesDescription": desc, "Units": units}))
+            json.dumps({"SeriesDescription": desc, "Units": units})
+        )
 
     for arr, suf, desc, units in [
-        (_reshape(f_flat),  "-f_free",  "FWE-DTI Free Water Fraction", "fraction"),
-        (_reshape(MD_flat), "-MD",      "FWE-DTI MD (mm2/s)",          "mm2/s"),
-        (_reshape(FA_flat), "-FA",      "FWE-DTI FA",                  "dimensionless"),
-        (_reshape(AD_flat), "-AD",      "FWE-DTI AD (mm2/s)",          "mm2/s"),
-        (_reshape(RD_flat), "-RD",      "FWE-DTI RD (mm2/s)",          "mm2/s"),
+        (_reshape(f_flat), "-f_free", "FWE-DTI Free Water Fraction", "fraction"),
+        (_reshape(MD_flat), "-MD", "FWE-DTI MD (mm2/s)", "mm2/s"),
+        (_reshape(FA_flat), "-FA", "FWE-DTI FA", "dimensionless"),
+        (_reshape(AD_flat), "-AD", "FWE-DTI AD (mm2/s)", "mm2/s"),
+        (_reshape(RD_flat), "-RD", "FWE-DTI RD (mm2/s)", "mm2/s"),
     ]:
         _save_fwe(arr, suf, desc, units)
 
     logger.info("[FWE-DTI] Done.")
-    return {"f_free": _reshape(f_flat), "MD": _reshape(MD_flat),
-            "FA": _reshape(FA_flat), "AD": _reshape(AD_flat),
-            "RD": _reshape(RD_flat),
-            "tensor": tensor_flat.reshape(nx,ny,nz,6),
-            "b_vals": b_vals, "b_vecs": b_vecs, "im": im_arr, "model": "fwe_dti"}
+    return {
+        "f_free": _reshape(f_flat),
+        "MD": _reshape(MD_flat),
+        "FA": _reshape(FA_flat),
+        "AD": _reshape(AD_flat),
+        "RD": _reshape(RD_flat),
+        "tensor": tensor_flat.reshape(nx, ny, nz, 6),
+        "b_vals": b_vals,
+        "b_vecs": b_vecs,
+        "im": im_arr,
+        "model": "fwe_dti",
+    }

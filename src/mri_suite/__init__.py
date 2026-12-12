@@ -307,10 +307,21 @@ for _mod, _names in _EXPORTS.items():
         _LAZY[_public] = (_mod, _attr)
 del _mod, _names, _entry, _public, _attr
 
-_SUBPACKAGES = frozenset({
-    "analysis", "clinical", "core", "dce", "io", "mapping", "preprocessing",
-    "qc", "registration", "segmentation", "simulation",
-})
+_SUBPACKAGES = frozenset(
+    {
+        "analysis",
+        "clinical",
+        "core",
+        "dce",
+        "io",
+        "mapping",
+        "preprocessing",
+        "qc",
+        "registration",
+        "segmentation",
+        "simulation",
+    }
+)
 
 
 def __getattr__(name: str) -> Any:

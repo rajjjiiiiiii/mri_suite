@@ -82,4 +82,3 @@ def test_runtime_warning_from_mri_suite_is_an_error():
             lineno=1,
             module="mri_suite.fake",
         )
-

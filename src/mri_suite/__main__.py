@@ -39,6 +39,7 @@ from mri_suite._version import __version__
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _load_json_arg(value: str) -> dict | list:
     """
     Parse *value* as either:
@@ -50,48 +51,57 @@ def _load_json_arg(value: str) -> dict | list:
         try:
             return json.loads(path.read_text())
         except json.JSONDecodeError as exc:
-            print(f"[mri_suite] ERROR: could not parse JSON file {value!r}: {exc}",
-                  file=sys.stderr)
+            print(f"[mri_suite] ERROR: could not parse JSON file {value!r}: {exc}", file=sys.stderr)
             sys.exit(1)
     try:
         return json.loads(value)
     except json.JSONDecodeError as exc:
-        print(f"[mri_suite] ERROR: could not parse JSON argument {value!r}: {exc}",
-              file=sys.stderr)
+        print(f"[mri_suite] ERROR: could not parse JSON argument {value!r}: {exc}", file=sys.stderr)
         sys.exit(1)
 
 
 def _print_stats(label: str, arr) -> None:
     """Print min/max/mean for the primary output map."""
     import numpy as np
+
     a = np.asarray(arr, dtype=float)
     finite = a[np.isfinite(a)]
     if finite.size == 0:
         print(f"  {label}: (no finite voxels)")
     else:
-        print(f"  {label}: min={finite.min():.4g}  "
-              f"max={finite.max():.4g}  "
-              f"mean={finite.mean():.4g}  "
-              f"({finite.size} finite voxels)")
+        print(
+            f"  {label}: min={finite.min():.4g}  "
+            f"max={finite.max():.4g}  "
+            f"mean={finite.mean():.4g}  "
+            f"({finite.size} finite voxels)"
+        )
 
 
 # ---------------------------------------------------------------------------
 # Parent parser (common flags)
 # ---------------------------------------------------------------------------
 
+
 def _make_parent_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(add_help=False)
     p.add_argument(
-        "--outdir", default="output",
+        "--outdir",
+        default="output",
         metavar="DIR",
         help="Output directory (default: %(default)s).",
     )
     p.add_argument(
-        "-v", "--verbose", action="count", default=0,
+        "-v",
+        "--verbose",
+        action="count",
+        default=0,
         help="More log output on stderr: -v for INFO, -vv for DEBUG.",
     )
     p.add_argument(
-        "-q", "--quiet", action="count", default=0,
+        "-q",
+        "--quiet",
+        action="count",
+        default=0,
         help="Less log output on stderr: -q for errors only, -qq for critical only.",
     )
     return p
@@ -124,6 +134,7 @@ def _configure_logging(args: argparse.Namespace) -> None:
 # Sub-parser builders
 # ---------------------------------------------------------------------------
 
+
 def _add_t1(sub, parent):
     p = sub.add_parser(
         "t1",
@@ -145,17 +156,20 @@ def _add_t1(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D input NIfTI file.")
     p.add_argument(
-        "--model", required=True,
+        "--model",
+        required=True,
         choices=["ir4", "ir2", "sr", "vfa", "ll"],
         help="T1 acquisition model to fit.",
     )
     p.add_argument(
-        "--acq-params", required=True, metavar="JSON",
+        "--acq-params",
+        required=True,
+        metavar="JSON",
         help=(
             "Acquisition parameters as a JSON string or path to a .json file. "
-            "ir4/ir2/ll → {\"ti\": [ms, ...]}, "
-            "sr → {\"ts\": [ms, ...]}, "
-            "vfa → {\"fa_deg\": [...], \"tr_ms\": <float>}."
+            'ir4/ir2/ll → {"ti": [ms, ...]}, '
+            'sr → {"ts": [ms, ...]}, '
+            'vfa → {"fa_deg": [...], "tr_ms": <float>}.'
         ),
     )
     return p
@@ -182,16 +196,19 @@ def _add_t2(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D input NIfTI file.")
     p.add_argument(
-        "--model", required=True,
+        "--model",
+        required=True,
         choices=["t2se", "t2me", "t2s", "t2p"],
         help="T2 acquisition model to fit.",
     )
     p.add_argument(
-        "--acq-params", required=True, metavar="JSON",
+        "--acq-params",
+        required=True,
+        metavar="JSON",
         help=(
             "Acquisition parameters as a JSON string or path to a .json file. "
-            "t2se/t2me/t2s/t2p → {\"te\": [ms, ...]}; "
-            "t2me additionally accepts {\"t2_grid\": [ms, ...]}."
+            't2se/t2me/t2s/t2p → {"te": [ms, ...]}; '
+            't2me additionally accepts {"t2_grid": [ms, ...]}.'
         ),
     )
     return p
@@ -215,11 +232,15 @@ def _add_dti(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D DWI NIfTI file.")
     p.add_argument(
-        "--bvals", required=True, metavar="FILE",
+        "--bvals",
+        required=True,
+        metavar="FILE",
         help="FSL-style .bval file (one b-value per volume, space-separated).",
     )
     p.add_argument(
-        "--bvecs", required=True, metavar="FILE",
+        "--bvecs",
+        required=True,
+        metavar="FILE",
         help="FSL-style .bvec file (3 rows × N columns, unit gradient directions).",
     )
     return p
@@ -238,21 +259,24 @@ def _add_dce(sub, parent):
         epilog=(
             "Examples:\n"
             "  python -m mri_suite dce sub01_DCE.nii.gz "
-            "--aif-json '{\"aif_t\":[0,10,20], \"aif_cp\":[0,1,0.5]}' "
+            '--aif-json \'{"aif_t":[0,10,20], "aif_cp":[0,1,0.5]}\' '
             "--model Standard --relaxivity 4.5 --pre-contrast-index 4"
         ),
     )
     p.add_argument("input", help="Path to 4-D DCE NIfTI file.")
     p.add_argument(
-        "--aif-json", required=True, metavar="JSON",
+        "--aif-json",
+        required=True,
+        metavar="JSON",
         help=(
             "AIF (arterial input function) as a JSON string or path to a .json file "
             "with keys 'aif_t' (s) and 'aif_cp' (mM). "
-            "Example: '{\"aif_t\":[0,10,20], \"aif_cp\":[0,1,0.5]}'."
+            'Example: \'{"aif_t":[0,10,20], "aif_cp":[0,1,0.5]}\'.'
         ),
     )
     p.add_argument(
-        "--model", default="Standard",
+        "--model",
+        default="Standard",
         choices=["Standard", "Extended"],
         help=(
             "Kinetic model: 'Standard' (Ktrans, ve) or 'Extended' (Ktrans, ve, vp). "
@@ -260,11 +284,17 @@ def _add_dce(sub, parent):
         ),
     )
     p.add_argument(
-        "--relaxivity", type=float, default=4.5, metavar="R1",
+        "--relaxivity",
+        type=float,
+        default=4.5,
+        metavar="R1",
         help="Contrast agent relaxivity in mmol⁻¹s⁻¹ (default: %(default)s at 3T).",
     )
     p.add_argument(
-        "--pre-contrast-index", type=int, default=4, metavar="N",
+        "--pre-contrast-index",
+        type=int,
+        default=4,
+        metavar="N",
         help="0-based index of last pre-contrast frame (default: %(default)s).",
     )
     return p
@@ -283,24 +313,25 @@ def _add_asl(sub, parent):
         epilog=(
             "Examples:\n"
             "  python -m mri_suite asl sub01_ASL.nii.gz --model pcasl "
-            "--acq-params '{\"pld_s\":1.8,\"tau_s\":1.8,\"m0_image\":\"M0.nii.gz\"}'"
+            '--acq-params \'{"pld_s":1.8,"tau_s":1.8,"m0_image":"M0.nii.gz"}\''
         ),
     )
     p.add_argument("input", help="Path to 4-D ASL NIfTI file (ΔM volumes).")
     p.add_argument(
-        "--model", default="pcasl",
+        "--model",
+        default="pcasl",
         choices=["pcasl", "pasl", "multi"],
-        help=(
-            "ASL acquisition model: 'pcasl' (default), 'pasl', or 'multi' (multi-TI)."
-        ),
+        help=("ASL acquisition model: 'pcasl' (default), 'pasl', or 'multi' (multi-TI)."),
     )
     p.add_argument(
-        "--acq-params", required=True, metavar="JSON",
+        "--acq-params",
+        required=True,
+        metavar="JSON",
         help=(
             "Acquisition parameters as a JSON string or path to a .json file. "
-            "pcasl/pasl: {\"pld_s\": <float>, \"tau_s\": <float>, "
-            "\"m0_image\": \"<path>\"}. "
-            "multi: {\"ti_s\": [...], \"tau_s\": <float>, \"m0_image\": \"<path>\"}."
+            'pcasl/pasl: {"pld_s": <float>, "tau_s": <float>, '
+            '"m0_image": "<path>"}. '
+            'multi: {"ti_s": [...], "tau_s": <float>, "m0_image": "<path>"}.'
         ),
     )
     return p
@@ -326,14 +357,18 @@ def _add_cest(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D CEST NIfTI file.")
     p.add_argument(
-        "--s0", default=None, metavar="FILE_OR_NONE",
+        "--s0",
+        default=None,
+        metavar="FILE_OR_NONE",
         help=(
             "Path to unsaturated S0 reference NIfTI (optional). "
             "If omitted, S0 is estimated as the per-voxel maximum along the offset axis."
         ),
     )
     p.add_argument(
-        "--offsets-json", required=True, metavar="JSON",
+        "--offsets-json",
+        required=True,
+        metavar="JSON",
         help=(
             "RF offset frequencies in ppm as a JSON array or path to a .json file. "
             "Example: '[-5,-4,-3,...,4,5]'. "
@@ -363,14 +398,17 @@ def _add_liver(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D multi-echo magnitude GRE NIfTI.")
     p.add_argument(
-        "--te-ms-json", required=True, metavar="JSON",
+        "--te-ms-json",
+        required=True,
+        metavar="JSON",
         help=(
             "Echo times in milliseconds as a JSON array or path to a .json file. "
             "Example: '[2.5, 5.0, 10.0, 20.0, 40.0]'."
         ),
     )
     p.add_argument(
-        "--lic-model", default="wood2005",
+        "--lic-model",
+        default="wood2005",
         choices=["wood2005", "rydahl2018", "st_pierre2005"],
         help=(
             "LIC calibration model (default: %(default)s = Wood 2005, 1.5 T R2*). "
@@ -378,7 +416,10 @@ def _add_liver(sub, parent):
         ),
     )
     p.add_argument(
-        "--field-T", type=float, default=1.5, metavar="TESLA",
+        "--field-T",
+        type=float,
+        default=1.5,
+        metavar="TESLA",
         help="Main field strength in Tesla (default: %(default)s).",
     )
     return p
@@ -402,14 +443,18 @@ def _add_cardiac(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D MOLLI NIfTI file.")
     p.add_argument(
-        "--ti-ms-json", required=True, metavar="JSON",
+        "--ti-ms-json",
+        required=True,
+        metavar="JSON",
         help=(
             "Inversion times in milliseconds as a JSON array or path to a .json file. "
             "Example: '[100, 180, 260, 1100, 1180, 1260, 1900]'."
         ),
     )
     p.add_argument(
-        "--method", default="MOLLI", choices=["MOLLI", "ShMOLLI"],
+        "--method",
+        default="MOLLI",
+        choices=["MOLLI", "ShMOLLI"],
         help="Fitting method (default: %(default)s).",
     )
     return p
@@ -434,7 +479,10 @@ def _add_qc(sub, parent):
     )
     p.add_argument("input", help="Path to a single-slice (2-D) phantom NIfTI file.")
     p.add_argument(
-        "--voxel-size-mm", type=float, default=1.0, metavar="MM",
+        "--voxel-size-mm",
+        type=float,
+        default=1.0,
+        metavar="MM",
         help="In-plane voxel size in mm (default: %(default)s).",
     )
     return p
@@ -459,15 +507,23 @@ def _add_thermometry(sub, parent):
     )
     p.add_argument("input", help="Path to 4-D phase series NIfTI file (radians).")
     p.add_argument(
-        "--reference", required=True, metavar="FILE",
+        "--reference",
+        required=True,
+        metavar="FILE",
         help="Path to baseline (pre-heating) phase NIfTI file (radians).",
     )
     p.add_argument(
-        "--te-s", type=float, required=True, metavar="SECONDS",
+        "--te-s",
+        type=float,
+        required=True,
+        metavar="SECONDS",
         help="Echo time in seconds. Example: 0.02 (20 ms).",
     )
     p.add_argument(
-        "--b0-T", type=float, required=True, metavar="TESLA",
+        "--b0-T",
+        type=float,
+        required=True,
+        metavar="TESLA",
         help="Main magnetic field strength in Tesla. Example: 3.0.",
     )
     return p
@@ -497,27 +553,42 @@ def _add_tractography(sub, parent):
         help="Path to 4-D primary eigenvector (PEV) NIfTI, shape (x, y, z, 3).",
     )
     p.add_argument(
-        "--fa", required=True, metavar="FILE",
+        "--fa",
+        required=True,
+        metavar="FILE",
         help="Path to FA map NIfTI, shape (x, y, z), values in [0, 1].",
     )
     p.add_argument(
-        "--mask", required=True, metavar="FILE",
+        "--mask",
+        required=True,
+        metavar="FILE",
         help="Path to white-matter seed/tracking mask NIfTI (binary).",
     )
     p.add_argument(
-        "--method", default="fact", choices=["fact", "rk4"],
+        "--method",
+        default="fact",
+        choices=["fact", "rk4"],
         help="Propagation algorithm: 'fact' (default) or 'rk4'.",
     )
     p.add_argument(
-        "--fa-threshold", type=float, default=0.2, metavar="FA",
+        "--fa-threshold",
+        type=float,
+        default=0.2,
+        metavar="FA",
         help="Stop tracking when FA drops below this value (default: %(default)s).",
     )
     p.add_argument(
-        "--step-mm", type=float, default=1.0, metavar="MM",
+        "--step-mm",
+        type=float,
+        default=1.0,
+        metavar="MM",
         help="Step size in mm (default: %(default)s).",
     )
     p.add_argument(
-        "--max-length-mm", type=float, default=300.0, metavar="MM",
+        "--max-length-mm",
+        type=float,
+        default=300.0,
+        metavar="MM",
         help="Maximum streamline length in mm (default: %(default)s mm).",
     )
     return p
@@ -526,6 +597,7 @@ def _add_tractography(sub, parent):
 # ---------------------------------------------------------------------------
 # Public parser builder (exposed for tests)
 # ---------------------------------------------------------------------------
+
 
 def _add_run(sub):
     p = sub.add_parser(
@@ -540,28 +612,37 @@ def _add_run(sub):
     )
     p.add_argument("config", metavar="PIPELINE.yaml", help="Pipeline file.")
     p.add_argument(
-        "--participant", nargs="+", metavar="LABEL",
+        "--participant",
+        nargs="+",
+        metavar="LABEL",
         help="Only these subjects (with or without the 'sub-' prefix).",
     )
     p.add_argument(
-        "-j", "--jobs", type=int, default=1,
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
         help="Subjects to process at a time (-1: one per core; default %(default)s).",
     )
     p.add_argument(
-        "--dry-run", action="store_true",
+        "--dry-run",
+        action="store_true",
         help="Check the pipeline and list what would run, without running it.",
     )
     p.add_argument("--force", action="store_true", help="Rerun finished steps.")
     p.add_argument(
-        "--results-only", action="store_true",
+        "--results-only",
+        action="store_true",
         help="Only rebuild the cohort results table from the outputs on disk.",
     )
     p.add_argument(
-        "--report", action="store_true",
+        "--report",
+        action="store_true",
         help="Also write the HTML QC report (qc_report.html) after the run.",
     )
     p.add_argument(
-        "--report-only", action="store_true",
+        "--report-only",
+        action="store_true",
         help="Only write the HTML QC report from the outputs on disk.",
     )
     p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
@@ -581,7 +662,9 @@ def build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     parser.add_argument(
-        "--version", action="version", version=f"mri_suite {__version__}",
+        "--version",
+        action="version",
+        version=f"mri_suite {__version__}",
     )
 
     sub = parser.add_subparsers(dest="subcommand", metavar="SUBCOMMAND")
@@ -607,10 +690,12 @@ def build_parser() -> argparse.ArgumentParser:
 # Subcommand handlers
 # ---------------------------------------------------------------------------
 
+
 def _run_t1(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.relaxometry.t1_t2_mapping")
     result = mod.calculate_t1(
         input_image=args.input,
@@ -626,6 +711,7 @@ def _run_t2(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.relaxometry.t1_t2_mapping")
     result = mod.calculate_t2(
         input_image=args.input,
@@ -650,8 +736,10 @@ def _run_dti(args: argparse.Namespace) -> None:
         try:
             b_vals = np.loadtxt(args.bvals)
         except (OSError, ValueError) as exc:
-            print(f"[mri_suite] ERROR: could not load bvals from {args.bvals!r}: {exc}",
-                  file=sys.stderr)
+            print(
+                f"[mri_suite] ERROR: could not load bvals from {args.bvals!r}: {exc}",
+                file=sys.stderr,
+            )
             sys.exit(1)
 
     try:
@@ -660,11 +748,13 @@ def _run_dti(args: argparse.Namespace) -> None:
         if b_vecs.ndim == 2 and b_vecs.shape[0] == 3 and b_vecs.shape[1] != 3:
             b_vecs = b_vecs.T
     except (OSError, ValueError) as exc:
-        print(f"[mri_suite] ERROR: could not load bvecs from {args.bvecs!r}: {exc}",
-              file=sys.stderr)
+        print(
+            f"[mri_suite] ERROR: could not load bvecs from {args.bvecs!r}: {exc}", file=sys.stderr
+        )
         sys.exit(1)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.diffusion.dwi_mapping")
     result = mod.calculate_dti(
         input_image=args.input,
@@ -709,6 +799,7 @@ def _run_asl(args: argparse.Namespace) -> None:
     acq_params = _load_json_arg(args.acq_params)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.perfusion.asl_mapping")
     result = mod.calculate_cbf(
         asl_image=args.input,
@@ -722,10 +813,12 @@ def _run_asl(args: argparse.Namespace) -> None:
 
 def _run_cest(args: argparse.Namespace) -> None:
     import numpy as np
+
     offsets = _load_json_arg(args.offsets_json)
     offsets_ppm = np.asarray(offsets, dtype=np.float64)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.exchange.cest_mapping")
     result = mod.compute_zspectrum(
         cest_series=args.input,
@@ -747,9 +840,11 @@ def _run_liver(args: argparse.Namespace) -> None:
         )
 
     import numpy as np
+
     te_ms = _load_json_arg(args.te_ms_json)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.body.liver_mapping")
 
     r2star_result = mod.fit_r2star(
@@ -771,9 +866,11 @@ def _run_liver(args: argparse.Namespace) -> None:
 
 def _run_cardiac(args: argparse.Namespace) -> None:
     import numpy as np
+
     ti_ms = _load_json_arg(args.ti_ms_json)
 
     import importlib
+
     mod = importlib.import_module("mri_suite.mapping.body.cardiac_mapping")
     result = mod.fit_molli_t1(
         ir_image=args.input,
@@ -812,8 +909,9 @@ def _run_qc(args: argparse.Namespace) -> None:
         print(f"  PIU (%):          {piu['piu_percent']:.2f}  (passed={piu.get('passed')})")
     geom = report.get("geometric_accuracy", {})
     if "measured_diameter_mm" in geom:
-        print(f"  Geom diameter mm: {geom['measured_diameter_mm']:.2f} "
-              f"(passed={geom.get('passed')})")
+        print(
+            f"  Geom diameter mm: {geom['measured_diameter_mm']:.2f} (passed={geom.get('passed')})"
+        )
 
 
 def _run_thermometry(args: argparse.Namespace) -> None:
@@ -876,15 +974,19 @@ def _run_tractography(args: argparse.Namespace) -> None:
     if streamlines:
         lengths = [len(sl) * args.step_mm for sl in streamlines]
         import numpy as _np
+
         lengths_arr = _np.asarray(lengths)
-        print(f"  Length (mm): min={lengths_arr.min():.1f}  "
-              f"max={lengths_arr.max():.1f}  "
-              f"mean={lengths_arr.mean():.1f}")
+        print(
+            f"  Length (mm): min={lengths_arr.min():.1f}  "
+            f"max={lengths_arr.max():.1f}  "
+            f"mean={lengths_arr.mean():.1f}"
+        )
 
 
 # ---------------------------------------------------------------------------
 # Dispatch table
 # ---------------------------------------------------------------------------
+
 
 def _run_pipeline(args: argparse.Namespace) -> None:
     from mri_suite.pipeline import Pipeline, PipelineError, format_plan
@@ -892,7 +994,8 @@ def _run_pipeline(args: argparse.Namespace) -> None:
     # Pipelines have always logged progress at INFO; -q still lowers it.
     logging.basicConfig(
         level=_log_level(getattr(args, "verbose", 0) + 1, getattr(args, "quiet", 0)),
-        format="%(asctime)s %(message)s", datefmt="%H:%M:%S",
+        format="%(asctime)s %(message)s",
+        datefmt="%H:%M:%S",
         force=True,
     )
     pipe = Pipeline.from_yaml(args.config)
@@ -907,8 +1010,10 @@ def _run_pipeline(args: argparse.Namespace) -> None:
         plans = pipe.plan(args.participant)
         print(format_plan(plans))
         n_missing = sum(p.status == "missing" for p in plans)
-        print(f"\n{len(plans)} step runs planned, {n_missing} with missing inputs "
-              f"-> output: {pipe.output}")
+        print(
+            f"\n{len(plans)} step runs planned, {n_missing} with missing inputs "
+            f"-> output: {pipe.output}"
+        )
         return
     summary = pipe.run(args.participant, jobs=args.jobs, force=args.force, report=args.report)
     counts = summary["status"].value_counts().to_dict()
@@ -923,24 +1028,25 @@ def _run_pipeline(args: argparse.Namespace) -> None:
 
 
 _HANDLERS = {
-    "t1":           _run_t1,
-    "t2":           _run_t2,
-    "dti":          _run_dti,
-    "dce":          _run_dce,
-    "asl":          _run_asl,
-    "cest":         _run_cest,
-    "liver":        _run_liver,
-    "cardiac":      _run_cardiac,
-    "qc":           _run_qc,
-    "thermometry":  _run_thermometry,
+    "t1": _run_t1,
+    "t2": _run_t2,
+    "dti": _run_dti,
+    "dce": _run_dce,
+    "asl": _run_asl,
+    "cest": _run_cest,
+    "liver": _run_liver,
+    "cardiac": _run_cardiac,
+    "qc": _run_qc,
+    "thermometry": _run_thermometry,
     "tractography": _run_tractography,
-    "run":          _run_pipeline,
+    "run": _run_pipeline,
 }
 
 
 # ---------------------------------------------------------------------------
 # main()
 # ---------------------------------------------------------------------------
+
 
 def _write_run_provenance(args: argparse.Namespace) -> None:
     """
@@ -952,12 +1058,11 @@ def _write_run_provenance(args: argparse.Namespace) -> None:
     from mri_suite.core.provenance import build_provenance, write_provenance_json
 
     params = {k: v for k, v in vars(args).items() if k != "verbose"}
-    inputs = [
-        v for v in params.values()
-        if isinstance(v, str) and v and Path(v).is_file()
-    ]
+    inputs = [v for v in params.values() if isinstance(v, str) and v and Path(v).is_file()]
     record = build_provenance(
-        step=f"cli.{args.subcommand}", inputs=inputs, parameters=params,
+        step=f"cli.{args.subcommand}",
+        inputs=inputs,
+        parameters=params,
     )
     outdir = Path(getattr(args, "outdir", None) or ".")
     path = write_provenance_json(outdir / f"provenance_{args.subcommand}.json", record)
@@ -979,8 +1084,7 @@ def main(argv: list[str] | None = None) -> None:
 
     handler = _HANDLERS.get(args.subcommand)
     if handler is None:
-        print(f"[mri_suite] ERROR: unknown subcommand {args.subcommand!r}",
-              file=sys.stderr)
+        print(f"[mri_suite] ERROR: unknown subcommand {args.subcommand!r}", file=sys.stderr)
         sys.exit(1)
 
     try:
@@ -994,6 +1098,7 @@ def main(argv: list[str] | None = None) -> None:
         print(f"[mri_suite] ERROR in '{args.subcommand}': {exc}", file=sys.stderr)
         if args.verbose:
             import traceback
+
             traceback.print_exc()
         sys.exit(1)
 

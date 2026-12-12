@@ -133,7 +133,9 @@ def test_brain_age_without_a_value_raises(monkeypatch):
             return {"predicted_age": None, "age": None}
 
     monkeypatch.setattr(seg, "_require_antspynet", lambda: FakeApn)
-    monkeypatch.setattr(seg, "_load", lambda p: (object(), np.zeros((2, 2, 2)), (1, 1, 1), (0, 0, 0)))
+    monkeypatch.setattr(
+        seg, "_load", lambda p: (object(), np.zeros((2, 2, 2)), (1, 1, 1), (0, 0, 0))
+    )
     with pytest.raises(ValueError, match="contains no value"):
         seg.estimate_brain_age("t1.nii.gz")
 
@@ -147,5 +149,7 @@ def test_brain_age_reads_the_predicted_age(monkeypatch):
             return {"predicted_age": 41.5}
 
     monkeypatch.setattr(seg, "_require_antspynet", lambda: FakeApn)
-    monkeypatch.setattr(seg, "_load", lambda p: (object(), np.zeros((2, 2, 2)), (1, 1, 1), (0, 0, 0)))
+    monkeypatch.setattr(
+        seg, "_load", lambda p: (object(), np.zeros((2, 2, 2)), (1, 1, 1), (0, 0, 0))
+    )
     assert seg.estimate_brain_age("t1.nii.gz")["predicted_age_years"] == 41.5

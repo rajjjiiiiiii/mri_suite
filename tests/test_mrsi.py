@@ -58,7 +58,7 @@ def _make_spectrum_with_metabolites(
         return amp * (fwhm / 2) ** 2 / ((f - f0) ** 2 + (fwhm / 2) ** 2)
 
     base = (
-        lorentz(ppm, 2.01, 2.0, 0.05)   # NAA
+        lorentz(ppm, 2.01, 2.0, 0.05)  # NAA
         + lorentz(ppm, 3.02, 1.5, 0.04)  # Cr
         + lorentz(ppm, 3.22, 1.0, 0.04)  # Cho
         + lorentz(ppm, 4.70, 5.0, 0.06)  # water
@@ -75,6 +75,7 @@ def _make_spectrum_with_metabolites(
 # ============================================================================
 # TestApodiseFID
 # ============================================================================
+
 
 class TestApodiseFID:
     """Tests for apodise_fid."""
@@ -97,7 +98,7 @@ class TestApodiseFID:
         be attenuated relative to early samples.
         """
         n = 256
-        fid = np.ones(n, dtype=np.complex128)   # constant |fid|=1
+        fid = np.ones(n, dtype=np.complex128)  # constant |fid|=1
         out = apodise_fid(fid, dwell_time_s=1e-3, lb_hz=10.0)
         # First sample unchanged (t=0 → exp(0)=1); last sample smaller
         assert abs(out[0]) == pytest.approx(1.0, rel=1e-9)
@@ -120,6 +121,7 @@ class TestApodiseFID:
 # ============================================================================
 # TestFIDToSpectrum
 # ============================================================================
+
 
 class TestFIDToSpectrum:
     """Tests for fid_to_spectrum."""
@@ -176,10 +178,7 @@ class TestFIDToSpectrum:
 
     def test_spatial_batch_shape(self):
         """fid_to_spectrum handles 4-D input (x, y, z, time)."""
-        fid = (
-            RNG.standard_normal((3, 3, 2, 64))
-            + 1j * RNG.standard_normal((3, 3, 2, 64))
-        )
+        fid = RNG.standard_normal((3, 3, 2, 64)) + 1j * RNG.standard_normal((3, 3, 2, 64))
         spectrum, freq_hz = fid_to_spectrum(fid, dwell_time_s=1e-3, n_zerofill=0)
         assert spectrum.shape == (3, 3, 2, 64)
         assert freq_hz.shape == (64,)
@@ -188,6 +187,7 @@ class TestFIDToSpectrum:
 # ============================================================================
 # TestHzToPPM
 # ============================================================================
+
 
 class TestHzToPPM:
     """Tests for hz_to_ppm."""
@@ -224,6 +224,7 @@ class TestHzToPPM:
 # ============================================================================
 # TestIntegratePeak
 # ============================================================================
+
 
 class TestIntegratePeak:
     """Tests for integrate_peak."""
@@ -263,7 +264,7 @@ class TestIntegratePeak:
         """A window entirely outside the ppm axis returns a zero map."""
         ppm = np.linspace(0.0, 5.0, 256)
         spec = np.ones((3, 256))
-        result = integrate_peak(spec, ppm, 6.0, 7.0)   # outside
+        result = integrate_peak(spec, ppm, 6.0, 7.0)  # outside
         np.testing.assert_allclose(result, 0.0)
 
 
@@ -271,17 +272,19 @@ class TestIntegratePeak:
 # TestCorrectFrequencyReference
 # ============================================================================
 
+
 class TestCorrectFrequencyReference:
     """Tests for correct_frequency_reference."""
 
     def _make_spec_with_water_at(self, water_ppm: float, n: int = 512) -> tuple:
         ppm = np.linspace(0.5, 5.5, n)
-        spec = np.exp(-((ppm - water_ppm) ** 2) / (2 * 0.05 ** 2))
+        spec = np.exp(-((ppm - water_ppm) ** 2) / (2 * 0.05**2))
         return spec, ppm
 
     @staticmethod
-    def _fid_spectrum(drift_hz: float, n: int = 1024, dwell: float = 5e-4,
-                      carrier_mhz: float = 127.7):
+    def _fid_spectrum(
+        drift_hz: float, n: int = 1024, dwell: float = 5e-4, carrier_mhz: float = 127.7
+    ):
         """Complex spectrum from an FID whose water (4.7 ppm) and NAA
         (2.01 ppm) resonances are both offset by a known B0 drift.
 
@@ -289,10 +292,11 @@ class TestCorrectFrequencyReference:
         expected corrected position is exactly representable.
         """
         t = np.arange(n) * dwell
-        f_water = 0.0 + drift_hz                      # 4.7 ppm == 0 Hz
+        f_water = 0.0 + drift_hz  # 4.7 ppm == 0 Hz
         f_naa = (2.01 - 4.7) * carrier_mhz + drift_hz
-        fid = (5.0 * np.exp(2j * np.pi * f_water * t)
-               + 1.0 * np.exp(2j * np.pi * f_naa * t)) * np.exp(-t / 0.08)
+        fid = (
+            5.0 * np.exp(2j * np.pi * f_water * t) + 1.0 * np.exp(2j * np.pi * f_naa * t)
+        ) * np.exp(-t / 0.08)
         spec, freq = fid_to_spectrum(fid, dwell_time_s=dwell)
         return spec, hz_to_ppm(freq, carrier_mhz), carrier_mhz, 1.0 / (n * dwell)
 
@@ -316,7 +320,8 @@ class TestCorrectFrequencyReference:
         naa = (ppm_out > 1.8) & (ppm_out < 2.2)
         naa_ppm = ppm_out[naa][np.argmax(np.abs(corr[naa]))]
         assert naa_ppm == pytest.approx(
-            ppm_true[naa][np.argmax(np.abs(spec_true[naa]))], abs=1e-12,
+            ppm_true[naa][np.argmax(np.abs(spec_true[naa]))],
+            abs=1e-12,
         )
 
     def test_water_peak_shifted_to_4_7(self):
@@ -354,6 +359,7 @@ class TestCorrectFrequencyReference:
 # TestComputeMetaboliteMaps
 # ============================================================================
 
+
 class TestComputeMetaboliteMaps:
     """Tests for compute_metabolite_maps."""
 
@@ -377,8 +383,7 @@ class TestComputeMetaboliteMaps:
         spec, ppm, mask = mrsi_data
         result = compute_metabolite_maps(spec, ppm, mask=mask, outdir="")
         for key in ("NAA_Cr_ratio", "Cho_Cr_ratio"):
-            assert np.all(np.isfinite(result[key][mask])), \
-                f"Non-finite values in {key}"
+            assert np.all(np.isfinite(result[key][mask])), f"Non-finite values in {key}"
 
     def test_mask_zeros_outside(self, mrsi_data):
         """Voxels outside the mask must be zero in all output maps."""
@@ -390,7 +395,9 @@ class TestComputeMetaboliteMaps:
         for key in ("NAA_map", "Cr_map", "NAA_Cr_ratio"):
             outside = result[key][~mask]
             np.testing.assert_allclose(
-                outside, 0.0, atol=1e-6,
+                outside,
+                0.0,
+                atol=1e-6,
                 err_msg=f"Expected zeros outside mask in {key}",
             )
 
@@ -416,7 +423,8 @@ class TestComputeMetaboliteMaps:
         spec, ppm = _make_spectrum_with_metabolites()
         with pytest.raises(ValueError, match="reference metabolite"):
             compute_metabolite_maps(
-                spec, ppm,
+                spec,
+                ppm,
                 metabolites={"NAA": (1.8, 2.2), "Cr": (2.9, 3.1)},
                 reference="water",
                 outdir="",
@@ -430,14 +438,14 @@ class TestComputeMetaboliteMaps:
         hw = 0.02  # Lorentzian half-width (ppm)
 
         def lor(x0, amp):
-            return amp * hw ** 2 / ((ppm - x0) ** 2 + hw ** 2)
+            return amp * hw**2 / ((ppm - x0) ** 2 + hw**2)
 
         def area(x0, amp, lo, hi):  # analytic integral over [lo, hi]
             return amp * hw * (np.arctan((hi - x0) / hw) - np.arctan((lo - x0) / hw))
 
         mag = lor(2.0, 2.0) + lor(3.0, 1.0)
         spec = np.zeros((2, 1, 1, ppm.size), dtype=np.complex128)
-        spec[0, 0, 0] = mag * np.exp(1j * np.pi / 2)   # purely imaginary
+        spec[0, 0, 0] = mag * np.exp(1j * np.pi / 2)  # purely imaginary
         spec[1, 0, 0] = mag * np.exp(1j * 0.7)
         mets = {"NAA": (1.8, 2.2), "Cr": (2.8, 3.2)}
         out = compute_metabolite_maps(spec, ppm, metabolites=mets, reference="Cr")
@@ -446,7 +454,9 @@ class TestComputeMetaboliteMaps:
         np.testing.assert_allclose(out["NAA_map"].ravel(), naa_true, rtol=1e-4)
         np.testing.assert_allclose(out["Cr_map"].ravel(), cr_true, rtol=1e-4)
         np.testing.assert_allclose(
-            out["NAA_Cr_ratio"].ravel(), naa_true / cr_true, rtol=1e-4,
+            out["NAA_Cr_ratio"].ravel(),
+            naa_true / cr_true,
+            rtol=1e-4,
         )
 
     def test_ppm_axis_echoed_in_result(self, mrsi_data):
@@ -463,13 +473,13 @@ class TestComputeMetaboliteMaps:
         for key, val in result.items():
             if key == "ppm_axis":
                 continue
-            assert val.shape == (4, 4, 2), \
-                f"Map {key} has shape {val.shape}, expected (4, 4, 2)"
+            assert val.shape == (4, 4, 2), f"Map {key} has shape {val.shape}, expected (4, 4, 2)"
 
 
 # ============================================================================
 # TestMRSIResult
 # ============================================================================
+
 
 class TestMRSIResult:
     """Tests for the MRSIResult dataclass."""

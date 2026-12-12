@@ -15,8 +15,8 @@ def _write(path, arr):
 # B1 mapping
 # ============================================================================
 
-class TestB1Finalise:
 
+class TestB1Finalise:
     def _dam_inputs(self, tmp_path, b1=1.0, fa=60.0):
         shape = (24, 24, 8)
         brain = np.zeros(shape, bool)
@@ -24,12 +24,16 @@ class TestB1Finalise:
         a = np.deg2rad(fa) * b1
         s1 = np.where(brain, 1000 * np.sin(a), 0.0)
         s2 = np.where(brain, 1000 * np.sin(2 * a), 0.0)
-        return (_write(tmp_path / "s1.nii.gz", s1),
-                _write(tmp_path / "s2.nii.gz", s2),
-                _write(tmp_path / "m.nii.gz", brain), brain)
+        return (
+            _write(tmp_path / "s1.nii.gz", s1),
+            _write(tmp_path / "s2.nii.gz", s2),
+            _write(tmp_path / "m.nii.gz", brain),
+            brain,
+        )
 
     def test_dam_background_stays_zero(self, tmp_path):
         from mri_suite.mapping.fieldmaps.b1_mapping import double_angle
+
         p1, p2, pm, brain = self._dam_inputs(tmp_path)
         out = double_angle(p1, p2, 60.0, outdir=str(tmp_path), smooth_mm=0, mask=pm)
         assert np.all(out["b1_ratio"][~brain] == 0.0)
@@ -37,6 +41,7 @@ class TestB1Finalise:
 
     def test_smoothing_has_no_edge_bias(self, tmp_path):
         from mri_suite.mapping.fieldmaps.b1_mapping import double_angle
+
         p1, p2, pm, brain = self._dam_inputs(tmp_path, b1=1.1)
         out = double_angle(p1, p2, 60.0, outdir=str(tmp_path), smooth_mm=5, mask=pm)
         np.testing.assert_allclose(out["b1_ratio"][brain], 1.1, rtol=1e-3)
@@ -46,18 +51,20 @@ class TestB1Finalise:
 # b1_mapping
 # ============================================================================
 
-class TestB1Mapping:
 
+class TestB1Mapping:
     def test_apply_b1_to_fa_uniform(self):
         """apply_b1_to_fa: uniform B1=0.9 × FA=10 → 9.0."""
         from mri_suite.mapping.fieldmaps.b1_mapping import apply_b1_to_fa
-        b1  = np.full((4, 4, 2), 0.9, np.float32)
+
+        b1 = np.full((4, 4, 2), 0.9, np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out, 9.0, rtol=1e-5)
 
     def test_apply_b1_to_fa_spatial_variation(self):
         """apply_b1_to_fa preserves spatial variation."""
         from mri_suite.mapping.fieldmaps.b1_mapping import apply_b1_to_fa
+
         b1 = np.array([[[0.8, 1.0, 1.2]]]).astype(np.float32)
         out = apply_b1_to_fa(b1, 10.0)
         np.testing.assert_allclose(out.ravel(), [8.0, 10.0, 12.0], rtol=1e-5)
@@ -65,21 +72,23 @@ class TestB1Mapping:
     def test_b1_stats_mean_at_unity(self):
         """Perfect B1 map (all ones) → mean=1.0, std≈0."""
         from mri_suite.mapping.fieldmaps.b1_mapping import b1_stats
-        b1   = np.ones((8, 8, 4), np.float32)
+
+        b1 = np.ones((8, 8, 4), np.float32)
         mask = np.ones((8, 8, 4), bool)
-        s    = b1_stats(b1, mask)
-        assert abs(s['mean_ratio'] - 1.0) < 1e-4
-        assert s['std_ratio'] < 1e-4
+        s = b1_stats(b1, mask)
+        assert abs(s["mean_ratio"] - 1.0) < 1e-4
+        assert s["std_ratio"] < 1e-4
 
     def test_b1_stats_cov(self):
         """CoV = std/mean * 100."""
         from mri_suite.mapping.fieldmaps.b1_mapping import b1_stats
-        rng  = np.random.default_rng(5)
-        b1   = rng.normal(1.0, 0.08, (12, 12, 6)).astype(np.float32)
+
+        rng = np.random.default_rng(5)
+        b1 = rng.normal(1.0, 0.08, (12, 12, 6)).astype(np.float32)
         mask = np.ones((12, 12, 6), bool)
-        s    = b1_stats(b1, mask)
-        expected_cov = s['std_ratio'] / s['mean_ratio'] * 100.0
-        assert abs(s['cov_pct'] - expected_cov) < 0.01
+        s = b1_stats(b1, mask)
+        expected_cov = s["std_ratio"] / s["mean_ratio"] * 100.0
+        assert abs(s["cov_pct"] - expected_cov) < 0.01
 
     def test_dam_formula_recovers_fa(self):
         """DAM arccos formula exactly recovers the true FA."""
@@ -94,16 +103,20 @@ class TestB1Mapping:
     def test_afi_formula_recovers_fa(self):
         """AFI formula exactly recovers FA for known n, T1, TR."""
         # For a given alpha and n, verify the forward model + inversion round-trips
-        nominal_fa = 45.0; n = 5.0
+        nominal_fa = 45.0
+        n = 5.0
         alpha = np.deg2rad(nominal_fa)
         # Forward AFI signal ratio (T1 → ∞ approximation: E1≈0, E2≈0)
         # r ≈ (n - 1) / (n*cos(alpha) - 1) ... actually use exact formula for E1=E2=0
         # For T1→inf: E1=exp(-TR1/T1)→1, E2→1, ratio → 1 (degenerate)
         # Use large but finite T1=3000ms, TR1=20ms, TR2=100ms
-        T1 = 3000.0; TR1 = 20.0; TR2 = TR1 * n
-        E1 = np.exp(-TR1 / T1); E2 = np.exp(-TR2 / T1)
+        T1 = 3000.0
+        TR1 = 20.0
+        TR2 = TR1 * n
+        E1 = np.exp(-TR1 / T1)
+        E2 = np.exp(-TR2 / T1)
         ca = np.cos(alpha)
-        r = (1 - E1 + (1 - E2)*ca) / (1 - E2 + (1 - E1)*ca*E2)
+        r = (1 - E1 + (1 - E2) * ca) / (1 - E2 + (1 - E1) * ca * E2)
         # Invert
         cos_alpha_inv = (r * n - 1) / (n - r)
         alpha_inv = np.rad2deg(np.arccos(np.clip(cos_alpha_inv, -1, 1)))
@@ -117,6 +130,7 @@ class TestB1Mapping:
         import ants
 
         from mri_suite.mapping.fieldmaps.b1_mapping import dream
+
         nominal = 60.0
         b1_true = np.ones((12, 12, 6), np.float32)
         b1_true[:6] = 0.8

@@ -72,7 +72,6 @@ Quick start
     print(out["delta_temperature"].shape)   # (10, 10, 5, 8)
 """
 
-
 from __future__ import annotations
 
 import logging
@@ -105,9 +104,11 @@ _GAMMA_H_HZ_T: float = 42.577e6
 # I/O helpers
 # ============================================================================
 
+
 def _load_image(path: str) -> np.ndarray:
     """Load a NIfTI image via ANTs and return a float32 numpy array."""
     import ants  # lazy import — only required when loading from disk
+
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
@@ -122,6 +123,7 @@ def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> No
 # ============================================================================
 # Dataclass
 # ============================================================================
+
 
 @dataclass
 class ThermometryResult:
@@ -140,7 +142,7 @@ class ThermometryResult:
     """
 
     delta_temperature: np.ndarray
-    method: str                       # "prf" or "t1"
+    method: str  # "prf" or "t1"
     b0_T: float | None = None
     cem43: np.ndarray | None = None
 
@@ -148,6 +150,7 @@ class ThermometryResult:
 # ============================================================================
 # PRF-shift thermometry
 # ============================================================================
+
 
 def compute_prf_temperature(
     phase_series: np.ndarray,
@@ -201,7 +204,7 @@ def compute_prf_temperature(
         ``b0_T``              — field strength (Tesla).
     """
     _geom = image_geometry(geometry)
-    phase_series   = np.asarray(phase_series,   dtype=np.float64)
+    phase_series = np.asarray(phase_series, dtype=np.float64)
     phase_reference = np.asarray(phase_reference, dtype=np.float64)
 
     spatial_shape = phase_reference.shape
@@ -236,46 +239,54 @@ def compute_prf_temperature(
 
     # Denominator: α · γ · B0 · TE · 2π   (units: rad · Hz/T · T · s = rad)
     denominator = (
-        alpha_ppm_per_C * 1e-6          # ppm → dimensionless
-        * _GAMMA_H_HZ_T                 # Hz/T
-        * b0_T                          # T
-        * te_s                          # s
-        * 2.0 * np.pi                   # rad
+        alpha_ppm_per_C
+        * 1e-6  # ppm → dimensionless
+        * _GAMMA_H_HZ_T  # Hz/T
+        * b0_T  # T
+        * te_s  # s
+        * 2.0
+        * np.pi  # rad
     )
 
     delta_T = delta_phi / denominator  # °C
 
     # Apply mask (broadcast over time axis if present)
     if delta_T.ndim == 3:
-        delta_T[~mask]   = 0.0
+        delta_T[~mask] = 0.0
         delta_phi[~mask] = 0.0
     else:
-        delta_T[~mask, :]   = 0.0
+        delta_T[~mask, :] = 0.0
         delta_phi[~mask, :] = 0.0
 
-    delta_T   = delta_T.astype(np.float32)
+    delta_T = delta_T.astype(np.float32)
     delta_phi = delta_phi.astype(np.float32)
 
     logger.info(
         "PRF thermometry: TE=%.3f s, B0=%.1f T; mean |ΔT|=%.3f °C.",
-        te_s, b0_T,
+        te_s,
+        b0_T,
         float(np.mean(np.abs(delta_T[mask]))),
     )
 
-    _save_nifti(delta_T if delta_T.ndim == 3 else delta_T[..., 0],
-                "prf_delta_temperature.nii.gz", outdir, geometry=_geom)
+    _save_nifti(
+        delta_T if delta_T.ndim == 3 else delta_T[..., 0],
+        "prf_delta_temperature.nii.gz",
+        outdir,
+        geometry=_geom,
+    )
 
     return {
         "delta_temperature": delta_T,
-        "delta_phase":       delta_phi,
-        "te_s":              te_s,
-        "b0_T":              b0_T,
+        "delta_phase": delta_phi,
+        "te_s": te_s,
+        "b0_T": b0_T,
     }
 
 
 # ============================================================================
 # T1-based thermometry
 # ============================================================================
+
 
 def compute_t1_temperature(
     t1_series: np.ndarray,
@@ -319,7 +330,7 @@ def compute_t1_temperature(
         ``delta_t1_ms``       — (ms) T1 change map, same shape as *t1_series*.
     """
     _geom = image_geometry(geometry)
-    t1_series    = np.asarray(t1_series,    dtype=np.float64)
+    t1_series = np.asarray(t1_series, dtype=np.float64)
     t1_reference = np.asarray(t1_reference, dtype=np.float64)
 
     spatial_shape = t1_reference.shape
@@ -352,13 +363,13 @@ def compute_t1_temperature(
 
     # Apply mask
     if delta_T.ndim == 3:
-        delta_T[~mask]  = 0.0
+        delta_T[~mask] = 0.0
         delta_t1[~mask] = 0.0
     else:
-        delta_T[~mask, :]  = 0.0
+        delta_T[~mask, :] = 0.0
         delta_t1[~mask, :] = 0.0
 
-    delta_T  = delta_T.astype(np.float32)
+    delta_T = delta_T.astype(np.float32)
     delta_t1 = delta_t1.astype(np.float32)
 
     logger.info(
@@ -367,18 +378,23 @@ def compute_t1_temperature(
         float(np.mean(np.abs(delta_T[mask]))),
     )
 
-    _save_nifti(delta_T if delta_T.ndim == 3 else delta_T[..., 0],
-                "t1_delta_temperature.nii.gz", outdir, geometry=_geom)
+    _save_nifti(
+        delta_T if delta_T.ndim == 3 else delta_T[..., 0],
+        "t1_delta_temperature.nii.gz",
+        outdir,
+        geometry=_geom,
+    )
 
     return {
         "delta_temperature": delta_T,
-        "delta_t1_ms":       delta_t1,
+        "delta_t1_ms": delta_t1,
     }
 
 
 # ============================================================================
 # Referenceless drift correction
 # ============================================================================
+
 
 def apply_referenceless_correction(
     delta_temperature: np.ndarray,
@@ -404,7 +420,7 @@ def apply_referenceless_correction(
         ``drift_correction_C``    — scalar drift value subtracted (°C).
     """
     delta_temperature = np.asarray(delta_temperature, dtype=np.float64)
-    background_mask   = np.asarray(background_mask,   dtype=bool)
+    background_mask = np.asarray(background_mask, dtype=bool)
 
     if delta_temperature.shape != background_mask.shape:
         raise ValueError(
@@ -418,19 +434,18 @@ def apply_referenceless_correction(
     drift_C = float(np.mean(delta_temperature[background_mask]))
     corrected = (delta_temperature - drift_C).astype(np.float32)
 
-    logger.info(
-        "Referenceless correction: drift = %.4f °C subtracted.", drift_C
-    )
+    logger.info("Referenceless correction: drift = %.4f °C subtracted.", drift_C)
 
     return {
         "corrected_temperature": corrected,
-        "drift_correction_C":    drift_C,
+        "drift_correction_C": drift_C,
     }
 
 
 # ============================================================================
 # Thermal dose — CEM43
 # ============================================================================
+
 
 def compute_thermal_dose(
     temperature_series: np.ndarray,
@@ -494,8 +509,8 @@ def compute_thermal_dose(
     R = np.where(temperature_series < 43.0, 0.25, 0.5)
 
     # CEM43 contribution per timestep: R^(43-T) * dt/60
-    exponents        = 43.0 - temperature_series
-    contributions    = np.power(R, exponents) * (dt_s / 60.0)  # minutes
+    exponents = 43.0 - temperature_series
+    contributions = np.power(R, exponents) * (dt_s / 60.0)  # minutes
 
     # Sum over time axis
     cem43 = contributions.sum(axis=3).astype(np.float32)
@@ -504,15 +519,16 @@ def compute_thermal_dose(
     cem43[~mask] = 0.0
 
     lethal_mask = cem43 >= 240.0
-    max_cem43   = float(np.max(cem43[mask])) if mask.any() else 0.0
+    max_cem43 = float(np.max(cem43[mask])) if mask.any() else 0.0
 
     logger.info(
         "CEM43 computed; max = %.2f min; lethal voxels = %d.",
-        max_cem43, int(lethal_mask.sum()),
+        max_cem43,
+        int(lethal_mask.sum()),
     )
 
     return {
-        "cem43":        cem43,
-        "lethal_mask":  lethal_mask,
-        "max_cem43":    max_cem43,
+        "cem43": cem43,
+        "lethal_mask": lethal_mask,
+        "max_cem43": max_cem43,
     }

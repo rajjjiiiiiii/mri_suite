@@ -23,16 +23,17 @@ logger = logging.getLogger(__name__)
 # 6. Eddy current + DWI motion correction
 # ============================================================================
 
+
 def correct_eddy_motion(
-    dwi_image:  str,
-    bval_file:  str,
-    bvec_file:  str,
-    outdir:     str,
-    b0_mask:    str | None  = None,
-    topup_base: str | None  = None,
-    slspec:     str | None  = None,
-    repol:      bool        = True,
-    method:     str         = "fsl_eddy",
+    dwi_image: str,
+    bval_file: str,
+    bvec_file: str,
+    outdir: str,
+    b0_mask: str | None = None,
+    topup_base: str | None = None,
+    slspec: str | None = None,
+    repol: bool = True,
+    method: str = "fsl_eddy",
 ) -> dict:
     """
     Correct eddy current distortions and inter-volume head motion in DWI.
@@ -106,21 +107,19 @@ def correct_eddy_motion(
     os.makedirs(outdir, exist_ok=True)
 
     if method == "ants":
-        return _eddy_motion_ants(
-            dwi_image, bval_file, bvec_file, outdir, b0_mask
-        )
+        return _eddy_motion_ants(dwi_image, bval_file, bvec_file, outdir, b0_mask)
 
     eddy_exe = _require_fsl("eddy_openmp")
     logger.info(f"[Eddy] FSL eddy_openmp: {Path(dwi_image).name} …")
 
     # Auto-generate brain mask if not provided
     if b0_mask is None:
-        b_vals   = np.loadtxt(bval_file)
-        im       = ants.image_read(dwi_image)
-        b0_arr   = im.numpy()[..., b_vals < 50].mean(axis=-1)
-        thresh   = float(np.percentile(b0_arr[b0_arr > 0], 30))
+        b_vals = np.loadtxt(bval_file)
+        im = ants.image_read(dwi_image)
+        b0_arr = im.numpy()[..., b_vals < 50].mean(axis=-1)
+        thresh = float(np.percentile(b0_arr[b0_arr > 0], 30))
         mask_arr = (b0_arr > thresh).astype(np.uint8)
-        b0_mask  = os.path.join(outdir, "eddy_b0_mask.nii.gz")
+        b0_mask = os.path.join(outdir, "eddy_b0_mask.nii.gz")
         to_ants(mask_arr.astype(np.float32), like=im).to_file(b0_mask)
 
     # Index file: all volumes acquired with phase-forward encoding
@@ -161,28 +160,34 @@ def correct_eddy_motion(
     except subprocess.CalledProcessError as e:
         logger.warning(f"External tool failed: {e.cmd[0]}: {e}")
 
-    out_image  = out_base + ".nii.gz"
-    out_bvecs  = out_base + ".eddy_rotated_bvecs"
+    out_image = out_base + ".nii.gz"
+    out_bvecs = out_base + ".eddy_rotated_bvecs"
     out_params = out_base + ".eddy_parameters"
 
     # Update JSON sidecar
     _, sp, or_, meta = _load(dwi_image)
-    _save(ants.image_read(out_image).numpy(), sp, or_, out_image,
-          {**meta, "EddyCorrection": "FSL-eddy", "Repol": repol})
+    _save(
+        ants.image_read(out_image).numpy(),
+        sp,
+        or_,
+        out_image,
+        {**meta, "EddyCorrection": "FSL-eddy", "Repol": repol},
+    )
 
     return {
-        "corrected_image":  out_image,
-        "corrected_bvecs":  out_bvecs,
-        "eddy_parameters":  out_params,
-        "method":           "fsl_eddy",
+        "corrected_image": out_image,
+        "corrected_bvecs": out_bvecs,
+        "eddy_parameters": out_params,
+        "method": "fsl_eddy",
     }
+
 
 def _eddy_motion_ants(
     dwi_image: str,
     bval_file: str,
     bvec_file: str,
-    outdir:    str,
-    b0_mask:   str | None,
+    outdir: str,
+    b0_mask: str | None,
 ) -> dict:
     """
     Pure-Python fallback: rigid-body motion correction via ANTs.
@@ -194,13 +199,14 @@ def _eddy_motion_ants(
         "Using ANTs rigid registration as a motion-correction fallback.  "
         "Eddy current distortions are NOT corrected.  For production DTI "
         "analysis install FSL eddy (https://fsl.fmrib.ox.ac.uk).",
-        UserWarning, stacklevel=3,
+        UserWarning,
+        stacklevel=3,
     )
 
     b_vals = np.loadtxt(bval_file)
     b_vecs = np.loadtxt(bvec_file)  # (3, N) FSL convention
     if b_vecs.shape[0] == 3 and b_vecs.shape[1] != 3:
-        b_vecs = b_vecs.T            # → (N, 3)
+        b_vecs = b_vecs.T  # → (N, 3)
 
     # or_ is a PlacedOrigin: it carries the direction cosines, so registration,
     # b-vector rotation and the written image keep the scan's orientation
@@ -208,18 +214,18 @@ def _eddy_motion_ants(
     _, arr, sp, or_ = load_ants(dwi_image)  # arr (x, y, z, N)
 
     # Reference: mean b=0 volume
-    b0_idx  = np.where(b_vals < 50)[0]
-    b0_ref  = arr[..., b0_idx].mean(axis=-1)
-    fixed   = to_ants(b0_ref.astype(np.float32), sp, or_)
+    b0_idx = np.where(b_vals < 50)[0]
+    b0_ref = arr[..., b0_idx].mean(axis=-1)
+    fixed = to_ants(b0_ref.astype(np.float32), sp, or_)
 
-    corrected  = arr.copy()
+    corrected = arr.copy()
 
     from mri_suite.preprocessing.motion import rigid_register, rotate_bvecs
 
     transforms = []
     for i in range(arr.shape[3]):
         moving = to_ants(arr[..., i].astype(np.float32), sp, or_)
-        reg    = rigid_register(fixed, moving)  # every voxel, fixed seed
+        reg = rigid_register(fixed, moving)  # every voxel, fixed seed
         corrected[..., i] = reg["warpedmovout"].numpy()
         transforms.append(reg["fwdtransforms"][0])
 
@@ -235,23 +241,25 @@ def _eddy_motion_ants(
     np.savetxt(out_bvecs, rot_bvecs.T, fmt="%.6f")  # back to FSL (3, N)
 
     return {
-        "corrected_image":  out_image,
-        "corrected_bvecs":  out_bvecs,
-        "eddy_parameters":  None,
-        "method":           "ants",
+        "corrected_image": out_image,
+        "corrected_bvecs": out_bvecs,
+        "eddy_parameters": None,
+        "method": "ants",
     }
+
 
 # ============================================================================
 # 9. Slice-timing correction
 # ============================================================================
 
+
 def correct_slice_timing(
-    image:       str,
-    tr_s:        float,
-    outdir:      str        = "./",
+    image: str,
+    tr_s: float,
+    outdir: str = "./",
     slice_times: list[float] | str | None = None,
-    slice_order: str        = "interleaved_ascending",
-    ref_slice:   int        = 0,
+    slice_order: str = "interleaved_ascending",
+    ref_slice: int = 0,
 ) -> dict:
     """
     Correct for the temporal offset between slices in a 2-D multi-slice EPI.
@@ -327,12 +335,12 @@ def correct_slice_timing(
     else:
         slice_times_s = list(slice_times)
 
-    assert len(slice_times_s) == nz, \
-        f"len(slice_times) = {len(slice_times_s)} ≠ nz = {nz}"
+    assert len(slice_times_s) == nz, f"len(slice_times) = {len(slice_times_s)} ≠ nz = {nz}"
 
     ref_time = slice_times_s[ref_slice]
-    logger.info(f"[SliceTiming] {nz} slices, TR={tr_s}s, ref_slice={ref_slice} "
-          f"(t={ref_time:.3f}s) …")
+    logger.info(
+        f"[SliceTiming] {nz} slices, TR={tr_s}s, ref_slice={ref_slice} (t={ref_time:.3f}s) …"
+    )
 
     # Sinc interpolation in time for each slice
     corrected = arr.copy()
@@ -347,30 +355,36 @@ def correct_slice_timing(
             for y in range(arr.shape[1]):
                 ts = arr[x, y, z, :].astype(np.float64)
                 # FFT phase-shift (equivalent to sinc interpolation)
-                kf   = np.fft.fftfreq(nt)
+                kf = np.fft.fftfreq(nt)
                 ts_k = np.fft.fft(ts)
                 ts_k *= np.exp(-2j * np.pi * kf * shift_samples)
                 corrected[x, y, z, :] = np.fft.ifft(ts_k).real
 
     out_corr = _out(outdir, image, "STC")
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "SliceTimingCorrected": True,
-           "SliceTimes": slice_times_s, "RefSlice": ref_slice})
+    _save(
+        corrected,
+        sp,
+        or_,
+        out_corr,
+        {**meta, "SliceTimingCorrected": True, "SliceTimes": slice_times_s, "RefSlice": ref_slice},
+    )
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return {"corrected_image": out_corr, "slice_times_s": slice_times_s, "method": "sinc"}
+
 
 # ============================================================================
 # 12. Physiological noise correction (fMRI RETROICOR)
 # ============================================================================
 
+
 def correct_physiological_noise(
-    image:       str,
-    cardiac_log: str | None  = None,
-    resp_log:    str | None  = None,
-    tr_s:        float       = 2.0,
-    outdir:      str         = "./",
-    n_cardiac:   int         = 2,
-    n_resp:      int         = 2,
+    image: str,
+    cardiac_log: str | None = None,
+    resp_log: str | None = None,
+    tr_s: float = 2.0,
+    outdir: str = "./",
+    n_cardiac: int = 2,
+    n_resp: int = 2,
 ) -> dict:
     """
     Remove cardiac and respiratory noise from fMRI using RETROICOR.
@@ -422,7 +436,7 @@ def correct_physiological_noise(
         raise ValueError(f"Expected 4-D image, got {arr.ndim}-D.")
 
     nt = arr.shape[3]
-    t  = np.arange(nt) * tr_s  # acquisition times (s)
+    t = np.arange(nt) * tr_s  # acquisition times (s)
 
     regressors = []  # List of (nt,) regressor arrays
 
@@ -431,7 +445,7 @@ def correct_physiological_noise(
         card_raw = np.loadtxt(cardiac_log)
         if card_raw.ndim == 1:
             # Assume raw pulse waveform sampled at 1/TR; resample to TR grid
-            card_ts  = np.linspace(0, t[-1], len(card_raw))
+            card_ts = np.linspace(0, t[-1], len(card_raw))
             card_sig = np.interp(t, card_ts, card_raw)
         else:
             # Assume column 0 = time (s), column 1 = signal
@@ -439,7 +453,7 @@ def correct_physiological_noise(
 
         # Phase via Hilbert transform
         analytic = signal.hilbert(card_sig - card_sig.mean())
-        theta_c  = np.unwrap(np.angle(analytic))
+        theta_c = np.unwrap(np.angle(analytic))
 
         for k in range(1, n_cardiac + 1):
             regressors.append(np.cos(k * theta_c))
@@ -448,13 +462,13 @@ def correct_physiological_noise(
     if resp_log is not None:
         resp_raw = np.loadtxt(resp_log)
         if resp_raw.ndim == 1:
-            resp_ts  = np.linspace(0, t[-1], len(resp_raw))
+            resp_ts = np.linspace(0, t[-1], len(resp_raw))
             resp_sig = np.interp(t, resp_ts, resp_raw)
         else:
             resp_sig = np.interp(t, resp_raw[:, 0], resp_raw[:, 1])
 
         analytic = signal.hilbert(resp_sig - resp_sig.mean())
-        theta_r  = np.unwrap(np.angle(analytic))
+        theta_r = np.unwrap(np.angle(analytic))
 
         for k in range(1, n_resp + 1):
             regressors.append(np.cos(k * theta_r))
@@ -462,24 +476,25 @@ def correct_physiological_noise(
 
     if not regressors:
         warnings.warn(
-            "No cardiac or respiratory logs provided.  "
-            "Returning uncorrected image.", UserWarning, stacklevel=2,
+            "No cardiac or respiratory logs provided.  Returning uncorrected image.",
+            UserWarning,
+            stacklevel=2,
         )
         out_corr = _out(outdir, image, "RETROICOR")
         import shutil
+
         shutil.copy(image, out_corr)
-        return {"corrected_image": out_corr, "variance_removed": 0.0,
-                "method": "RETROICOR"}
+        return {"corrected_image": out_corr, "variance_removed": 0.0, "method": "RETROICOR"}
 
     logger.info(f"[RETROICOR] {len(regressors)} regressors, {nt} timepoints …")
 
     # Design matrix: [constant | physiological regressors]
-    X    = np.column_stack([np.ones(nt)] + regressors)
+    X = np.column_stack([np.ones(nt)] + regressors)
     Xinv = np.linalg.pinv(X)  # (n_params, nt)
 
     # Per-voxel regression
     nx, ny, nz = arr.shape[:3]
-    corrected   = np.zeros_like(arr)
+    corrected = np.zeros_like(arr)
     var_removed = []
 
     for x in range(nx):
@@ -489,26 +504,34 @@ def correct_physiological_noise(
                 if ts.max() == 0:
                     continue
                 # OLS: betas = pinv(X) @ ts
-                betas      = Xinv @ ts
+                betas = Xinv @ ts
                 # Noise prediction: all regressors except constant
                 noise_pred = X[:, 1:] @ betas[1:]
-                ts_corr    = ts - noise_pred
+                ts_corr = ts - noise_pred
                 corrected[x, y, z, :] = ts_corr
 
                 # Fraction of variance removed
-                var_total  = float(ts.var())
-                var_resid  = float(ts_corr.var())
+                var_total = float(ts.var())
+                var_resid = float(ts_corr.var())
                 if var_total > 0:
                     var_removed.append((var_total - var_resid) / var_total)
 
     vr_mean = float(np.mean(var_removed)) if var_removed else 0.0
-    logger.info(f"  Mean variance removed: {vr_mean*100:.1f}%")
+    logger.info(f"  Mean variance removed: {vr_mean * 100:.1f}%")
 
     out_corr = _out(outdir, image, "RETROICOR")
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "PhysiologicalNoiseCorrection": "RETROICOR",
-           "NCardiacHarmonics": n_cardiac, "NRespHarmonics": n_resp,
-           "FractionVarianceRemoved": round(vr_mean, 4)})
+    _save(
+        corrected,
+        sp,
+        or_,
+        out_corr,
+        {
+            **meta,
+            "PhysiologicalNoiseCorrection": "RETROICOR",
+            "NCardiacHarmonics": n_cardiac,
+            "NRespHarmonics": n_resp,
+            "FractionVarianceRemoved": round(vr_mean, 4),
+        },
+    )
     logger.info(f"  Corrected image → {Path(out_corr).name}")
-    return {"corrected_image": out_corr, "variance_removed": vr_mean,
-            "method": "RETROICOR"}
+    return {"corrected_image": out_corr, "variance_removed": vr_mean, "method": "RETROICOR"}

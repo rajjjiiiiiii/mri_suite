@@ -37,12 +37,12 @@ class _ClinicalAdders(_SummaryBase):
 
     def add_t1_t2(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``calculate_t1()`` / ``calculate_t2()`` output
@@ -64,17 +64,18 @@ class _ClinicalAdders(_SummaryBase):
         """
         source = _as_mapping(result, "add_t1_t2")
         mask = _quality_roi(source, ("t1msk", "t2msk"), roi_mask)
-        self._add_table(source, _T1T2_TABLE, "add_t1_t2", mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            source, _T1T2_TABLE, "add_t1_t2", mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_dwi(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from any DWI module output.
@@ -94,17 +95,18 @@ class _ClinicalAdders(_SummaryBase):
         """
         source = _as_mapping(result, "add_dwi")
         mask = _quality_roi(source, _DWI_FLAG_KEYS, roi_mask)
-        self._add_table(source, _DWI_TABLE, "add_dwi", mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            source, _DWI_TABLE, "add_dwi", mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_asl(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``calculate_cbf()`` output
@@ -117,17 +119,18 @@ class _ClinicalAdders(_SummaryBase):
         """
         source = _as_mapping(result, "add_asl")
         mask = _quality_roi(source, ("cbf_msk",), roi_mask)
-        self._add_table(source, _ASL_TABLE, "add_asl", mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            source, _ASL_TABLE, "add_asl", mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_mt(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``calculate_mtr()``, ``calculate_ihmtr()`` or
@@ -137,17 +140,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if none of these keys holds an array.
         """
-        self._add_table(result, _MT_TABLE, "add_mt", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _MT_TABLE, "add_mt", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_qsm(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``calculate_qsm()`` output
@@ -160,17 +164,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if ``chi_ppm`` is missing.
         """
-        self._add_table(result, _QSM_TABLE, "add_qsm", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _QSM_TABLE, "add_qsm", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_dsc(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``calculate_dsc()`` output
@@ -180,17 +185,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if none of these keys holds an array.
         """
-        self._add_table(result, _DSC_TABLE, "add_dsc", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _DSC_TABLE, "add_dsc", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_b0(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``dual_echo_gre()``, ``triple_echo_gre()`` or
@@ -202,17 +208,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if ``b0_hz`` is missing.
         """
-        self._add_table(result, _B0_TABLE, "add_b0", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _B0_TABLE, "add_b0", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_b1(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``double_angle()``, ``afi()`` or ``dream()``
@@ -225,17 +232,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if neither key holds an array.
         """
-        self._add_table(result, _B1_TABLE, "add_b1", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _B1_TABLE, "add_b1", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_dce(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from a ``DCEResult`` (output of ``DCE.run()``,
@@ -256,22 +264,24 @@ class _ClinicalAdders(_SummaryBase):
 
         dce_keys = ["Kt", "ve", "kep", "vp", "ChiSq", "R2", "IAUGCBN"]
         all_keys = dce_keys + [k for k in source if k not in dce_keys]
-        table = _identity_table(*[k for k in all_keys
-                                  if isinstance(source.get(k), np.ndarray)])
+        table = _identity_table(*[k for k in all_keys if isinstance(source.get(k), np.ndarray)])
         values, _ = _resolve(source, table, "add_dce")
         if not values:
-            _raise_nothing_found(source, _identity_table(*dce_keys), "add_dce",
-                                 "any other array-valued key is also accepted.")
-        self._record(values, roi_mask, subject_id, session_id, roi_label,
-                     extra_cols, "add_dce")
+            _raise_nothing_found(
+                source,
+                _identity_table(*dce_keys),
+                "add_dce",
+                "any other array-valued key is also accepted.",
+            )
+        self._record(values, roi_mask, subject_id, session_id, roi_label, extra_cols, "add_dce")
 
     def add_mrs(
         self,
-        result:      dict,
-        subject_id:  str         = "",
-        session_id:  str         = "",
-        roi_label:   str         = "voxel",
-        extra_cols:  dict | None = None,
+        result: dict,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "voxel",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``fit_mrs_spectrum()`` output
@@ -345,9 +355,9 @@ class _ClinicalAdders(_SummaryBase):
     def add_aria(
         self,
         result,
-        subject_id:  str         = "",
-        session_id:  str         = "",
-        extra_cols:  dict | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from an ``ARIAResult`` (output of ``ARIAAnalysis.run()``,
@@ -378,22 +388,26 @@ class _ClinicalAdders(_SummaryBase):
 
         # Support both ARIAResult objects and plain dicts
         if hasattr(result, "aria_e"):
-            aria_e   = result.aria_e or {}
-            aria_h   = result.aria_h or {}
-            change   = getattr(result, "change", None) or {}
-            action   = ""
+            aria_e = result.aria_e or {}
+            aria_h = result.aria_h or {}
+            change = getattr(result, "change", None) or {}
+            action = ""
         else:
-            aria_e   = result.get("aria_e", {}) or {}
-            aria_h   = result.get("aria_h", {}) or {}
-            change   = result.get("change", {}) or {}
-            action   = result.get("action", "")
+            aria_e = result.get("aria_e", {}) or {}
+            aria_h = result.get("aria_h", {}) or {}
+            change = result.get("change", {}) or {}
+            action = result.get("action", "")
         if not aria_e and not aria_h:
             raise ValueError(
                 "QuantSummary.add_aria(): result has no 'aria_e' or 'aria_h' "
                 "findings; expected an ARIAResult or a dict with those keys."
             )
-        action = (change.get("action_required") or action
-                  or aria_e.get("action") or aria_h.get("action", ""))
+        action = (
+            change.get("action_required")
+            or action
+            or aria_e.get("action")
+            or aria_h.get("action", "")
+        )
 
         new_e = change.get("new_aria_e", "")
         if isinstance(new_e, dict):
@@ -405,30 +419,32 @@ class _ClinicalAdders(_SummaryBase):
         else:
             change_n_mh = change.get("new_aria_h", "")
 
-        row.update({
-            "aria_e_grade":           aria_e.get("grade", ""),
-            "aria_e_n_lesions":       aria_e.get("n_lesions", 0),
-            "aria_e_volume_mm3":      aria_e.get("total_volume_mm3", np.nan),
-            "aria_e_max_diameter_mm": aria_e.get("max_diameter_mm", np.nan),
-            "aria_h_grade":           aria_h.get("grade", ""),
-            "aria_h_n_mh":            aria_h.get("n_microhemorrhages", 0),
-            "aria_h_siderosis":       aria_h.get("siderosis_detected", False),
-            "action":                 action,
-            "aria_e_change":          new_e,
-            "aria_h_change_n_mh":     change_n_mh,
-        })
+        row.update(
+            {
+                "aria_e_grade": aria_e.get("grade", ""),
+                "aria_e_n_lesions": aria_e.get("n_lesions", 0),
+                "aria_e_volume_mm3": aria_e.get("total_volume_mm3", np.nan),
+                "aria_e_max_diameter_mm": aria_e.get("max_diameter_mm", np.nan),
+                "aria_h_grade": aria_h.get("grade", ""),
+                "aria_h_n_mh": aria_h.get("n_microhemorrhages", 0),
+                "aria_h_siderosis": aria_h.get("siderosis_detected", False),
+                "action": action,
+                "aria_e_change": new_e,
+                "aria_h_change_n_mh": change_n_mh,
+            }
+        )
         if "aria_e_volume_change_mm3" in change:
             row["aria_e_volume_change_mm3"] = change["aria_e_volume_change_mm3"]
         self.rows.append(row)
 
     def add_fmri(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.analysis.fmri_analysis`` outputs.
@@ -444,17 +460,18 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if none of these keys holds an array.
         """
-        self._add_table(result, _FMRI_TABLE, "add_fmri", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        self._add_table(
+            result, _FMRI_TABLE, "add_fmri", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_cest(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.exchange.cest_mapping`` output.
@@ -491,7 +508,7 @@ class _ClinicalAdders(_SummaryBase):
 
         Raises ``ValueError`` if none of the accepted keys holds an array.
         """
-        source = _merge_nested(_as_mapping(result, "add_cest"),
-                               "lorentzian_fits")
-        self._add_table(source, _CEST_TABLE, "add_cest", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        source = _merge_nested(_as_mapping(result, "add_cest"), "lorentzian_fits")
+        self._add_table(
+            source, _CEST_TABLE, "add_cest", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )

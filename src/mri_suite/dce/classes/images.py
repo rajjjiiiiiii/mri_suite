@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 
 
 class NIfTIMask:
-    '''
+    """
     Lightweight wrapper around a binary NIfTI mask file.
 
     Replaces the invi_imaging ROI class.  The mask is any NIfTI whose
@@ -39,11 +39,11 @@ class NIfTIMask:
     label : int or None
         If the mask contains multiple integer labels, select this label.
         If None (default) all non-zero voxels are included.
-    '''
+    """
 
     def __init__(self, filepath: str, label: int | None = None):
         self.filepath = filepath
-        self.label    = label
+        self.label = label
         img = ants.image_read(filepath)
         arr = img.numpy()
         if label is not None:
@@ -52,24 +52,35 @@ class NIfTIMask:
             self.array = (arr != 0).astype(np.uint8)
 
     @classmethod
-    def from_file(cls, filepath: str, label: int | None = None) -> 'NIfTIMask':
-        '''Load a NIfTI mask.  Alias for __init__ for API compatibility.'''
+    def from_file(cls, filepath: str, label: int | None = None) -> "NIfTIMask":
+        """Load a NIfTI mask.  Alias for __init__ for API compatibility."""
         return cls(filepath, label=label)
 
     def get_mask(self) -> np.ndarray:
-        '''
+        """
         Return a boolean array of shape (x, y, z).
 
         True for voxels that belong to this ROI (non-zero, or equal to
         ``label`` for multi-label masks).  Used directly as a NumPy
         boolean index into flattened image arrays.
-        '''
+        """
         return self.array.astype(bool)
 
+
 class DCEImage:
-    '''Class for processing a DCE image
-    '''
-    def __init__(self, array, TR=None, FlipAngle=None, Spacing=None, Direction=None, Origin=None, FrameDuration=None, header=None):
+    """Class for processing a DCE image"""
+
+    def __init__(
+        self,
+        array,
+        TR=None,
+        FlipAngle=None,
+        Spacing=None,
+        Direction=None,
+        Origin=None,
+        FrameDuration=None,
+        header=None,
+    ):
         self.array = array
         self.FlipAngle = FlipAngle
         self.TR = _tr_seconds(TR)
@@ -82,8 +93,10 @@ class DCEImage:
         return
 
     @classmethod
-    def from_file(cls, filename, TR=None, FlipAngle=None, Spacing=None, Direction=None, Origin=None):
-        '''
+    def from_file(
+        cls, filename, TR=None, FlipAngle=None, Spacing=None, Direction=None, Origin=None
+    ):
+        """
         Create a DCEImage object from a DICOM file
 
         Parameters
@@ -104,7 +117,7 @@ class DCEImage:
         -------
         dce : DCEImage
             A DCEImage object
-        '''
+        """
         im, hdr = read_image(filename, return_all_headers=True)
 
         # Get number of dimensions, and number of spatial dimensions
@@ -112,50 +125,54 @@ class DCEImage:
         if not isinstance(hdr, list):
             hdr = [hdr]
         if TR is None:
-            if 'RepetitionTime' in hdr[0]:
+            if "RepetitionTime" in hdr[0]:
                 # DICOM stores ms, BIDS JSON stores s; __init__ normalises
-                TR = float(hdr[0].get('RepetitionTime'))
+                TR = float(hdr[0].get("RepetitionTime"))
             else:
-                raise ValueError('RepetitionTime not found in DICOM header. Please rerun and provide a TR value')
+                raise ValueError(
+                    "RepetitionTime not found in DICOM header. Please rerun and provide a TR value"
+                )
         if FlipAngle is None:
-            if 'FlipAngle' in hdr[0]:
+            if "FlipAngle" in hdr[0]:
                 # FlipAngle in units of degrees in header
-                FlipAngle = float(hdr[0].get('FlipAngle')) * np.pi / 180
+                FlipAngle = float(hdr[0].get("FlipAngle")) * np.pi / 180
             else:
-                raise ValueError('FlipAngle not found in DICOM header. Please rerun and provide a FlipAngle value')
+                raise ValueError(
+                    "FlipAngle not found in DICOM header. Please rerun and provide a FlipAngle value"
+                )
         else:
             FlipAngle = float(FlipAngle) * np.pi / 180
 
         # Spacing
         if Spacing is None:
-            if 'PixelSpacing' in hdr[0] and 'SliceThickness' in hdr[0]:
-                Spacing = list(hdr[0].get('PixelSpacing')) + [float(hdr[0].get('SliceThickness'))]
+            if "PixelSpacing" in hdr[0] and "SliceThickness" in hdr[0]:
+                Spacing = list(hdr[0].get("PixelSpacing")) + [float(hdr[0].get("SliceThickness"))]
             else:
                 Spacing = (1,) * (nsdim)
 
         # Direction
         if Direction is None:
-            Direction = hdr[0].get('Direction', tuple(-np.eye(nsdim).flatten()))
+            Direction = hdr[0].get("Direction", tuple(-np.eye(nsdim).flatten()))
             # Direction matrix should be NxN, where N is the number of spatial dimensions
             # If it's larger, then remove the extra dimension
-            if len(Direction) == (ndim ** 2):
+            if len(Direction) == (ndim**2):
                 Direction = trim_direction_matrix(Direction)
 
         # Origin
         if Origin is None:
-            Origin = hdr[0].get('Origin', (0,) * (nsdim))
+            Origin = hdr[0].get("Origin", (0,) * (nsdim))
             Origin = Origin[0:nsdim]
 
         # Copy other header entries into dict
         header = {}
         for key in hdr[0].keys():
-            if key not in ['PixelData', '']:
+            if key not in ["PixelData", ""]:
                 header[key] = hdr[0].get(key)
 
         # Get the frame duration (if AcquisitionTime is in the header)
         frame_duration = None
-        if 'AcquisitionTime' in hdr[0] and len(hdr) > 1:
-            secs = [_acq_time_seconds(x.get('AcquisitionTime')) for x in hdr]
+        if "AcquisitionTime" in hdr[0] and len(hdr) > 1:
+            secs = [_acq_time_seconds(x.get("AcquisitionTime")) for x in hdr]
             secs = sorted({v for v in secs if v is not None})
             if len(secs) > 1:
                 frame_durations = np.round(np.diff(secs), 3)
@@ -163,11 +180,20 @@ class DCEImage:
                 vals, counts = np.unique(frame_durations, return_counts=True)
                 frame_duration = float(vals[np.argmax(counts)])
 
-        return cls(im, TR=TR, FlipAngle=FlipAngle, Spacing=Spacing, Direction=Direction, Origin=Origin, FrameDuration=frame_duration, header=header)
+        return cls(
+            im,
+            TR=TR,
+            FlipAngle=FlipAngle,
+            Spacing=Spacing,
+            Direction=Direction,
+            Origin=Origin,
+            FrameDuration=frame_duration,
+            header=header,
+        )
 
     @classmethod
     def from_array(cls, array, TR, FlipAngle, **kwargs):
-        '''
+        """
         Create a DCEImage object from a numpy array
 
         Parameters
@@ -183,11 +209,11 @@ class DCEImage:
         -------
         DCEImage
             A DCEImage object
-        '''
+        """
         return cls(array, TR=TR, FlipAngle=FlipAngle * np.pi / 180, **kwargs)
 
     def convert(self, T10, contrast_tp=None, roi_mask=None, idif_mask=None, hct=None, r=None):
-        '''
+        """
         Convert DCE signal intensities to [Gd]
 
         Parameters
@@ -226,16 +252,16 @@ class DCEImage:
         roi_mask is provided.
 
         # Output arrays have the same spatial shape as the input DCE image.
-        '''
+        """
         # Define output shape: (x*y*z, t)
         osz = (np.prod(self.array.shape[:-1]), self.array.shape[-1])
 
         # Get S and S0
         S = self.array.reshape(osz)
         if contrast_tp is None or contrast_tp < 0:
-            raise ValueError('contrast_tp (index of the last baseline frame) must be ≥ 0')
+            raise ValueError("contrast_tp (index of the last baseline frame) must be ≥ 0")
         # Frames 0..contrast_tp inclusive are pre-contrast
-        S0 = S[:, 0:contrast_tp + 1].mean(axis=1)
+        S0 = S[:, 0 : contrast_tp + 1].mean(axis=1)
 
         # NOTE: If T10 is an array, then we assume it's the same shape as self.array
         if isinstance(T10, np.ndarray):
@@ -258,14 +284,14 @@ class DCEImage:
         if idif_mask is not None:
             idif_mask = idif_mask.reshape((S0.shape[0],))
             hct_mask = np.zeros((*idif_mask.shape, 1))  # (N_voxels, 1)
-            hct_mask[idif_mask, :] = hct               # blood voxels only
+            hct_mask[idif_mask, :] = hct  # blood voxels only
             mask = mask | idif_mask
         else:
             hct_mask = np.zeros((S0.shape[0], 1))  # all tissue, hct = 0
 
         # Index all arrays to grab only the values of interest
         if not np.all(mask):
-            S = S[mask,:]
+            S = S[mask, :]
             S0 = S0[mask]
             T10 = T10[mask]
             hct_mask = hct_mask[mask, :]
@@ -273,7 +299,7 @@ class DCEImage:
         R1 = convert_signal_to_r1(
             S,
             S0,
-            1/T10,
+            1 / T10,
             self.FlipAngle,
             self.TR,
         )
@@ -281,19 +307,19 @@ class DCEImage:
         # would give Conc = −R10/r, a plausible-looking but wrong value.
         Conc = convert_r1_to_conc(
             R1,
-            1/T10,
+            1 / T10,
             hct=hct_mask,
             r=r,
         )
         return ArrayContainer(
-            R10=1/T10,
+            R10=1 / T10,
             S0=S0,
             R1=R1,
             Conc=Conc,
         )
 
     def motion_correct(self, **kwargs):
-        '''
+        """
         Use ANTsPy to coregister individual DCE frames to one another
 
         Parameters
@@ -304,22 +330,24 @@ class DCEImage:
         Notes
         -----
         By default, will perform a QuickRigid transform with Mattes MI as metric
-        '''
+        """
         # Default ANTs registration parameters
         ants_settings = dict(
-            type_of_transform='QuickRigid',
-            aff_metric='mattes',
+            type_of_transform="QuickRigid",
+            aff_metric="mattes",
             aff_sampling=32,
         )
         ants_settings = {**ants_settings, **kwargs}
+
         # ANTs wraps ITK which only supports a subset of numpy dtypes.
         # Parse the dtype name (e.g. 'float32', 'uint16') and map it to
         # the nearest supported ITK type before passing arrays to ANTs.
         def parse_dtype(x):
-            return re.match(r'(int|uint|float)(\d+)', x).groups()
+            return re.match(r"(int|uint|float)(\d+)", x).groups()
+
         kind, size = parse_dtype(self.array.dtype.name)
         size = int(size)
-        if kind == 'uint':
+        if kind == "uint":
             if size <= 8:
                 dtype_for_ants = np.uint8
             elif size <= 32:
@@ -331,27 +359,29 @@ class DCEImage:
                 dtype_for_ants = np.float64
         # Allocate output array
         out = np.zeros(self.array.shape, dtype=dtype_for_ants)
-        fixed = ants.from_numpy(self.array[:,:,:,0].astype(dtype_for_ants))
-        out[:,:,:,0] = fixed.numpy()
-        logger.info('Running motion correction')
+        fixed = ants.from_numpy(self.array[:, :, :, 0].astype(dtype_for_ants))
+        out[:, :, :, 0] = fixed.numpy()
+        logger.info("Running motion correction")
         for i in tqdm(range(1, self.array.shape[-1])):
-            moving = ants.from_numpy(self.array[:,:,:,i].astype(dtype_for_ants))
+            moving = ants.from_numpy(self.array[:, :, :, i].astype(dtype_for_ants))
             # Run registration
             res = ants.registration(
                 fixed=fixed,
                 moving=moving,
                 **ants_settings,
             )
-            out[:,:,:,i] = res['warpedmovout'].numpy()
+            out[:, :, :, i] = res["warpedmovout"].numpy()
         self.array = out
         self.motion_corrected = True
         return
 
+
 class VFAImage:
-    '''
+    """
     Class for processing T1 VFA data. Handles calculation of T1 map from VFA
     series
-    '''
+    """
+
     def __init__(self, array, TR=None, FlipAngle=None):
         self.array = array
         self.FlipAngle = FlipAngle
@@ -359,7 +389,7 @@ class VFAImage:
 
     @classmethod
     def from_file(cls, filename, TR=None, FlipAngle=None, **kwargs):
-        '''
+        """
         Read a VFA series from a set of DICOM files
 
         Parameters
@@ -374,36 +404,40 @@ class VFAImage:
             By default, will use the FlipAngle values in the DICOM header
             (FlipAngle field). Providing a list or array of FlipAngle values
             here will override the values found in the headers.
-        '''
-        im, hdr = read_image(filename, sort_by='FlipAngle', return_all_headers=True)
+        """
+        im, hdr = read_image(filename, sort_by="FlipAngle", return_all_headers=True)
 
         # Register each flip-angle volume to the first to correct inter-scan
         # motion.  Controlled via params['VFARegistration'] in the DCE pipeline;
         # here we accept an optional keyword for direct VFAImage construction.
-        if kwargs.get('register', False):
+        if kwargs.get("register", False):
             im = register_vfa_series(
                 im,
-                type_of_transform=kwargs.get('type_of_transform', 'Rigid'),
+                type_of_transform=kwargs.get("type_of_transform", "Rigid"),
             )
 
         if TR is None:
-            if 'RepetitionTime' in hdr[0]:
-                TR = hdr[0].get('RepetitionTime')
+            if "RepetitionTime" in hdr[0]:
+                TR = hdr[0].get("RepetitionTime")
             else:
-                raise ValueError('RepetitionTime not found in DICOM header. Please rerun and provide a TR value')
+                raise ValueError(
+                    "RepetitionTime not found in DICOM header. Please rerun and provide a TR value"
+                )
         if FlipAngle is None:
-            if all(['FlipAngle' in x for x in hdr]):
-                FlipAngle = np.array([x.get('FlipAngle') for x in hdr])
+            if all(["FlipAngle" in x for x in hdr]):
+                FlipAngle = np.array([x.get("FlipAngle") for x in hdr])
                 # Get only unique values (in order)
                 index = np.unique(FlipAngle, return_index=True)[1]
                 FlipAngle = np.array([FlipAngle[i] for i in sorted(index)])
             else:
-                raise ValueError('FlipAngle not found in DICOM header. Please rerun and provide an array of FlipAngle values')
+                raise ValueError(
+                    "FlipAngle not found in DICOM header. Please rerun and provide an array of FlipAngle values"
+                )
         return cls(im, TR=TR, FlipAngle=FlipAngle)
 
     @classmethod
     def from_array(cls, array, TR, FlipAngle):
-        '''
+        """
         Create a VFAImage object from a pre-defined array and TR and FlipAngle values
 
         Parameters
@@ -414,11 +448,11 @@ class VFAImage:
             TR, in ms or s (values > 1 are read as ms)
         FlipAngle : list, array-like
             Flip angle values. Length must equal array.shape[3]
-        '''
+        """
         return cls(array, TR=TR, FlipAngle=FlipAngle)
 
     def convert(self, b1_map=None, rf_spoiling_phi0_deg=None):
-        '''
+        """
         Convert the VFA series into R1 values.
 
         Parameters
@@ -433,7 +467,7 @@ class VFAImage:
         Returns
         -------
         arrays : ArrayContainer
-        '''
+        """
         angles = self.FlipAngle.copy()
 
         # B1 correction — spatially vary effective flip angles
@@ -456,6 +490,7 @@ class VFAImage:
         # RF spoiling correction
         if rf_spoiling_phi0_deg is not None:
             from mri_suite.dce.corrections import correct_r1_for_spoiling
+
             R1 = correct_r1_for_spoiling(R1, self.TR, rf_spoiling_phi0_deg)
 
         return ArrayContainer(
@@ -463,15 +498,17 @@ class VFAImage:
             S0=S0,
         )
 
+
 class ArrayContainer:
-    '''Class for holding multiple numpy arrays simultaneously
+    """Class for holding multiple numpy arrays simultaneously
 
     This is essentially a dict with
       1. dot access for array names
       2. a meaningful __repr__ implementation
       3. __eq__ implementation
       4. Method for dumping to pickle file
-    '''
+    """
+
     def __init__(self, **kwargs):
         # Dynamically set one attribute per keyword argument.
         # E.g. ArrayContainer(R1=r1_arr, Conc=ct_arr) creates
@@ -501,14 +538,14 @@ class ArrayContainer:
         return hasattr(self, item)
 
     def to_pickle(self, filename=None):
-        '''
+        """
         Dump the contents of this container a pickle file
 
         Parameters
         ----------
         filename : str
             Output file to write
-        '''
-        with open(filename, 'wb') as f:
+        """
+        with open(filename, "wb") as f:
             pickle.dump(self.__dict__, f)
         return

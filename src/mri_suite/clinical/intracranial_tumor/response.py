@@ -19,11 +19,11 @@ logger = logging.getLogger(__name__)
 
 
 def classify_pseudoprogression(
-    rcbv_et:   float | None = None,
+    rcbv_et: float | None = None,
     adc_et_mm2s: float | None = None,
-    kt_et:     float | None = None,
+    kt_et: float | None = None,
     vol_change_pct: float | None = None,
-    weeks_post_rt:  float | None = None,
+    weeks_post_rt: float | None = None,
 ) -> dict:
     """
     Rule-based pseudoprogression (PsP) vs true progression (TP) classifier.
@@ -71,9 +71,7 @@ def classify_pseudoprogression(
             )
         elif rcbv_et >= thr["rCBV_true_prog_min"]:
             calls["rCBV"] = "TP"
-            rationale.append(
-                f"rCBV={rcbv_et:.2f} ≥ {thr['rCBV_true_prog_min']:.2f} → TP"
-            )
+            rationale.append(f"rCBV={rcbv_et:.2f} ≥ {thr['rCBV_true_prog_min']:.2f} → TP")
         else:
             calls["rCBV"] = "Equivocal"
             rationale.append(f"rCBV={rcbv_et:.2f}: equivocal zone")
@@ -83,17 +81,17 @@ def classify_pseudoprogression(
         if adc_et_mm2s >= thr["ADC_pseudoprog_min"]:
             calls["ADC"] = "PsP"
             rationale.append(
-                f"ADC={adc_et_mm2s*1e3:.3f}×10⁻³ ≥ {thr['ADC_pseudoprog_min']*1e3:.3f} "
+                f"ADC={adc_et_mm2s * 1e3:.3f}×10⁻³ ≥ {thr['ADC_pseudoprog_min'] * 1e3:.3f} "
                 f"(Asao threshold) → PsP"
             )
         elif adc_et_mm2s <= thr["ADC_true_prog_max"]:
             calls["ADC"] = "TP"
             rationale.append(
-                f"ADC={adc_et_mm2s*1e3:.3f}×10⁻³ ≤ {thr['ADC_true_prog_max']*1e3:.3f} → TP"
+                f"ADC={adc_et_mm2s * 1e3:.3f}×10⁻³ ≤ {thr['ADC_true_prog_max'] * 1e3:.3f} → TP"
             )
         else:
             calls["ADC"] = "Equivocal"
-            rationale.append(f"ADC={adc_et_mm2s*1e3:.3f}×10⁻³: equivocal zone")
+            rationale.append(f"ADC={adc_et_mm2s * 1e3:.3f}×10⁻³: equivocal zone")
 
     # Ktrans (less validated — treated as supportive only)
     if kt_et is not None:
@@ -120,23 +118,21 @@ def classify_pseudoprogression(
             )
         elif vol_change_pct > thr["early_vol_psp_max"] * 100:
             calls["vol_change"] = "TP"
-            rationale.append(
-                f"Volume change={vol_change_pct:.1f}% at {weeks_post_rt:.0f} wks → TP"
-            )
+            rationale.append(f"Volume change={vol_change_pct:.1f}% at {weeks_post_rt:.0f} wks → TP")
 
     if not calls:
         return {
-            "classification":  "Insufficient_data",
-            "confidence":      "low",
-            "votes_psp":       0,
-            "votes_tp":        0,
+            "classification": "Insufficient_data",
+            "confidence": "low",
+            "votes_psp": 0,
+            "votes_tp": 0,
             "biomarker_calls": calls,
-            "rationale":       ["No biomarkers supplied."],
+            "rationale": ["No biomarkers supplied."],
         }
 
     votes_psp = sum(1 for v in calls.values() if v == "PsP")
-    votes_tp  = sum(1 for v in calls.values() if v == "TP")
-    n         = len(calls)
+    votes_tp = sum(1 for v in calls.values() if v == "TP")
+    n = len(calls)
 
     if votes_psp > votes_tp and votes_psp >= (n + 1) // 2:
         classification = "PsP"
@@ -149,17 +145,19 @@ def classify_pseudoprogression(
         confidence = "low"
 
     return {
-        "classification":  classification,
-        "confidence":      confidence,
-        "votes_psp":       votes_psp,
-        "votes_tp":        votes_tp,
+        "classification": classification,
+        "confidence": confidence,
+        "votes_psp": votes_psp,
+        "votes_tp": votes_tp,
         "biomarker_calls": calls,
-        "rationale":       rationale,
+        "rationale": rationale,
     }
+
 
 # ============================================================================
 # RANOAssessor
 # ============================================================================
+
 
 class RANOAssessor:
     """
@@ -186,36 +184,33 @@ class RANOAssessor:
 
     def __init__(
         self,
-        subject_id:   str = "sub",
-        criteria:     str = "RANO2010",
-        baseline_tp:  str = "BL",
+        subject_id: str = "sub",
+        criteria: str = "RANO2010",
+        baseline_tp: str = "BL",
     ) -> None:
         if criteria not in RANO_THRESHOLDS:
-            raise ValueError(
-                f"Unknown criteria '{criteria}'. "
-                f"Choose from: {list(RANO_THRESHOLDS)}"
-            )
-        self.subject_id  = subject_id
-        self.criteria    = criteria
+            raise ValueError(f"Unknown criteria '{criteria}'. Choose from: {list(RANO_THRESHOLDS)}")
+        self.subject_id = subject_id
+        self.criteria = criteria
         self.baseline_tp = baseline_tp
-        self._thr        = RANO_THRESHOLDS[criteria]
+        self._thr = RANO_THRESHOLDS[criteria]
         self._timepoints: list[dict] = []
 
     # ── data entry ────────────────────────────────────────────────────────
 
     def add_timepoint(
         self,
-        timepoint_id:       str,
-        et_volume_mm3:      float | None = None,
-        nonenhancing_mm3:   float | None = None,
-        bidim_product_mm2:  float | None = None,
-        new_lesions:        bool = False,
-        steroids_stable:    bool = True,
-        clinically_stable:  bool = True,
-        notes:              str = "",
+        timepoint_id: str,
+        et_volume_mm3: float | None = None,
+        nonenhancing_mm3: float | None = None,
+        bidim_product_mm2: float | None = None,
+        new_lesions: bool = False,
+        steroids_stable: bool = True,
+        clinically_stable: bool = True,
+        notes: str = "",
         sum_longest_diam_mm: float | None = None,
-        min_perp_diam_mm:   float | None = None,
-        off_steroids:       bool = False,
+        min_perp_diam_mm: float | None = None,
+        off_steroids: bool = False,
     ) -> None:
         """
         Record a tumour measurement at one timepoint.
@@ -242,19 +237,21 @@ class RANOAssessor:
         off_steroids       : bool   Off corticosteroids (or physiologic
                                     dose only); required for CR.
         """
-        self._timepoints.append({
-            "timepoint_id":      timepoint_id,
-            "et_volume_mm3":     et_volume_mm3,
-            "nonenhancing_mm3":  nonenhancing_mm3,
-            "bidim_product_mm2": bidim_product_mm2,
-            "new_lesions":       new_lesions,
-            "steroids_stable":   steroids_stable,
-            "clinically_stable": clinically_stable,
-            "notes":             notes,
-            "sum_longest_diam_mm": sum_longest_diam_mm,
-            "min_perp_diam_mm":  min_perp_diam_mm,
-            "off_steroids":      off_steroids,
-        })
+        self._timepoints.append(
+            {
+                "timepoint_id": timepoint_id,
+                "et_volume_mm3": et_volume_mm3,
+                "nonenhancing_mm3": nonenhancing_mm3,
+                "bidim_product_mm2": bidim_product_mm2,
+                "new_lesions": new_lesions,
+                "steroids_stable": steroids_stable,
+                "clinically_stable": clinically_stable,
+                "notes": notes,
+                "sum_longest_diam_mm": sum_longest_diam_mm,
+                "min_perp_diam_mm": min_perp_diam_mm,
+                "off_steroids": off_steroids,
+            }
+        )
         logger.info(
             f"[RANO] {self.subject_id} {timepoint_id}: "
             f"vol={et_volume_mm3} mm³  bidim={bidim_product_mm2} mm²"
@@ -262,7 +259,7 @@ class RANOAssessor:
 
     def add_from_masks(
         self,
-        masks:       TumorMasks,
+        masks: TumorMasks,
         timepoint_id: str,
         **kwargs,
     ) -> None:
@@ -280,10 +277,10 @@ class RANOAssessor:
         kwargs.setdefault("sum_longest_diam_mm", masks.longest_diameter_mm("ET"))
         kwargs.setdefault("min_perp_diam_mm", min(ld, pd))
         self.add_timepoint(
-            timepoint_id      = timepoint_id,
-            et_volume_mm3     = masks.volume_mm3("ET"),
-            nonenhancing_mm3  = masks.volume_mm3("PTOE"),
-            bidim_product_mm2 = ld * pd,
+            timepoint_id=timepoint_id,
+            et_volume_mm3=masks.volume_mm3("ET"),
+            nonenhancing_mm3=masks.volume_mm3("PTOE"),
+            bidim_product_mm2=ld * pd,
             **kwargs,
         )
 
@@ -302,9 +299,9 @@ class RANOAssessor:
 
     def _classify(
         self,
-        current:   float,
-        baseline:  float,
-        nadir:     float,
+        current: float,
+        baseline: float,
+        nadir: float,
         new_lesions: bool,
         off_steroids: bool,
         clinically_stable: bool = True,
@@ -317,7 +314,7 @@ class RANOAssessor:
 
         # Percent change from nadir (for PR/SD/PD per RANO — compared to nadir)
         pct_from_baseline = _pct_change(current, baseline)
-        pct_from_nadir    = _pct_change(current, nadir)
+        pct_from_nadir = _pct_change(current, nadir)
 
         # CR: complete disappearance, off steroids, clinically stable
         if current <= 0.0 and off_steroids and clinically_stable:
@@ -347,7 +344,8 @@ class RANOAssessor:
             warnings.warn(
                 f"RANOAssessor: no baseline timepoint '{self.baseline_tp}' found. "
                 "Add it first with add_timepoint().",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
             return []
 
@@ -366,7 +364,8 @@ class RANOAssessor:
                     "RANOAssessor: no bi-dimensional product at baseline; "
                     "falling back to ET volume with VOLUMETRIC thresholds "
                     "(−65% / +40%).",
-                    UserWarning, stacklevel=2,
+                    UserWarning,
+                    stacklevel=2,
                 )
                 metric = "et_volume_mm3"
                 thr = RANO_THRESHOLDS["VOLUMETRIC"]
@@ -387,15 +386,16 @@ class RANOAssessor:
                 "measurable-disease threshold; percentage-based PR/PD "
                 "is not assessed (only new lesions → PD and complete "
                 "response → CR).",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
 
         baseline_val = baseline.get(metric)
         if baseline_val is None or baseline_val == 0:
             warnings.warn(
-                f"RANOAssessor: baseline {metric} is None or 0. "
-                "Cannot compute percent change.",
-                UserWarning, stacklevel=2,
+                f"RANOAssessor: baseline {metric} is None or 0. Cannot compute percent change.",
+                UserWarning,
+                stacklevel=2,
             )
             return []
 
@@ -407,17 +407,19 @@ class RANOAssessor:
                 continue
             current_val = tp.get(metric)
             if current_val is None:
-                results.append({
-                    "timepoint_id":              tp["timepoint_id"],
-                    "response":                  "Unknown",
-                    "pct_change_from_baseline":  None,
-                    "pct_change_from_nadir":     None,
-                    "et_volume_mm3":             tp.get("et_volume_mm3"),
-                    "bidim_product_mm2":         tp.get("bidim_product_mm2"),
-                    "new_lesions":               tp["new_lesions"],
-                    "criteria":                  self.criteria,
-                    "notes":                     tp["notes"],
-                })
+                results.append(
+                    {
+                        "timepoint_id": tp["timepoint_id"],
+                        "response": "Unknown",
+                        "pct_change_from_baseline": None,
+                        "pct_change_from_nadir": None,
+                        "et_volume_mm3": tp.get("et_volume_mm3"),
+                        "bidim_product_mm2": tp.get("bidim_product_mm2"),
+                        "new_lesions": tp["new_lesions"],
+                        "criteria": self.criteria,
+                        "notes": tp["notes"],
+                    }
+                )
                 continue
 
             running_nadir = min(running_nadir, current_val)
@@ -425,36 +427,41 @@ class RANOAssessor:
             pct_nd = _pct_change(current_val, running_nadir)
 
             response = self._classify(
-                current_val, baseline_val, running_nadir,
-                tp["new_lesions"], tp.get("off_steroids", False),
-                tp["clinically_stable"], thr,
+                current_val,
+                baseline_val,
+                running_nadir,
+                tp["new_lesions"],
+                tp.get("off_steroids", False),
+                tp["clinically_stable"],
+                thr,
             )
             if not measurable and response in ("PR", "PD") and not tp["new_lesions"]:
                 response = "NonMeasurable"
 
-            results.append({
-                "subject_id":                self.subject_id,
-                "timepoint_id":              tp["timepoint_id"],
-                "response":                  response,
-                "pct_change_from_baseline":  round(pct_bl, 1),
-                "pct_change_from_nadir":     round(pct_nd, 1),
-                "et_volume_mm3":             tp.get("et_volume_mm3"),
-                "bidim_product_mm2":         tp.get("bidim_product_mm2"),
-                "new_lesions":               tp["new_lesions"],
-                "steroids_stable":           tp["steroids_stable"],
-                "clinically_stable":         tp["clinically_stable"],
-                "criteria":                  self.criteria,
-                "metric":                    metric,
-                "measurable_baseline":       measurable,
-                "notes":                     tp["notes"],
-            })
+            results.append(
+                {
+                    "subject_id": self.subject_id,
+                    "timepoint_id": tp["timepoint_id"],
+                    "response": response,
+                    "pct_change_from_baseline": round(pct_bl, 1),
+                    "pct_change_from_nadir": round(pct_nd, 1),
+                    "et_volume_mm3": tp.get("et_volume_mm3"),
+                    "bidim_product_mm2": tp.get("bidim_product_mm2"),
+                    "new_lesions": tp["new_lesions"],
+                    "steroids_stable": tp["steroids_stable"],
+                    "clinically_stable": tp["clinically_stable"],
+                    "criteria": self.criteria,
+                    "metric": metric,
+                    "measurable_baseline": measurable,
+                    "notes": tp["notes"],
+                }
+            )
 
         return results
 
     def best_response(self) -> str:
         """Return the best response classification across all timepoints."""
-        order = {"CR": 0, "PR": 1, "SD": 2, "NonMeasurable": 3, "PD": 4,
-                 "Unknown": 5}
+        order = {"CR": 0, "PR": 1, "SD": 2, "NonMeasurable": 3, "PD": 4, "Unknown": 5}
         results = self.assess()
         if not results:
             return "Unknown"
@@ -474,15 +481,17 @@ class RANOAssessor:
 
     def __repr__(self) -> str:
         n_tp = len(self._timepoints)
-        br   = self.best_response() if n_tp > 1 else "N/A"
+        br = self.best_response() if n_tp > 1 else "N/A"
         return (
             f"RANOAssessor(subject={self.subject_id!r}, criteria={self.criteria!r}, "
             f"n_timepoints={n_tp}, best_response={br!r})"
         )
 
+
 # ============================================================================
 # TumorGrowthKinetics
 # ============================================================================
+
 
 class TumorGrowthKinetics:
     """
@@ -511,14 +520,14 @@ class TumorGrowthKinetics:
     """
 
     def __init__(self, subject_id: str = "sub") -> None:
-        self.subject_id  = subject_id
-        self._data: list[dict] = []   # list of {days, volume_mm3, timepoint_id}
+        self.subject_id = subject_id
+        self._data: list[dict] = []  # list of {days, volume_mm3, timepoint_id}
 
     def add_timepoint(
         self,
         timepoint_id: str,
-        volume_mm3:   float,
-        days:         float,
+        volume_mm3: float,
+        days: float,
     ) -> None:
         """
         Record a tumour volume measurement.
@@ -529,11 +538,13 @@ class TumorGrowthKinetics:
         volume_mm3   : float  ET (or WT) volume in mm³.
         days         : float  Days from treatment start (or from baseline).
         """
-        self._data.append({
-            "timepoint_id": timepoint_id,
-            "volume_mm3":   float(volume_mm3),
-            "days":         float(days),
-        })
+        self._data.append(
+            {
+                "timepoint_id": timepoint_id,
+                "volume_mm3": float(volume_mm3),
+                "days": float(days),
+            }
+        )
         self._data.sort(key=lambda x: x["days"])
 
     def fit(self) -> dict:
@@ -555,16 +566,17 @@ class TumorGrowthKinetics:
         if len(self._data) < 2:
             warnings.warn(
                 "TumorGrowthKinetics.fit: ≥2 timepoints required.",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
             return {"n_timepoints": len(self._data)}
 
         times = np.array([d["days"] for d in self._data])
-        vols  = np.array([d["volume_mm3"] for d in self._data])
+        vols = np.array([d["volume_mm3"] for d in self._data])
 
         # Protect against zero/negative volumes
         vols_safe = np.maximum(vols, 0.1)
-        log_v     = np.log(vols_safe)
+        log_v = np.log(vols_safe)
 
         # Log-linear regression: log(V) = log(V0) + k*t
         if len(times) >= 2:
@@ -572,28 +584,36 @@ class TumorGrowthKinetics:
         else:
             slope, intercept, r = 0.0, float(log_v[0]), 0.0
 
-        k     = float(slope)
-        V0    = float(np.exp(intercept))
-        r2    = float(r ** 2)
-        TGKR  = k * V0   # mm³/day at t=0
+        k = float(slope)
+        V0 = float(np.exp(intercept))
+        r2 = float(r**2)
+        TGKR = k * V0  # mm³/day at t=0
 
         VDT = float(np.log(2) / k) if k > 1e-6 else float("nan")
 
         # Non-parametric metrics
         v0_actual = vols[0]
-        early_chg = (vols[1] - v0_actual) / (abs(v0_actual) + 1e-9) * 100.0 if len(vols) > 1 else float("nan")
-        best_chg  = float(min((v - v0_actual) / (abs(v0_actual) + 1e-9) * 100.0 for v in vols[1:]) if len(vols) > 1 else float("nan"))
+        early_chg = (
+            (vols[1] - v0_actual) / (abs(v0_actual) + 1e-9) * 100.0
+            if len(vols) > 1
+            else float("nan")
+        )
+        best_chg = float(
+            min((v - v0_actual) / (abs(v0_actual) + 1e-9) * 100.0 for v in vols[1:])
+            if len(vols) > 1
+            else float("nan")
+        )
 
         return {
-            "subject_id":           self.subject_id,
-            "k_per_day":            round(k, 6),
-            "VDT_days":             round(VDT, 1) if np.isfinite(VDT) else float("nan"),
-            "TGKR_mm3_day":         round(TGKR, 2),
-            "V0_mm3":               round(V0, 1),
-            "r_squared":            round(r2, 4),
+            "subject_id": self.subject_id,
+            "k_per_day": round(k, 6),
+            "VDT_days": round(VDT, 1) if np.isfinite(VDT) else float("nan"),
+            "TGKR_mm3_day": round(TGKR, 2),
+            "V0_mm3": round(V0, 1),
+            "r_squared": round(r2, 4),
             "early_vol_change_pct": round(float(early_chg), 1),
-            "best_vol_change_pct":  round(best_chg, 1),
-            "n_timepoints":         len(self._data),
+            "best_vol_change_pct": round(best_chg, 1),
+            "n_timepoints": len(self._data),
         }
 
     def predict(self, days: float) -> float:
@@ -613,14 +633,13 @@ class TumorGrowthKinetics:
 
     def __repr__(self) -> str:
         n = len(self._data)
-        return (
-            f"TumorGrowthKinetics(subject={self.subject_id!r}, "
-            f"n_timepoints={n})"
-        )
+        return f"TumorGrowthKinetics(subject={self.subject_id!r}, n_timepoints={n})"
+
 
 # ============================================================================
 # TumorResponseSummary
 # ============================================================================
+
 
 class TumorResponseSummary:
     """
@@ -644,22 +663,22 @@ class TumorResponseSummary:
 
     def __init__(
         self,
-        subject_id:  str,
+        subject_id: str,
         session_ids: list[str] | None = None,
     ) -> None:
-        self.subject_id  = subject_id
+        self.subject_id = subject_id
         self.session_ids = session_ids or []
         self._rows: list[dict] = []
 
     def add_timepoint(
         self,
-        timepoint_id:    str,
-        days_from_bl:    float,
-        masks:           TumorMasks | None = None,
-        histogram_rows:  list[dict] | None = None,
-        rano_response:   str | None = None,
-        psp_result:      dict | None = None,
-        extra:           dict | None = None,
+        timepoint_id: str,
+        days_from_bl: float,
+        masks: TumorMasks | None = None,
+        histogram_rows: list[dict] | None = None,
+        rano_response: str | None = None,
+        psp_result: dict | None = None,
+        extra: dict | None = None,
     ) -> None:
         """
         Add all data for one imaging timepoint.
@@ -675,9 +694,9 @@ class TumorResponseSummary:
         extra          : dict   Any additional key-value pairs.
         """
         row: dict[str, Any] = {
-            "subject_id":    self.subject_id,
-            "timepoint_id":  timepoint_id,
-            "days_from_bl":  days_from_bl,
+            "subject_id": self.subject_id,
+            "timepoint_id": timepoint_id,
+            "days_from_bl": days_from_bl,
         }
 
         if masks is not None:
@@ -688,15 +707,15 @@ class TumorResponseSummary:
 
         if psp_result is not None:
             row["psp_classification"] = psp_result.get("classification")
-            row["psp_confidence"]     = psp_result.get("confidence")
-            row["psp_votes_psp"]      = psp_result.get("votes_psp")
-            row["psp_votes_tp"]       = psp_result.get("votes_tp")
+            row["psp_confidence"] = psp_result.get("confidence")
+            row["psp_votes_psp"] = psp_result.get("votes_psp")
+            row["psp_votes_tp"] = psp_result.get("votes_tp")
 
         # Flatten histogram rows: pivot by (region, stat) → one column each
         if histogram_rows:
             for hrow in histogram_rows:
                 region = hrow.get("region", "")
-                param  = hrow.get("param", "")
+                param = hrow.get("param", "")
                 prefix = f"{param}_{region}"
                 for k, v in hrow.items():
                     if k not in ("param", "units", "region"):
@@ -717,7 +736,8 @@ class TumorResponseSummary:
         if not self._rows:
             warnings.warn(
                 "TumorResponseSummary.save_csv: no rows to write.",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
             return outfile
 
@@ -738,8 +758,7 @@ class TumorResponseSummary:
                 writer.writerow({k: row.get(k, "") for k in all_keys})
 
         logger.info(
-            f"[TumorResponseSummary] {outfile}  "
-            f"({len(self._rows)} rows × {len(all_keys)} cols)"
+            f"[TumorResponseSummary] {outfile}  ({len(self._rows)} rows × {len(all_keys)} cols)"
         )
         return outfile
 
@@ -757,17 +776,13 @@ class TumorResponseSummary:
             if val is None or not np.isfinite(val):
                 continue
             summary.add_maps(
-                maps       = {param_name: np.array([val], dtype=np.float32)},
-                roi_mask   = None,
-                subject_id = self.subject_id,
-                session_id = row.get("timepoint_id", ""),
-                roi_label  = "ET",
+                maps={param_name: np.array([val], dtype=np.float32)},
+                roi_mask=None,
+                subject_id=self.subject_id,
+                session_id=row.get("timepoint_id", ""),
+                roi_label="ET",
             )
 
     def __repr__(self) -> str:
         n = len(self._rows)
-        return (
-            f"TumorResponseSummary("
-            f"subject={self.subject_id!r}, "
-            f"n_timepoints={n})"
-        )
+        return f"TumorResponseSummary(subject={self.subject_id!r}, n_timepoints={n})"
