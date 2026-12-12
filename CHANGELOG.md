@@ -88,6 +88,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   - Building the kernels takes about 2 s; a fit takes about 0.9 ms per voxel (about
     90 s for 100,000 voxels on one core).
   - `plot_noddi_signal` draws the reconstruction for the voxel's own fibre axis.
+- DCE with `SpatialInit` and a tissue ROI smaller than the volume failed with "cannot
+  reshape array": the Ktrans seed has one value per ROI voxel and was reshaped to the
+  whole volume. `DCE.run` now passes the ROI to `fit` (new `voxel_mask` argument of `fit`
+  and `estimate_kt_spatial`), and the seed is smoothed within the ROI, so voxels outside
+  it no longer pull it towards zero at the edge. Without a mask and with fewer rows than
+  voxels, the seed is used unsmoothed and a warning is logged. Fits of the whole volume
+  are unchanged. Examples 04 and 08 turn `SpatialInit` back on.
 
 ## [4.4.0] - 2026-12-11
 

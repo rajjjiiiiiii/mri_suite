@@ -65,6 +65,33 @@ def test_pipeline_recovers_ktrans_ve_on_3d_volume():
     assert "KtveCondMask" in res.maps
 
 
+def test_pipeline_spatial_init_with_a_partial_roi(tmp_path):
+    """Regression: SpatialInit with an ROI smaller than the volume failed to reshape."""
+    from mri_suite.core.io import ImageGeometry, save_nifti
+
+    dce, Kt, ve = _synthetic_dce("Standard")
+    roi = np.ones((2, 2, 1), bool)
+    roi[0, 0, 0] = False
+    roi_path = tmp_path / "roi.nii.gz"
+    save_nifti(
+        roi.astype(np.uint8),
+        roi_path,
+        geometry=ImageGeometry((1.0, 1.0, 1.0)),
+        provenance=False,
+        dtype=np.uint8,
+    )
+    from mri_suite.dce.classes import NIfTIMask
+
+    dce.params["ROI"].update(enabled=True, file=str(roi_path))
+    dce.ROI = NIfTIMask.from_file(str(roi_path))
+    dce.params["SpatialInit"]["enabled"] = True
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        res = dce.run()
+    np.testing.assert_allclose(res.maps["Kt"][roi], Kt[roi], rtol=1e-2)
+    np.testing.assert_allclose(res.maps["ve"][roi], ve[roi], rtol=1e-2)
+
+
 def test_pipeline_patlak_runs_without_kt_ve():
     dce, Kt, _ = _synthetic_dce("Patlak")
     with warnings.catch_warnings():

@@ -1486,8 +1486,6 @@ alternative when it is missing.
 **Known issues.**  Running every example on synthetic data found these bugs.
 They are not fixed yet; where there is a workaround, it is given.
 
-- DCE with `SpatialInit` and a tissue ROI smaller than the volume fails with a
-  reshape error.  Leave `SpatialInit` off when an ROI is set.
 - `run_aria_study` orders sessions by name as text, so `W16` comes before `W8`.
   Name sessions so that text order is time order (`W08`, `W16`).
 - `segment_rodent_brain(species="rat")` asks for ANTsPyNet before it reaches

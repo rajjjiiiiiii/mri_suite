@@ -147,10 +147,9 @@ params["MotionCorrection"]["enabled"] = True
 params["BolusDelay"]["enabled"]   = True
 params["BolusDelay"]["tau_max_s"] = 30.0
 
-# Spatial Ktrans initialisation (seeds p0 from AUC-ratio pre-estimate)
-# NOTE: currently left off: with an ROI smaller than the volume the seed map has one
-# value per ROI voxel and cannot be smoothed in 3-D (reshape error in fitting.py).
-params["SpatialInit"]["enabled"]         = False
+# Spatial Ktrans initialisation (seeds p0 from AUC-ratio pre-estimate, smoothed
+# within the tissue ROI)
+params["SpatialInit"]["enabled"]         = True
 params["SpatialInit"]["smooth_fwhm_vox"] = 2.0
 
 # Fit retry on failure (widens bounds once before writing NaN)
