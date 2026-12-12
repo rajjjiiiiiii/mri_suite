@@ -41,6 +41,22 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   `logging`, no longer edits `sys.path`, and uses `np.trapezoid`. Its first cell says how to
   run it.
 
+### Fixed
+
+- **`correct_bias_field` with the default `return_field=True` wrote the estimated bias
+  field, not the corrected image, to `corrected_image` (`<stem>_N4corrected.nii.gz`), and
+  returned no `bias_field`.** The file held values near 1 in place of the corrected
+  signal. ANTs returns either the corrected image or the field, never both, and the code
+  expected both. The corrected image is now the one ANTs returns, the same as with
+  `return_field=False`, and the field is written to `bias_field` (`<stem>_BiasField.nii.gz`)
+  from a second N4 run. **This changes the default output of `correct_bias_field` and of
+  the N4 step of `preprocess_dwi` (`intermediate_files["n4_t1w"]`)**: every default call
+  since the first release got the field; `return_field=False` was correct and is unchanged.
+  The regression suite does not cover N4, and no reference was regenerated.
+- The tutorial notebook's N4 section measured flatness along a line that crosses three
+  tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
+  a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+
 ## [4.4.0] - 2026-12-11
 
 A quality release: type checking, linting and a coverage floor in CI, large modules

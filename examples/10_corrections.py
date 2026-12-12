@@ -148,9 +148,10 @@ out_n4 = correct_bias_field(
     n_iterations  = [50, 50, 50, 50],   # 4 resolution levels, 50 iterations each
     shrink_factor = 4,            # downsample by 4× at coarsest level (faster)
     n_control_points = [4, 4, 4], # B-spline knot spacing; increase for stronger bias
-    return_field  = False,        # True would write the field in place of the corrected image
+    return_field  = True,         # also save the estimated bias field for QC
 )
 print(f"N4 corrected → {out_n4['corrected_image']}")
+print(f"Bias field   → {out_n4['bias_field']}")
 # QC: load the bias field — values should be smooth and near 1.0 everywhere.
 # Values outside [0.7, 1.3] suggest a failed correction (check mask or parameters).
 
