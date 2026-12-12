@@ -61,6 +61,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- DCE with `SpatialInit` and a tissue ROI smaller than the volume failed with "cannot
+  reshape array": the Ktrans seed has one value per ROI voxel and was reshaped to the
+  whole volume. `DCE.run` now passes the ROI to `fit` (new `voxel_mask` argument of `fit`
+  and `estimate_kt_spatial`), and the seed is smoothed within the ROI, so voxels outside
+  it no longer pull it towards zero at the edge. Without a mask and with fewer rows than
+  voxels, the seed is used unsmoothed and a warning is logged. Fits of the whole volume
+  are unchanged. Examples 04 and 08 turn `SpatialInit` back on.
 
 ## [4.4.0] - 2026-12-11
 
