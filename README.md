@@ -135,7 +135,11 @@ mri_suite/
 ```
 
 e.g. `from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1`.
-Top-level names (`from mri_suite import calculate_t1`) also work.  The pre-2.1
+Top-level names (`from mri_suite import calculate_t1`) also work.  Five large
+modules are packages split by task (`segmentation_ml`, `corrections_mri`,
+`study_summary`, `intracranial_tumor`, `dce.classes`); import from the module
+path as before, for example
+`from mri_suite.preprocessing.corrections_mri import correct_bias_field`.  The pre-2.1
 flat paths (`mri_suite.mapping.t1_t2_mapping`) and the 3.0 paths of modules
 that moved in 3.1 (`fieldmaps/`, `methods/` and `processing/` were split up;
 registration left `io/`) have been removed.  See "Upgrading" in the docs for
@@ -160,7 +164,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `mrs_mapping.py` | LCModel-style MRS basis fitting | NAA, Cr, Cho concentrations and ratios |
 | `synthetic_mri.py` | Analytical contrast synthesis from T1/T2/PD | SE, IR, FLAIR, STIR, GRE, bSSFP, DWI |
 | `aria_analysis.py` | ARIA-E and ARIA-H detection and grading | Lesion masks, grade, clinical action |
-| `corrections_mri.py` | 12 MRI corrections (N4, Gibbs, Rician bias, distortion, eddy, Dixon…) and the `preprocess_dwi` chain | Corrected NIfTI series |
+| `corrections_mri/` | 12 MRI corrections (N4, Gibbs, Rician bias, distortion, eddy, Dixon…) and the `preprocess_dwi` chain | Corrected NIfTI series |
 | `denoising.py` | MP-PCA (4-D) and non-local means (3-D) denoising, noise σ from background or two scans | Denoised series, σ map |
 | `normalization.py` | Z-score, percentile, reference-tissue, WhiteStripe and Nyúl–Udupa intensity normalization | Normalized weighted images, landmark models |
 | `spatial.py` | Resample, reorient, crop/pad, Otsu foreground mask, Laplacian phase unwrapping | Regridded images, masks, unwrapped phase |
@@ -170,7 +174,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `defacing.py` | Quickshear-style face removal before data sharing | Defaced image, removed-voxel mask |
 | `registration.py` | ANTs normalisation, longitudinal registration, atlas ROI extraction | Warped maps, composite transforms, ROI CSVs |
 | `atlas_registration.py` | `AtlasRegistration` workflow: register, warp maps, ROI table, bilateral merge, atlas to subject | ROI tables (CSV), warped maps and atlases |
-| `segmentation_ml.py` | ANTsPyNet pre-trained segmentation models | Brain mask, tissue labels, parcellations |
+| `segmentation_ml/` | 31 wrappers around ANTsPyNet pre-trained models (brain, tissue, lesion, structure, rodent and lung) | Brain mask, tissue labels, parcellations |
 | `species_params.py` | Physical constants for human / NHP / rodent | ASL, DCE, NODDI, N4 parameters |
 | `bids_output.py` | BIDS-compliant derivative output | BIDS NIfTIs + JSON sidecars |
 | `fmri_analysis.py` | Task GLM, resting-state (ALFF/fALFF, ReHo, seed FC), motion QC | Beta/t/Z maps, ALFF, ReHo, FD, DVARS |
@@ -188,11 +192,11 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 | `mrsi_mapping.py` | MRSI FID processing: apodisation, FFT, B0 referencing, metabolite integration | NAA/Cr/Cho maps, ratio maps, MRSIResult |
 | `uncertainty.py` | Bootstrap and Monte Carlo CIs for parameter maps, Gaussian error propagation | CI maps, bootstrap distributions, UncertaintyResult |
 | `longitudinal.py` | % change, Z-score, annualised rate, Jacobian determinant, ROI summary | Change maps, Z maps, fold/expansion masks, ROI table |
-| `intracranial_tumor.py` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics | Volumes, diameters, response category |
-| `study_summary.py` | `QuantSummary`: per-subject, per-ROI statistics from any module in one tidy CSV | Study CSV, CoV, ICC |
+| `intracranial_tumor/` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics | Volumes, diameters, response category |
+| `study_summary/` | `QuantSummary`: per-subject, per-ROI statistics from any module in one tidy CSV | Study CSV, CoV, ICC |
 | `dicom_bridge.py` | DICOM series reading, tag extraction, rescale, echo-time grouping, NIfTI write | Pixel stacks, acq-param dicts, TE-sorted volumes, NIfTI files |
 | `pipeline.py` | YAML cohort pipelines over a BIDS dataset, with resume and provenance | Per-step outputs, `pipeline_summary.tsv` |
-| `__main__.py` | `mri-suite` / `python -m mri_suite` command line (12 subcommands, including `run`) | Runs any module from the command line with NIfTI I/O |
+| `__main__.py` | `mri-suite` / `python -m mri_suite` command line (12 subcommands, including `run`; `-v`/`-q` set the log level) | Runs any module from the command line with NIfTI I/O |
 <!-- --8<-- [end:overview] -->
 
 ---
@@ -478,6 +482,7 @@ out = calculate_fwe_dti("sub01_DTI.nii.gz",
 # out keys: f_free, MD, FA, AD, RD (all free-water corrected)
 
 # NODDI — build dictionary once per protocol, reuse across subjects
+# (fiso / ficvf are currently unreliable; see Known issues)
 model = NODDIModel(n_odi=20, n_ficvf=20,
                    d_par=1.7e-3)   # 1.5e-3 NHP, 1.2e-3 rodent
 model.build(b_vals, b_vecs)
@@ -731,6 +736,7 @@ params = get_species_params("rodent", field_T=9.4)
 out = correct_bias_field("rat01_T2w.nii.gz",
                           shrink_factor=params["corrections"]["shrink_factor"],  # 2
                           n_iterations=[50, 50, 50, 50])
+# out["corrected_image"], out["bias_field"] (a flat field, ≈ 1 everywhere, means success)
 
 # Recommended DWI pipeline — runs in the correct order:
 # [MP-PCA] → Gibbs → Rician → N4(b=0) → B0 distortion (topup) → Eddy
@@ -1134,11 +1140,30 @@ Full details, including every fix that changes numerical results, are in
 
 ## Example scripts
 
-Example scripts in `examples/`.  Most read your own scans from `data/…`
-(set the paths at the top of each script); 30 and 32–36 build synthetic data
-and run as they are.  `notebooks/mri_suite_examples.ipynb` is a tutorial on synthetic
-data.  CI checks every call the examples and the notebook make against the
-current API (`tests/test_examples.py`), so they cannot silently fall behind.
+Example scripts in `examples/`.  Most read your own scans from `data/…`: set the
+paths and acquisition parameters at the top of each script.  Every example also
+runs on small synthetic data, with no scans needed:
+
+```bash
+uv run python examples/run_example.py 01            # one example (or several numbers)
+uv run python examples/run_example.py --all -j 4    # all of them, four at a time
+uv run python examples/run_example.py --list        # which examples need generated data
+```
+
+The runner works in a temporary folder.  For an example that reads `data/…`, the
+generator with the same name in `examples/demo/` (`demo/t1_t2_mapping.py` for
+`01_t1_t2_mapping.py`) first writes synthetic inputs with the file names and
+parameters the example expects.  Examples 30 and 32–36 build their own data.
+Example 11 needs ANTsPyNet and is skipped without it.  The examples set up
+`logging`, so the library's progress messages are shown.
+
+`notebooks/mri_suite_examples.ipynb` is a tutorial on synthetic data.  Open it
+with `uv sync --extra notebook` and `uv run jupyter lab`, or run it top to bottom
+with `uv run python notebooks/run_notebook.py`, which lists every cell that fails.
+
+CI runs every example and the notebook end to end, and `tests/test_examples.py`
+checks every call they make against the current API, so they cannot silently
+fall behind.
 
 | Script | Covers |
 |--------|--------|
@@ -1150,9 +1175,9 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 | `06_synthetic_mri.py` | All 8 contrasts, CNR optimisation, from_acquisition fitting |
 | `07_registration_bids.py` | SyN normalisation, atlas ROI CSV, longitudinal, BIDS |
 | `08_full_study_pipeline.py` | Multi-modal oncology study (DCE + DWI + NODDI + ASL) |
-| `09_aria_pipeline.py` | Cross-sectional, longitudinal, cohort ARIA + DL enhancement |
+| `09_aria_pipeline.py` | Cross-sectional, longitudinal and cohort ARIA (DL enhancement: example 11) |
 | `10_corrections.py` | All 12 corrections with when/why guidance |
-| `11_segmentation_ml.py` | All 14 ANTsPyNet functions + ARIA enhancement |
+| `11_segmentation_ml.py` | 17 ANTsPyNet wrappers (brain, tissue, WMH, hippocampus, parcellation, tumour, vessels, brain age, super-resolution, augmentation) + ARIA enhancement; needs ANTsPyNet |
 | `12_species_adaptation.py` | Human / NHP / rat / mouse parameter comparison |
 | `13_atlas_registration.py` | Atlas-based ROI extraction, bilateral merge, QuantSummary bridge |
 | `14_intracranial_tumor.py` | Tumour sub-regions, rCBV, pseudoprogression, RANO, growth kinetics |
@@ -1164,14 +1189,14 @@ current API (`tests/test_examples.py`), so they cannot silently fall behind.
 | `20_cardiac_mapping.py` | MOLLI / ShMOLLI T1, T2* fitting, ECV, AHA 16-segment bullseye |
 | `21_physiological_noise.py` | RETROICOR cardiac & respiratory phases, HRV, RVT, BOLD cleaning |
 | `22_tractography.py` | FACT & RK4 DTI tractography, tract FA profile, bundle statistics |
-| `23_phantom_qc.py` | ACR SNR / PIU / geometric accuracy / ghosting, NIST sphere T1/T2 |
+| `23_phantom_qc.py` | ACR SNR / PIU / geometric accuracy / ghosting, NIST sphere T1 (T2 works the same way), QC trend |
 | `24_mri_thermometry.py` | PRF-shift & T1-based ΔT maps, drift correction, CEM43 thermal dose |
 | `25_hyperpolarized_mri.py` | HP 13C Bloch-McConnell kPL fitting, AER, T1-relaxation correction |
 | `26_mrsi_mapping.py` | MRSI FID apodisation / FFT / B0-ref, metabolite integration, NAA/Cr/Cho maps |
 | `27_uncertainty.py` | Bootstrap & Monte Carlo CIs for T1/ECV maps, Gaussian error propagation |
 | `28_longitudinal.py` | % change, Z-score, annualised atrophy rate, Jacobian, ROI summary |
 | `29_dicom_bridge.py` | DICOM series reading, tag extraction, echo-time grouping, NIfTI conversion |
-| `30_cli_usage.py` | The `mri-suite` command line: subcommands, T1 and liver runs, logging, parallel fits, provenance (runs on synthetic data) |
+| `30_cli_usage.py` | The `mri-suite` command line: subcommands, T1 and liver runs, log levels (`-v`, `-vv`, `-q`), parallel fits, provenance (runs on synthetic data) |
 | `31_pdff_mapping.py` | PDFF: 3-point and multi-echo Dixon, magnitude multi-peak, complex multi-peak, IDEAL-T2*, bias corrections, CRLB, bootstrap CIs |
 | `32_cohort_pipeline.py` | YAML cohort pipeline over a BIDS dataset (dry run, run, resume, outputs) and parallel voxel fitting (runs on synthetic data) |
 | `33_denoising.py` | Noise σ (Rayleigh background, two-scan difference), MP-PCA denoising and σ map, Rician correction, `preprocess_dwi(run_denoise=True)`, non-local means (runs on synthetic data) |
@@ -1218,8 +1243,13 @@ save_nifti(t1_map, "out/sub-01_T1map.nii.gz", reference="sub-01_IR.nii.gz",
    so the installed metadata picks up the new version (plain `uv sync` keeps
    the old one, and drops extras not listed).
 
-**Development hooks:** `uv run pre-commit install` (ruff, notebook output
-stripping, and a guard against committing NIfTI/DICOM files).
+**Development hooks:** `uv run pre-commit install` runs ruff lint and ruff
+format, strips notebook outputs, and blocks committing NIfTI/DICOM files.
+Formatting depends on the ruff version, so CI and the hooks pin the same one
+(0.17.7); run `uvx ruff@0.17.7 format src tests` before pushing.  The commit
+that formatted the whole code base is listed in `.git-blame-ignore-revs`; run
+`git config blame.ignoreRevsFile .git-blame-ignore-revs` once so `git blame`
+skips it.
 <!-- --8<-- [end:versioning] -->
 
 ---
@@ -1229,17 +1259,32 @@ stripping, and a guard against committing NIfTI/DICOM files).
 
 ```bash
 uv sync --extra dev
-uv run pytest -q                      # full suite (~1,370 tests, about a minute)
-uv run pytest -q -m "not slow"        # skip the slow tests (full example runs)
+uv run pytest -q                      # full suite (~1,540 tests, about a minute and a half)
+uv run pytest -q -m "not slow"        # skip the 17 slow tests (full example runs)
 uv run pytest tests/test_denoising.py -v --tb=short   # one file, verbose
 ```
 
 Most tests check a known answer: data simulated with a known parameter map,
 noise level, field or motion, and the function must recover it.  Each
-module has its own test file (`tests/test_<area>.py`); the examples and the
-notebook are checked against the current API on every run
-(`tests/test_examples.py`), and the slow tests run the self-contained examples
-end to end.
+module has its own test file, named after it (`tests/test_dce_fitting.py`,
+`tests/test_relaxometry.py`, ...).  The examples and the notebook are checked
+against the current API on every run (`tests/test_examples.py`).
+
+A `RuntimeWarning` raised from `mri_suite` code (divide by zero, invalid value)
+fails the test that triggers it, so a degenerate input that is not handled
+shows up.  `tests/test_module_layout.py` keeps every source file under 1,500
+lines and every public name importable from its documented path.
+
+**CI** runs on every pull request; each check fails the build:
+
+| Job | What it checks |
+|---|---|
+| `lint` | `ruff check` and `ruff format --check` on `src` and `tests` (ruff 0.17.7), and `mypy` on all of `src/mri_suite` (no errors) |
+| `test` | The full suite on Ubuntu and macOS, Python 3.12 and 3.13, with a line-coverage floor of 74 % |
+| `examples` | Every example script on synthetic data, four at a time |
+| `notebook` | The tutorial notebook, top to bottom |
+| `docs` | `mkdocs build --strict`: broken links, missing README sections or bad docstrings fail |
+| `build` | The wheel, and on a tag, that its version matches the tag |
 
 ### Reference phantoms and regression data
 
@@ -1272,7 +1317,9 @@ expected failure with the reason, and the test reports when it starts passing.
 ### Test categories
 
 - **Physics formula verification** — SE signal, IR null, FLAIR TI, Buxton CBF,
-  Patlak linearisation, MTR formula, Dixon water/fat, Rician VST
+  Patlak linearisation, MTR formula, Dixon water/fat, Rician bias corrections
+- **Failure handling** — failed voxel fits stay NaN (or 0) and are counted in one
+  logged warning; degenerate radiomics masks give NaN, not an exception
 - **Model parameter recovery** — Tofts Ktrans/ve within 1–2% on noiseless data,
   DKI kurtosis, Patlak Ki/Vp, bSSFP SOS formula
 - **ARIA grading invariants** — all grade transitions, action thresholds,
@@ -1325,7 +1372,8 @@ expected failure with the reason, and the test reports when it starts passing.
   known field; defacing removes the face and never touches the brain, in any
   voxel orientation; saved registration transforms reproduce the registration
 - **CLI** — all 12 subcommand parsers accept correct args, `--outdir` defaults to `"output"`,
-  missing required args raise SystemExit, help lists all subcommands
+  missing required args raise SystemExit, help lists all subcommands, `-v`/`-q` set the
+  log level, logs go to stderr and results to stdout
 <!-- --8<-- [end:testing] -->
 
 ---
@@ -1351,10 +1399,10 @@ expected failure with the reason, and the test reports when it starts passing.
 
 | Extra | Packages | Enables |
 |-------|---------|---------|
-| `dl` | `tensorflow >= 2.12` (+ antspynet manually) | All 14 ANTsPyNet segmentation models |
+| `dl` | `tensorflow >= 2.12` (+ antspynet manually) | The 31 ANTsPyNet wrappers in `segmentation_ml` |
 | `accel` | `numba >= 0.60` | NODDI 3–5× speedup |
 | `notebook` | `jupyterlab >= 4.2`, `ipykernel`, `ipywidgets` | Jupyter notebook environment |
-| `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`, `nbstripout` | Testing, linting, commit hooks |
+| `dev` | `pytest >= 8.2`, `pytest-cov`, `ruff`, `mypy`, `pre-commit`, `nbstripout`, `nbclient` | Testing, type checking, linting, commit hooks, running the notebook |
 | `docs` | `mkdocs`, `mkdocs-material`, `mkdocstrings[python]` | Documentation site (`uv run mkdocs serve`) |
 
 ### Optional system tools
@@ -1376,6 +1424,7 @@ alternative when it is missing.
 - **Rodent segmentation:** Mouse models (`segment_rodent_brain`, `segment_mouse_parcellation`)
   use ANTsPyNet DevCCF-based weights; rat models are not available — the Otsu + morphological
   cleanup fallback is used for rat, with a `UserWarning` advising template-based segmentation.
+  The fallback still needs ANTsPyNet installed (see known issues below).
 - **pydce DICOM I/O:** Direct DICOM loading requires pydicom.
   The workflow is NIfTI-first; DICOM conversion with dcm2niix is recommended upstream.
 - **DCE Parker AIF:** validated for human brain at 3T only.
@@ -1428,6 +1477,30 @@ alternative when it is missing.
   magnitude, so the images must be phase-sensitive or polarity-restored.  On plain
   magnitude images it returns T1 = 0.  For magnitude Look-Locker data use
   `calculate_t1(..., model="ll")`.
+- **DCE motion correction and image-derived AIFs:** motion correction (on by
+  default) registers every frame to the first.  Across the bolus a small vessel's
+  contrast changes sharply, and the registration can move an IDIF mask off the
+  vessel and distort Cp(t).  Check the IDIF curve, or turn
+  `MotionCorrection` off for the run that reads it (example 04 does).
+
+**Known issues.**  Running every example on synthetic data found these bugs.
+They are not fixed yet; where there is a workaround, it is given.
+
+- **NODDI free-water fraction:** `calculate_noddi` reads all signal at
+  b ≥ 1500 s/mm² as free water, so `fiso` and `ficvf` come out at about 0.95 in
+  ordinary tissue.  Do not use NODDI maps for now.
+- `DCE(..., vfa="vfa.nii.gz")` raises `KeyError: 0` for a single NIfTI VFA file.
+  Read it and pass `VFAImage.from_array(...)` (example 04 does).
+- DCE with `SpatialInit` and a tissue ROI smaller than the volume fails with a
+  reshape error.  Leave `SpatialInit` off when an ROI is set.
+- `run_aria_study` orders sessions by name as text, so `W16` comes before `W8`.
+  Name sessions so that text order is time order (`W08`, `W16`).
+- `segment_rodent_brain(species="rat")` asks for ANTsPyNet before it reaches
+  the Otsu fallback.
+- `mri-suite run` has its own `-v` (debug) and no `-q`, unlike the other
+  subcommands.
+- `fit_aif` on a curve with NaN or infinite values fails inside SciPy with
+  "bounds should be a sequence containing finite real valued (min, max) pairs".
 <!-- --8<-- [end:limitations] -->
 
 ---
