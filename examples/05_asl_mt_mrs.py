@@ -63,9 +63,14 @@ Analysis notes
     use the T1w/T2w ratio or published species-specific normative values.
 """
 
+import logging
+import os
+
 import numpy as np
 import matplotlib.pyplot as plt
 
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # =============================================================================
 # PART A — ASL: Arterial Spin Labeling (CBF mapping)
@@ -334,6 +339,7 @@ ax.set_ylabel("Signal (a.u.)")
 ax.set_title("MRS Spectrum — LCModel Fit")
 ax.legend()
 fig.tight_layout()
+os.makedirs("./mrs/", exist_ok=True)
 fig.savefig("./mrs/spectrum_fit.png", dpi=150)
 plt.close(fig)
 

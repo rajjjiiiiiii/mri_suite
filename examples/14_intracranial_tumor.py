@@ -58,6 +58,7 @@ Analysis notes
     the same imaging features more likely indicate true progression.
 """
 
+import logging
 import os
 import numpy as np
 
@@ -76,6 +77,9 @@ from mri_suite.clinical.intracranial_tumor import (
 )
 from mri_suite.clinical.study_summary import QuantSummary
 from mri_suite.io.bids_output import BIDSWriter
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files
@@ -393,6 +397,7 @@ for r in all_hist_rows:
         import numpy as np_
         qsummary.add_maps(
             maps       = {r["param"]: np_.array([r["mean"]], dtype=np_.float32)},
+            roi_mask   = None,   # None = all finite non-zero voxels (here: the one value)
             subject_id = SUBJECT_ID,
             session_id = SESSION_ID,
             roi_label  = "ET",

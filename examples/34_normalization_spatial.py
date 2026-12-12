@@ -25,6 +25,7 @@ Notes
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 
@@ -48,6 +49,9 @@ from mri_suite.preprocessing.spatial import (
     reorient_image,
     resample_image,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 OUT = Path(tempfile.mkdtemp(prefix="mri_suite_ex34_"))
 rng = np.random.default_rng(34)

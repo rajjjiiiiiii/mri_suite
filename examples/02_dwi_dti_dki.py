@@ -62,6 +62,8 @@ Analysis notes
     fitting (see Example 10 for the full DWI preprocessing chain).
 """
 
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -75,11 +77,18 @@ from mri_suite.mapping.diffusion.dwi_mapping import (
     plot_dti_summary,
 )
 
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
+
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths
 # ─────────────────────────────────────────────────────────────────────────────
 
-DWI_IMAGE  = "data/sub01_DWI.nii.gz"
+# Each model needs a 4-D series whose length matches its b-value list, so ADC,
+# IVIM and DKI each read their own acquisition.
+DWI_IMAGE  = "data/sub01_DWI.nii.gz"       # b = 0, 500, 1000          (ADC)
+IVIM_IMAGE = "data/sub01_IVIM.nii.gz"      # b = 0 ... 1000, 9 values  (IVIM)
+DKI_IMAGE  = "data/sub01_DKI.nii.gz"       # b = 0 ... 3000, 5 values  (DKI)
 DTI_IMAGE  = "data/sub01_DTI.nii.gz"
 BVAL_FILE  = "data/sub01_DTI.bval"
 BVEC_FILE  = "data/sub01_DTI.bvec"
@@ -108,8 +117,10 @@ print("Mono-exponential ADC:")
 print(f"  Shape:  {out_adc['adc'].shape}")
 print(f"  Mean:   {out_adc['adc'][out_adc['adc']>0].mean()*1e3:.3f} ×10⁻³ mm²/s")
 
-# Diagnostic: signal vs b-value for one voxel
-fig, ax = check_fit(out_adc, x=64, y=80, z=5)
+# Diagnostic: signal vs b-value for one voxel.
+# On real data pick your own voxel; here we take the centre of the volume.
+x, y, z = (n // 2 for n in out_adc["adc"].shape)
+fig, ax = check_fit(out_adc, x=x, y=y, z=z)
 fig.savefig(f"{OUTDIR_DWI}/adc_voxel_fit.png", dpi=150)
 plt.close(fig)
 
@@ -131,7 +142,7 @@ plt.close(fig)
 b_vals_ivim = [0, 10, 20, 50, 100, 200, 400, 800, 1000]
 
 out_ivim = calculate_ivim(
-    DWI_IMAGE,
+    IVIM_IMAGE,
     b_vals       = b_vals_ivim,
     ivim_split_b = 200.0,    # b-value threshold separating Stage 1 from Stage 2
     d_max        = 4e-3,
@@ -145,7 +156,7 @@ print(f"  D* mean:  {out_ivim['D_star'][out_ivim['D_star']>0].mean()*1e3:.1f} ×
 print(f"  f mean:   {out_ivim['f'][out_ivim['f']>0].mean():.3f}")
 
 # IVIM curve overlay (signal + tissue-only component)
-fig, ax = check_fit(out_ivim, x=64, y=80, z=5)
+fig, ax = check_fit(out_ivim, x=x, y=y, z=z)
 fig.savefig(f"{OUTDIR_DWI}/ivim_voxel_fit.png", dpi=150)
 plt.close(fig)
 
@@ -205,7 +216,7 @@ plt.close(fig)
 b_vals_dki = [0, 500, 1000, 2000, 3000]   # must include b ≥ 2000 for K
 
 out_dki = calculate_dki(
-    DWI_IMAGE,
+    DKI_IMAGE,
     b_vals  = b_vals_dki,
     outdir  = OUTDIR_DKI,
     adc_max = 4e-3,

@@ -11,7 +11,7 @@ Sections
   2.  Options of each subcommand
   3.  T1 mapping from the CLI, and the same fit from Python
   4.  Liver R2* / iron (LIC) from the CLI
-  5.  Debug logging, parallel fitting and provenance
+  5.  Log levels (-v / -q), parallel fitting and provenance
   6.  Cohort pipelines: ``mri-suite run`` (see Example 32)
 
 Notes
@@ -19,9 +19,12 @@ Notes
   - ``mri-suite`` is installed as a console script; ``python -m mri_suite`` is
     the same program and works without the script on ``PATH``.
   - Every mapping subcommand takes ``--outdir DIR`` (default ``output``) and
-    ``-v/--verbose``, and writes ``provenance_<subcommand>.json`` to the
+    ``-v/--verbose`` and ``-q/--quiet``, and writes ``provenance_<subcommand>.json`` to the
     output folder: the suite version, git commit, every argument and a
     SHA-256 of each input file.
+  - Log level: WARNING by default, ``-v`` INFO, ``-vv`` DEBUG, ``-q`` errors
+    only, ``-qq`` critical only.  Logs go to stderr and results to stdout, so
+    ``mri-suite t1 ... > result.txt`` keeps the log off the file.
   - Voxel-wise fits run in parallel when ``MRI_SUITE_N_JOBS`` is set
     (``-1`` = all cores); results are identical to a serial run.
   - The CLI covers the common single-scan workflows.  Use the Python API for
@@ -39,6 +42,7 @@ Physics quick reference
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -52,15 +56,22 @@ from mri_suite.__main__ import build_parser
 from mri_suite.core.io import ImageGeometry, save_nifti
 from mri_suite.mapping.relaxometry.t1_t2_mapping import calculate_t1
 
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
-def cli(*args: str, env: dict | None = None) -> str:
-    """Run ``python -m mri_suite ARGS`` and return its output."""
+
+def cli(*args: str, env: dict | None = None, show_stderr: bool = False) -> str:
+    """Run ``python -m mri_suite ARGS`` and return its stdout (the results)."""
     cmd = [sys.executable, "-m", "mri_suite", *args]
     print("$ mri-suite " + " ".join(args))
     done = subprocess.run(
         cmd, capture_output=True, text=True, env={**os.environ, **(env or {})}, check=True
     )
     print(done.stdout.rstrip())
+    if show_stderr:  # log records go to stderr
+        print(f"[stderr, {len(done.stderr.splitlines())} lines]")
+        ours = [ln for ln in done.stderr.splitlines() if " mri_suite" in ln]
+        print("\n".join(ln[:150] for ln in ours[:4]))
     return done.stdout
 
 
@@ -149,9 +160,16 @@ cli(
 # 5. Logging, parallel fits, provenance
 # ---------------------------------------------------------------------------
 print("\n" + "=" * 70)
-print("5. Debug logging, parallel fitting, provenance")
+print("5. Log levels, parallel fitting, provenance")
 print("=" * 70)
-# -v / --verbose switches on DEBUG logging (written to stderr).
+# Log records go to stderr, results to stdout.  Default level: WARNING.
+#   -v  INFO     -vv  DEBUG     -q  errors only     -qq  critical only
+t1_args = (
+    "t1", str(ir_path), "--model", "ir4",
+    "--acq-params", json.dumps({"ti": ti_ms}),
+)
+for flag in ("-q", "-v", "-vv"):
+    cli(*t1_args, flag, "--outdir", str(work / f"t1_log{flag}"), show_stderr=True)
 # MRI_SUITE_N_JOBS=-1 fits voxels on every core; same results as serial.
 cli(
     "t1", str(ir_path), "--model", "ir4",

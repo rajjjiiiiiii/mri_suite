@@ -71,6 +71,7 @@ Analysis notes
 from __future__ import annotations
 
 import json
+import logging
 import os
 import warnings
 from pathlib import Path
@@ -88,9 +89,13 @@ from mri_suite.simulation.synthetic_mri import SyntheticMRI
 from mri_suite.registration.registration import register_to_template, apply_transform, extract_atlas_rois
 from mri_suite.io.bids_output import BIDSWriter
 
-from mri_suite.dce import DCE, init_params, get_relaxivity, StudySummary
+from mri_suite.dce import DCE, VFAImage, init_params, get_relaxivity, StudySummary
+from mri_suite.dce.io import read_image
 from mri_suite.dce.qc import check_t1_map, erode_roi_mask
 from mri_suite.dce.aif_fitting import fit_aif
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -113,6 +118,7 @@ PCASL_PLD_S   = 1.8
 PCASL_TAU_S   = 1.8
 DCE_FLIP_DEG  = [2, 5, 10, 15, 20]
 DCE_TR_MS     = 4.2
+DCE_FRAME_S   = 3.0   # temporal resolution of the DCE series (s)
 RELAXIVITY    = get_relaxivity("Gd-DTPA", field_T=3.0)
 
 # NODDI model — build once, reuse for all subjects
@@ -218,13 +224,21 @@ def run_subject_session(
     params["B1Correction"]["file"]        = paths["b1map"]
     params["T1QC"]["enabled"]             = True
     params["MotionCorrection"]["enabled"] = True
-    params["SpatialInit"]["enabled"]      = True
+    # SpatialInit needs the whole volume; it fails when an ROI restricts the fit to a few voxels.
+    params["SpatialInit"]["enabled"]      = False
     params["ROIErosion"]["enabled"]       = True
     params["ROI"]["enabled"]              = True
     params["ROI"]["file"]                 = paths["roi_tumor"]
     params["ExchangeAnnotation"]["enabled"] = True
 
-    dce    = DCE(paths["dce"], vfa=paths["vfa"], params=params)
+    # NIfTI frame duration is not stored in the file: give it explicitly (seconds).
+    params["FrameDuration"] = DCE_FRAME_S
+
+    # Build the VFA series from the array so the flip angles are explicit.
+    vfa_arr, _ = read_image(paths["vfa"])
+    vfa = VFAImage.from_array(vfa_arr, TR=DCE_TR_MS, FlipAngle=DCE_FLIP_DEG)
+
+    dce    = DCE(paths["dce"], vfa=vfa, params=params)
     result = dce.run(
         contrast_tp  = 4,
         iaugcbn_bins = [(0, 30), (30, 60), (60, 90)],

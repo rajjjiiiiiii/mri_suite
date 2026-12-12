@@ -92,6 +92,7 @@ Expected outputs
 
 from __future__ import annotations
 
+import logging
 import os
 import numpy as np
 import matplotlib
@@ -113,6 +114,9 @@ from mri_suite.analysis.tractography import (
     Tractogram,
 )
 from mri_suite.clinical.study_summary import QuantSummary
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files

@@ -65,11 +65,16 @@ would produce at those acquisition parameters, so they can be used for:
   - Rapid generation of all clinical contrasts from a single qMRI acquisition
 """
 
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.gridspec as gridspec
 
 from mri_suite.simulation.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths
@@ -166,11 +171,13 @@ bssfp = syn.synthesise("bSSFP", TR=4.0, FA=50.0)
 # Useful for checking that synthesised DWI contrast matches acquired DWI.
 
 if syn.ADC is not None:
-    dwi_b0    = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=0)
-    dwi_b1000 = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=1000.0)
-    dwi_b2000 = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=2000.0)
+    # normalise=False keeps the three b-values on one scale; by default each image
+    # is rescaled to its own maximum, which would hide the signal decay.
+    dwi_b0    = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=0,      normalise=False)
+    dwi_b1000 = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=1000.0, normalise=False)
+    dwi_b2000 = syn.synthesise("DWI", TR=5000.0, TE=80.0, b=2000.0, normalise=False)
     adc_synth = -np.log(np.where(dwi_b0 > 1, dwi_b1000/dwi_b0, 1e-9)) / 1000.0
-    print(f"\nSynthetic ADC mean: {adc_synth[adc_synth>0].mean()*1e3:.3f} ×10⁻³ mm²/s")
+    print(f"\nSynthetic ADC mean: {adc_synth[dwi_b0 > 1].mean()*1e3:.3f} ×10⁻³ mm²/s")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

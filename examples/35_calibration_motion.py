@@ -25,6 +25,7 @@ Notes
 from __future__ import annotations
 
 import json
+import logging
 import tempfile
 from pathlib import Path
 
@@ -44,6 +45,9 @@ from mri_suite.preprocessing.motion import (
     rotate_bvecs,
 )
 from mri_suite.qc.phantom_qc import NIST_T1_REFERENCE_3T_MS
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 OUT = Path(tempfile.mkdtemp(prefix="mri_suite_ex35_"))
 rng = np.random.default_rng(35)

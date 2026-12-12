@@ -76,6 +76,8 @@ Analysis notes
     inhomogeneity effects; always report the lock frequency alongside T1rho values.
 """
 
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -86,6 +88,9 @@ from mri_suite.mapping.relaxometry.t1_t2_mapping import (
     calculate_t2rho,
     check_fit,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — edit these to match your data
@@ -125,7 +130,9 @@ print(f"  Range:   {out_ir4['t1'][out_ir4['t1']>0].min():.0f} – "
 print(f"  Mean:    {out_ir4['t1'][out_ir4['t1']>0].mean():.0f} ms")
 
 # Inspect the fit at a specific voxel (useful for QC)
-fig, ax = check_fit(out_ir4, x=64, y=80, z=10)
+# Pick your own voxel on real data; here we take the centre of the volume.
+x, y, z = (n // 2 for n in out_ir4["t1"].shape)
+fig, ax = check_fit(out_ir4, x=x, y=y, z=z)
 fig.savefig(f"{OUTDIR}/voxel_fit_ir4.png", dpi=150)
 plt.close(fig)
 
@@ -283,7 +290,7 @@ print(f"  Mean MWF: {out_t2me['mwf'][out_t2me['mwf']>0].mean():.3f}")
 print(f"  Mean IEWF:{out_t2me['iewf'][out_t2me['iewf']>0].mean():.3f}")
 
 # T2 spectrum plot for one voxel
-fig, (ax_echo, ax_spec) = check_fit(out_t2me, x=64, y=80, z=10)
+fig, (ax_echo, ax_spec) = check_fit(out_t2me, x=x, y=y, z=z)
 fig.savefig(f"{OUTDIR}/voxel_t2spectrum.png", dpi=150)
 plt.close(fig)
 

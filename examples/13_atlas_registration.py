@@ -66,6 +66,7 @@ Download guidance is available from AtlasManager:
     AtlasManager().print_download_guide()
 """
 
+import logging
 import os
 import numpy as np
 import ants
@@ -81,6 +82,9 @@ from mri_suite.registration.atlas_registration import (
     JHU_WM_LABELS,
 )
 from mri_suite.clinical.study_summary import QuantSummary
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files before running
@@ -282,8 +286,8 @@ for sub_id, sess_id, t1w_path in subjects:
     )
     # Run the full pipeline in one call
     result = ar_sub.run(
-        param_maps        = {k: f"data/{sub_id}_ses-{sess_id}_{k}.nii.gz"
-                              for k in PARAM_MAPS},
+        param_maps        = {k: v.replace("sub01", sub_id)
+                              for k, v in PARAM_MAPS.items()},
         type_of_transform = "SyN",
         moving_mask       = f"data/{sub_id}_ses-{sess_id}_brain_mask.nii.gz",
         stats             = ["mean", "std"],

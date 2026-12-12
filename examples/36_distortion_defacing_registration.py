@@ -24,6 +24,7 @@ Notes
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 
@@ -37,6 +38,9 @@ from mri_suite.preprocessing.distortion import (
     correct_distortion_syn,
 )
 from mri_suite.registration.registration import apply_transform, register_to_template
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 OUT = Path(tempfile.mkdtemp(prefix="mri_suite_ex36_"))
 TRT = 0.05                                  # TotalReadoutTime, s

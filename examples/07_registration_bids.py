@@ -57,6 +57,7 @@ Analysis notes
 """
 
 import json
+import logging
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
@@ -69,6 +70,9 @@ from mri_suite.registration.registration import (
     warp_maps,
 )
 from mri_suite.io.bids_output import BIDSWriter, BIDS_SUFFIX_MAP
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths
@@ -113,7 +117,7 @@ reg_result = register_to_template(
     moving_image       = T1W_BL,
     template           = TEMPLATE,
     outdir             = OUTDIR_REG,
-    subject_id         = f"sub-{SUBJECT_ID}",
+    subject_id         = SUBJECT_ID,
     space_label        = "MNI152",
     type_of_transform  = "SyN",       # deformable; use 'Affine' for body
     moving_mask        = BRAIN_MASK,  # brain mask improves SyN robustness
@@ -151,7 +155,7 @@ for img_path, suffix in parameter_maps.items():
         reference     = TEMPLATE,
         outdir        = OUTDIR_REG,
         interpolation = "linear",
-        subject_id    = f"sub-{SUBJECT_ID}",
+        subject_id    = SUBJECT_ID,
         suffix        = f"_{suffix}",
     )
     warped_paths[suffix] = out_path
@@ -214,7 +218,7 @@ long_result = register_longitudinal(
     baseline_image    = T1W_BL,
     followup_image    = T1W_FU,
     outdir            = OUTDIR_LONG,
-    subject_id        = f"sub-{SUBJECT_ID}",
+    subject_id        = SUBJECT_ID,
     timepoint_labels  = ("BL", "FU"),
     type_of_transform = "Rigid",
 )
@@ -234,7 +238,7 @@ for img_path, suffix in fu_params.items():
         transform     = long_result["transform"],
         reference     = T1W_BL,          # baseline is the reference space
         outdir        = OUTDIR_LONG,
-        subject_id    = f"sub-{SUBJECT_ID}",
+        subject_id    = SUBJECT_ID,
         suffix        = f"_ses-FU_{suffix}_reg-to-BL",
     )
 
@@ -257,7 +261,7 @@ for sub_id, t1w_path in subjects:
         moving_image      = t1w_path,
         template          = TEMPLATE,
         outdir            = f"./registered/sub-{sub_id}/",
-        subject_id        = f"sub-{sub_id}",
+        subject_id        = sub_id,
         space_label       = "MNI152",
         type_of_transform = "SyN",
     )
@@ -269,7 +273,7 @@ for sub_id, t1w_path in subjects:
         transform  = r["composite_transform"],
         reference  = TEMPLATE,
         outdir     = f"./registered/sub-{sub_id}/",
-        subject_id = f"sub-{sub_id}",
+        subject_id = sub_id,
         suffix     = "_Ktmap_MNI",
     )
 

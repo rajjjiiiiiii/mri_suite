@@ -57,6 +57,8 @@ Analysis notes
 
 from __future__ import annotations
 
+import logging
+import zlib
 import os
 import numpy as np
 import matplotlib.pyplot as plt
@@ -83,6 +85,9 @@ from mri_suite.analysis.fmri_analysis import (
 )
 from mri_suite.clinical.study_summary import QuantSummary
 from mri_suite.io.bids_output import BIDSWriter
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files
@@ -206,14 +211,15 @@ preprocessor = BOLDPreprocessor(
 preproc_out = preprocessor.run()
 
 clean_bold = preproc_out["clean_bold"]   # (x, y, z, T_clean) filtered array
-scrub_info = preproc_out["scrub"]
-n_censored = scrub_info["n_censored"]
+keep_mask  = preproc_out["scrub_mask"]       # True for volumes that were kept
+censored_idx = np.where(~keep_mask)[0]
+n_censored = len(censored_idx)
 n_vols     = clean_bold.shape[3]
 
 print(f"\n  After preprocessing:")
 print(f"    Volumes censored:  {n_censored}")
 print(f"    Remaining volumes: {n_vols}")
-print(f"    Censored indices:  {scrub_info['censored_idx'][:10]}{'…' if n_censored > 10 else ''}")
+print(f"    Censored indices:  {censored_idx[:10]}{'…' if n_censored > 10 else ''}")
 if n_censored / (n_vols + n_censored) > 0.30:
     print("  ⚠ > 30% volumes censored — consider excluding this subject.")
 
@@ -239,8 +245,18 @@ print("=" * 60)
 # fALFF (dimensionless): ALFF / total spectral power — corrects for global
 #        non-neuronal amplitude differences between subjects/sessions
 
-# Use the regression output (before bandpass) from the preprocessor internals
-regressed_bold = preproc_out.get("regressed_bold", clean_bold)
+# Run the same preprocessing again with the bandpass step switched off.
+regressed_bold = BOLDPreprocessor(
+    bold_image  = RS_BOLD,
+    tr_s        = TR_S,
+    outdir      = os.path.join(OUTDIR, "preproc_nofilter"),
+    wm_mask     = WM_MK,
+    csf_mask    = CSF_MK,
+    brain_mask  = BRAIN_MK,
+    do_filter   = False,
+    fd_thresh   = FD_THRESHOLD_MM,
+    dvars_thresh = DVARS_THRESHOLD,
+).run()["clean_bold"]
 
 alff_out = compute_alff(regressed_bold, tr_s=TR_S, mask=brain_mask,
                          low_hz=0.01, high_hz=0.10)
@@ -342,7 +358,7 @@ print("6. Task GLM — motor localiser (button press)")
 print("=" * 60)
 
 # Event-related design: right-hand and left-hand button presses interleaved.
-# 30 events per condition, 2 s duration, pseudo-random ISI 4–8 s.
+# Up to 30 events per condition (those that fit in the run), 2 s duration, pseudo-random ISI 4–8 s.
 # TR = 2 s, 180 volumes = 6 minutes.
 #
 # The GLM regresses the HRF-convolved boxcar against the observed BOLD.
@@ -355,6 +371,8 @@ rng = np.random.default_rng(42)
 events = []
 t_cursor = 6.0
 for trial in range(60):
+    if t_cursor + 2.0 > 180 * TR_S:           # keep every event inside the run
+        break
     cond = "right_hand" if trial % 2 == 0 else "left_hand"
     events.append({"onset_s": t_cursor, "duration_s": 2.0, "condition": cond})
     t_cursor += 2.0 + rng.uniform(4.0, 8.0)   # ITI: 4–8 s jitter
@@ -365,11 +383,14 @@ print(f"\n  Event list: {len(events)} trials  "
 print(f"  Last event onset: {events[-1]['onset_s']:.1f} s  "
       f"(run duration: {180 * TR_S:.0f} s)")
 
+# Motion parameters must come from the task run itself (not from the resting-state run).
+task_motion = estimate_motion(TASK_BOLD, outdir=os.path.join(OUTDIR, "qc_task"))
+
 glm_out = glm_first_level(
     bold_image  = TASK_BOLD,
     events      = events,
     tr_s        = TR_S,
-    confounds   = motion_out["motion_params"],   # 6 motion params as confounds
+    confounds   = task_motion["motion_params"],   # 6 motion params as confounds
     mask        = brain_mask,
     ar1_whiten  = True,
     outdir      = os.path.join(OUTDIR, "task_glm"),
@@ -526,7 +547,7 @@ for subj in cohort:
         #
         # For the skeleton we simulate with random data:
         sim_shape = (20, 20, 20)
-        rng_s = np.random.default_rng(hash((sub_id, ses_id)) % (2**32))
+        rng_s = np.random.default_rng(zlib.crc32(f"{sub_id}/{ses_id}".encode()))
         sim_mask = np.ones(sim_shape, dtype=bool)
 
         sim_result = {
