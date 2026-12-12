@@ -11,9 +11,12 @@ from __future__ import annotations
 import numpy as np
 from scipy import ndimage
 
-from .common import SHAPE, add_noise, rng, tissue_maps, write_nifti
+from .common import add_noise, rng, tissue_maps, write_nifti
 
 TIMEOUT = 300
+# SyN needs a few more slices than the default 24 x 24 x 8 volume: on it, ANTs
+# registration sometimes fails with "error code 1" (seen on Linux CI).
+SHAPE = (32, 32, 16)
 
 SUBJECTS = {"sub01": (1, 0, 0), "sub02": (0, 1, 0), "sub03": (-1, 0, 1)}  # voxel shifts
 
