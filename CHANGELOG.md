@@ -13,7 +13,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
-Numerical outputs of existing functions are unchanged, with two exceptions, shown in
+## [4.4.0] - 2026-12-11
+
+A quality release: type checking, linting and a coverage floor in CI, large modules
+split into packages, failed fits reported, and a new log-level option on the command
+line. Numerical outputs of existing functions are unchanged, with two exceptions, shown in
 bold: `calculate_fwe_dti` for voxels whose b=0 signal is not finite (under "Fixed"), and
 four `shape_features` values for masks of one voxel or collinear voxels (under
 "Changed"). The regression suite passes against the stored references, which were not
@@ -970,7 +974,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.3.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.4.0...HEAD
+[4.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.0.0...v4.1.0
