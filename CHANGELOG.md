@@ -35,6 +35,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   zero errors (it was 218). `core.io.load_image` has typed overloads, so
   `with_geometry=True` returns `(array, geometry)` to the type checker.
 
+- A coverage floor: `[tool.coverage.report] fail_under = 74` in `pyproject.toml`
+  (measured line coverage of `src/mri_suite` was 74.1 %). The CI `test` job fails if
+  coverage drops below it.
+
 ### Changed
 
 - Four large modules are now packages, split by task. Every name still imports from
