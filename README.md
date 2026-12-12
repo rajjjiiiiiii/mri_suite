@@ -1489,8 +1489,6 @@ They are not fixed yet; where there is a workaround, it is given.
 - **NODDI free-water fraction:** `calculate_noddi` reads all signal at
   b ≥ 1500 s/mm² as free water, so `fiso` and `ficvf` come out at about 0.95 in
   ordinary tissue.  Do not use NODDI maps for now.
-- `DCE(..., vfa="vfa.nii.gz")` raises `KeyError: 0` for a single NIfTI VFA file.
-  Read it and pass `VFAImage.from_array(...)` (example 04 does).
 - DCE with `SpatialInit` and a tissue ROI smaller than the volume fails with a
   reshape error.  Leave `SpatialInit` off when an ROI is set.
 - `run_aria_study` orders sessions by name as text, so `W16` comes before `W8`.
