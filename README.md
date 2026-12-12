@@ -154,7 +154,7 @@ spacing, origin *and* orientation.  Functions that take only NumPy arrays
 |--------|-------------|-------------|
 | `t1_t2_mapping.py` | T1, T2, T1ρ, T2ρ relaxometry (10 models) | T1/T2 maps (ms), MWF, IEWF |
 | `dwi_mapping.py` | ADC, IVIM, DTI, DKI, FWE-DTI | MD, FA, AD, RD, ficvf, ODI, K |
-| `noddi_mapping.py` | NODDI AMICo-style dictionary fitting | ficvf, ODI, fiso |
+| `noddi_mapping.py` | NODDI, AMICO-style: ficvf, ODI and free water fitted together per voxel, fibre axis from a tensor fit | ficvf, ODI, fiso, fibre axis |
 | `dce/` | Full DCE-MRI pharmacokinetic pipeline | Ktrans, ve, kep, vp, IAUGCBN |
 | `asl_mapping.py` | pCASL, PASL, multi-TI CBF mapping | CBF map (mL/100g/min), ATT |
 | `dsc_mapping.py` | DSC perfusion: ΔR2\*, automatic AIF, SVD deconvolution | CBF, CBV, MTT maps |
@@ -481,14 +481,14 @@ out = calculate_fwe_dti("sub01_DTI.nii.gz",
                          b_vals=b_vals, b_vecs=b_vecs, d_free=3.0e-3)
 # out keys: f_free, MD, FA, AD, RD (all free-water corrected)
 
-# NODDI — build dictionary once per protocol, reuse across subjects
-# (fiso / ficvf are currently unreliable; see Known issues)
+# NODDI — build the kernels once per protocol, reuse across subjects
 model = NODDIModel(n_odi=20, n_ficvf=20,
                    d_par=1.7e-3)   # 1.5e-3 NHP, 1.2e-3 rodent
 model.build(b_vals, b_vecs)
 out = calculate_noddi("sub01_NODDI.nii.gz",
                       b_vals=b_vals, b_vecs=b_vecs, model=model)
-# out keys: ficvf, ODI, fiso
+# out keys: ficvf, ODI, fiso, fibre_dir (fibre axis per voxel, from a tensor fit)
+# model.predict(ficvf, odi, fiso, fibre_dir) gives the model signal, e.g. to simulate data
 ```
 
 ---
@@ -1486,15 +1486,6 @@ alternative when it is missing.
 **Known issues.**  Running every example on synthetic data found these bugs.
 They are not fixed yet; where there is a workaround, it is given.
 
-- **NODDI free-water fraction:** `calculate_noddi` reads all signal at
-  b ≥ 1500 s/mm² as free water, so `fiso` and `ficvf` come out at about 0.95 in
-  ordinary tissue.  Do not use NODDI maps for now.
-- `DCE(..., vfa="vfa.nii.gz")` raises `KeyError: 0` for a single NIfTI VFA file.
-  Read it and pass `VFAImage.from_array(...)` (example 04 does).
-- DCE with `SpatialInit` and a tissue ROI smaller than the volume fails with a
-  reshape error.  Leave `SpatialInit` off when an ROI is set.
-- `run_aria_study` orders sessions by name as text, so `W16` comes before `W8`.
-  Name sessions so that text order is time order (`W08`, `W16`).
 - `mri-suite run` has its own `-v` (debug) and no `-q`, unlike the other
   subcommands.
 - `fit_aif` on a curve with NaN or infinite values fails inside SciPy with

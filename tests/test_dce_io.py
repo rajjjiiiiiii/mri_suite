@@ -19,6 +19,51 @@ def test_tr_and_t1_units_normalised_to_seconds():
     assert _t1_seconds(1.4) == pytest.approx(1.4)
 
 
+def _write_vfa(path, flip_angles, sidecar_angles, tr_ms=5.0, t1_ms=1200.0, m0=1000.0):
+    """A 4-D SPGR VFA series with known T1, and its JSON sidecar."""
+    import json
+
+    from mri_suite.core.io import ImageGeometry, save_nifti
+
+    a = np.deg2rad(np.asarray(flip_angles, float))
+    e1 = np.exp(-tr_ms / t1_ms)
+    sig = m0 * np.sin(a) * (1 - e1) / (1 - e1 * np.cos(a))
+    save_nifti(
+        np.tile(sig, (3, 3, 2, 1)).astype(np.float32),
+        path,
+        geometry=ImageGeometry((1.0, 1.0, 1.0)),
+        provenance=False,
+    )
+    side = {"RepetitionTime": tr_ms}
+    if sidecar_angles is not None:
+        side["FlipAngle"] = sidecar_angles
+    path.with_suffix("").with_suffix(".json").write_text(json.dumps(side))
+
+
+def test_vfa_from_a_single_nifti_reads_flip_angles_from_its_sidecar(tmp_path):
+    """Regression: a 4-D NIfTI gives one dict header, which raised KeyError: 0."""
+    from mri_suite.dce.classes import VFAImage
+
+    angles = [2, 5, 10, 15, 20]
+    path = tmp_path / "vfa.nii.gz"
+    _write_vfa(path, angles, angles)
+    vfa = VFAImage.from_file(str(path))
+    np.testing.assert_allclose(vfa.FlipAngle, angles)
+    assert vfa.TR == pytest.approx(0.005)
+    r1 = vfa.convert().R1
+    np.testing.assert_allclose(1.0 / r1, 1.2, rtol=1e-3)  # T1 = 1200 ms everywhere
+
+
+def test_vfa_from_a_single_nifti_without_angles_asks_for_them(tmp_path):
+    from mri_suite.dce.classes import VFAImage
+
+    path = tmp_path / "vfa.nii.gz"
+    _write_vfa(path, [2, 5, 10, 15], None)
+    with pytest.raises(ValueError, match="4 volumes"):
+        VFAImage.from_file(str(path))
+    assert VFAImage.from_file(str(path), FlipAngle=[2, 5, 10, 15]).TR == pytest.approx(0.005)
+
+
 def test_acquisition_time_parsing():
     from mri_suite.dce.classes import _acq_time_seconds
 

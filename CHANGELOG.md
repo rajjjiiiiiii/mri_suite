@@ -61,6 +61,46 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- `DCE(..., vfa="vfa.nii.gz")` and `VFAImage.from_file` raised `KeyError: 0` for a
+  single 4-D NIfTI VFA file: its header is one dict (the JSON sidecar), not a list. The
+  flip angles now come from a sidecar `FlipAngle` list with one value per volume, or from
+  the `FlipAngle` argument; without either, a `ValueError` says what is missing. DICOM
+  series and lists of files are read as before. Example 04 passes the VFA file again.
+- **`calculate_noddi` gave `fiso` = 0.95 and `ficvf` ≈ 0.95 in ordinary tissue, so its
+  maps were not usable.** Two faults: free water was estimated first, as all signal at
+  b ≥ 1500 s/mm² divided by the ball signal (which is near zero there), so it hit the
+  0.95 clip; and the dictionary atoms were averaged over six fixed fibre orientations, so
+  they did not match a voxel's anisotropic signal. The fit now takes each voxel's fibre
+  axis from a diffusion tensor fit, evaluates the atoms for that axis, adds a free-water
+  column, and solves for all three fractions at once (as in AMICO, Daducci et al. 2015).
+  The Watson-dispersed signals are computed by quadrature and tabulated per shell against
+  the gradient-to-fibre angle.
+  **This changes every `ficvf`, `ODI` and `fiso` map.** On simulated voxels with known
+  values the fit now recovers all three to within 0.015 without noise (before: 0.95, 0.97
+  and 0.95 whatever the truth). With noise, `fiso` of dispersed tissue is the least
+  certain of the three: in example 03's synthetic grey matter (true fiso 0.10, ODI 0.62,
+  SNR about 125) it reads 0.00, while white matter reads 0.62 / 0.18 / 0.03 for a truth of
+  0.62 / 0.18 / 0.05. No regression reference covers NODDI.
+  - `calculate_noddi` also returns `fibre_dir`, the axis used per voxel.
+  - `NODDIModel.predict(ficvf, odi, fiso, fibre_dir)` gives the model signal, and
+    `NODDIModel.atoms(fibre_dir)` the voxel's dictionary. `model.dictionary` keeps its
+    shape (orientation-averaged atoms) but is no longer used by the fit.
+  - Building the kernels takes about 2 s; a fit takes about 0.9 ms per voxel (about
+    90 s for 100,000 voxels on one core).
+  - `plot_noddi_signal` draws the reconstruction for the voxel's own fibre axis.
+- DCE with `SpatialInit` and a tissue ROI smaller than the volume failed with "cannot
+  reshape array": the Ktrans seed has one value per ROI voxel and was reshaped to the
+  whole volume. `DCE.run` now passes the ROI to `fit` (new `voxel_mask` argument of `fit`
+  and `estimate_kt_spatial`), and the seed is smoothed within the ROI, so voxels outside
+  it no longer pull it towards zero at the edge. Without a mask and with fewer rows than
+  voxels, the seed is used unsmoothed and a warning is logged. Fits of the whole volume
+  are unchanged. Examples 04 and 08 turn `SpatialInit` back on.
+- **`run_aria_study` ran sessions in text order of their names, so `W16` came before
+  `W8` and each was compared with the wrong earlier scan.** Numbers in session names
+  are now compared by value (`BL, W4, W8, W16`; `ses-2` before `ses-10`), and text
+  case-insensitively. This changes the longitudinal ARIA results (new lesions and
+  microbleeds against the previous session) of any cohort whose session names have
+  numbers of different lengths; other cohorts are unchanged.
 - `segment_rodent_brain(species="rat")` required ANTsPyNet before it reached its Otsu
   fallback, so the rat path, which uses no deep-learning model, failed without it. Only
   the mouse path now needs ANTsPyNet. Two of its warning messages had `stacklevel=2`
