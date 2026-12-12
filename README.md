@@ -1118,6 +1118,7 @@ Full details, including every fix that changes numerical results, are in
 
 | Release | Highlights |
 |---------|-----------|
+| **4.4** | Quality release. Failed per-voxel fits are reported, `-q` and repeatable `-v` set the command-line log level, and library `print` calls became logging (**`-v` now means INFO, not DEBUG**). Large modules are packages with unchanged import paths. CI runs mypy, ruff format and a coverage floor. **Two edge cases change numerically:** `calculate_fwe_dti` skips voxels with a non-finite b=0 signal, and `shape_features` gives NaN axis features for one-voxel and collinear masks. |
 | **4.3** | Opt-in batched solver (`solver="batched"`) for ADC fits, about 60× faster than `curve_fit` on one core with the same maps to within the fit tolerance.  The default solver is unchanged. |
 | **4.2** | Opt-in batched solver (`solver="batched"`) for T1, T2, MOLLI and IVIM fits: every voxel is fitted at once, 11–70× faster than `curve_fit` on one core, with the same maps to within the fit tolerance.  The default solver is unchanged. |
 | **4.1** | Liver multi-peak fat model (`fat_model="multi_peak"`) and a corrected default fat spectrum (**changes PDFF from the default spectrum by up to ~0.8 points**).  Cohort pipelines read per-subject settings from BIDS sidecars and `.bval`/`.bvec`, write a cohort ROI results table, and build a self-contained HTML QC report.  DCE, qMT, CEST and ASL multi-TI fits run on all cores (10–17× faster on 18 cores). |
