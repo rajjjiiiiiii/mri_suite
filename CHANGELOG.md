@@ -66,6 +66,28 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   flip angles now come from a sidecar `FlipAngle` list with one value per volume, or from
   the `FlipAngle` argument; without either, a `ValueError` says what is missing. DICOM
   series and lists of files are read as before. Example 04 passes the VFA file again.
+- **`calculate_noddi` gave `fiso` = 0.95 and `ficvf` ≈ 0.95 in ordinary tissue, so its
+  maps were not usable.** Two faults: free water was estimated first, as all signal at
+  b ≥ 1500 s/mm² divided by the ball signal (which is near zero there), so it hit the
+  0.95 clip; and the dictionary atoms were averaged over six fixed fibre orientations, so
+  they did not match a voxel's anisotropic signal. The fit now takes each voxel's fibre
+  axis from a diffusion tensor fit, evaluates the atoms for that axis, adds a free-water
+  column, and solves for all three fractions at once (as in AMICO, Daducci et al. 2015).
+  The Watson-dispersed signals are computed by quadrature and tabulated per shell against
+  the gradient-to-fibre angle.
+  **This changes every `ficvf`, `ODI` and `fiso` map.** On simulated voxels with known
+  values the fit now recovers all three to within 0.015 without noise (before: 0.95, 0.97
+  and 0.95 whatever the truth). With noise, `fiso` of dispersed tissue is the least
+  certain of the three: in example 03's synthetic grey matter (true fiso 0.10, ODI 0.62,
+  SNR about 125) it reads 0.00, while white matter reads 0.62 / 0.18 / 0.03 for a truth of
+  0.62 / 0.18 / 0.05. No regression reference covers NODDI.
+  - `calculate_noddi` also returns `fibre_dir`, the axis used per voxel.
+  - `NODDIModel.predict(ficvf, odi, fiso, fibre_dir)` gives the model signal, and
+    `NODDIModel.atoms(fibre_dir)` the voxel's dictionary. `model.dictionary` keeps its
+    shape (orientation-averaged atoms) but is no longer used by the fit.
+  - Building the kernels takes about 2 s; a fit takes about 0.9 ms per voxel (about
+    90 s for 100,000 voxels on one core).
+  - `plot_noddi_signal` draws the reconstruction for the voxel's own fibre axis.
 - DCE with `SpatialInit` and a tissue ROI smaller than the volume failed with "cannot
   reshape array": the Ktrans seed has one value per ROI voxel and was reshaped to the
   whole volume. `DCE.run` now passes the ROI to `fit` (new `voxel_mask` argument of `fit`
