@@ -61,6 +61,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- `segment_rodent_brain(species="rat")` required ANTsPyNet before it reached its Otsu
+  fallback, so the rat path, which uses no deep-learning model, failed without it. Only
+  the mouse path now needs ANTsPyNet. Two of its warning messages had `stacklevel=2`
+  pasted into their text; they read correctly again.
 
 ## [4.4.0] - 2026-12-11
 
