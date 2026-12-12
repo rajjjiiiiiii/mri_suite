@@ -21,12 +21,13 @@ logger = logging.getLogger(__name__)
 
 WMH_MODELS = ["sysu", "hypermapp3r", "shiva", "antsxnet"]
 
+
 def segment_wmh(
-    flair_image:  str,
-    t1_image:     str | None = None,
-    model:        str        = "antsxnet",
-    outdir:       str | None = None,
-    verbose:      bool       = False,
+    flair_image: str,
+    t1_image: str | None = None,
+    model: str = "antsxnet",
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Segment white matter hyperintensities (WMH) using ANTsPyNet.
@@ -77,51 +78,52 @@ def segment_wmh(
     logger.info(f"[WMH] model={model}: {Path(flair_image).name} …")
 
     prob_im = apn.white_matter_hyperintensity_segmentation(
-        flair     = flair_im,
-        t1        = t1_im,
-        use_ensemble = True,
-        verbose      = verbose,
+        flair=flair_im,
+        t1=t1_im,
+        use_ensemble=True,
+        verbose=verbose,
     )
     prob_arr = prob_im.numpy().astype(np.float32)
     wmh_mask = prob_arr > 0.5
 
     # Connected component count
     from scipy.ndimage import label as nd_label
+
     _, n_comps = nd_label(wmh_mask)
 
     voxel_vol_ml = float(np.prod(sp)) / 1000.0
-    wmh_vol_ml   = float(wmh_mask.sum()) * voxel_vol_ml
+    wmh_vol_ml = float(wmh_mask.sum()) * voxel_vol_ml
 
     result = {
-        "wmh_mask":        wmh_mask,
+        "wmh_mask": wmh_mask,
         "wmh_probability": prob_arr,
-        "wmh_volume_ml":   round(wmh_vol_ml, 3),
-        "wmh_count":       n_comps,
-        "wmh_path":        None,
+        "wmh_volume_ml": round(wmh_vol_ml, 3),
+        "wmh_count": n_comps,
+        "wmh_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": f"ANTsPyNet-WMH-{model}",
-                "WMHVolumeMl": wmh_vol_ml, "WMHCount": n_comps}
+        meta = {"Method": f"ANTsPyNet-WMH-{model}", "WMHVolumeMl": wmh_vol_ml, "WMHCount": n_comps}
         result["wmh_path"] = _save(
-            wmh_mask.astype(np.float32), sp, or_,
-            _out(outdir, flair_image, f"WMH_{model}"), meta
+            wmh_mask.astype(np.float32), sp, or_, _out(outdir, flair_image, f"WMH_{model}"), meta
         )
         logger.info(f"  WMH mask → {Path(result['wmh_path']).name}")
 
     logger.info(f"  WMH volume: {wmh_vol_ml:.2f} mL  |  Components: {n_comps}")
     return result
 
+
 # ============================================================================
 # 8.  Perivascular space (PVS) segmentation
 # ============================================================================
 
+
 def segment_pvs(
-    t1_image:   str,
+    t1_image: str,
     flair_image: str | None = None,
-    outdir:      str | None = None,
-    verbose:     bool       = False,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Perivascular space (PVS) segmentation using the SHIVA model.
@@ -159,38 +161,38 @@ def segment_pvs(
 
     logger.info(f"[PVS] SHIVA perivascular space segmentation: {Path(t1_image).name} …")
     prob_im = apn.shiva_pvs_segmentation(
-        t1      = im,
-        flair   = flair_im,
-        verbose = verbose,
+        t1=im,
+        flair=flair_im,
+        verbose=verbose,
     )
 
     prob_arr = prob_im.numpy().astype(np.float32)
     pvs_mask = prob_arr > 0.5
 
     from scipy.ndimage import label as nd_label
+
     _, n_pvs = nd_label(pvs_mask)
-    pvs_vol  = float(pvs_mask.sum()) * float(np.prod(sp)) / 1000.0
+    pvs_vol = float(pvs_mask.sum()) * float(np.prod(sp)) / 1000.0
 
     result = {
-        "pvs_mask":        pvs_mask,
+        "pvs_mask": pvs_mask,
         "pvs_probability": prob_arr,
-        "pvs_count":       n_pvs,
-        "pvs_volume_ml":   round(pvs_vol, 4),
-        "pvs_path":        None,
+        "pvs_count": n_pvs,
+        "pvs_volume_ml": round(pvs_vol, 4),
+        "pvs_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-SHIVA-PVS",
-                "PVSCount": n_pvs, "PVSVolumeMl": pvs_vol}
+        meta = {"Method": "ANTsPyNet-SHIVA-PVS", "PVSCount": n_pvs, "PVSVolumeMl": pvs_vol}
         result["pvs_path"] = _save(
-            pvs_mask.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "PVS_mask"), meta
+            pvs_mask.astype(np.float32), sp, or_, _out(outdir, t1_image, "PVS_mask"), meta
         )
         logger.info(f"  PVS mask → {Path(result['pvs_path']).name}")
 
     logger.info(f"  PVS count: {n_pvs}  |  Volume: {pvs_vol:.4f} mL")
     return result
+
 
 # ============================================================================
 # 10.  Brain tumour segmentation
@@ -203,14 +205,15 @@ TUMOR_LABELS = {
     3: "whole_tumor",
 }
 
+
 def segment_tumor(
-    flair_image:      str,
-    t1_image:         str | None = None,
-    t1ce_image:       str | None = None,
-    t2_image:         str | None = None,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    flair_image: str,
+    t1_image: str | None = None,
+    t1ce_image: str | None = None,
+    t2_image: str | None = None,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Brain tumour segmentation using the ANTsPyNet BraTS model.
@@ -251,42 +254,39 @@ def segment_tumor(
     """
     apn = _require_antspynet()
     flair_im, _, sp, or_ = _load(flair_image)
-    t1_im   = ants.image_read(t1_image)   if t1_image   else None
+    t1_im = ants.image_read(t1_image) if t1_image else None
     t1ce_im = ants.image_read(t1ce_image) if t1ce_image else None
-    t2_im   = ants.image_read(t2_image)   if t2_image   else None
+    t2_im = ants.image_read(t2_image) if t2_image else None
 
     logger.info(f"[TumorSeg] {Path(flair_image).name} …")
     out = apn.brain_tumor_segmentation(
-        flair            = flair_im,
-        t1               = t1_im,
-        t1ce             = t1ce_im,
-        t2               = t2_im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        flair=flair_im,
+        t1=t1_im,
+        t1ce=t1ce_im,
+        t2=t2_im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    seg_arr   = out["segmentation_image"].numpy().astype(np.int32)
+    seg_arr = out["segmentation_image"].numpy().astype(np.int32)
     prob_arrs = [p.numpy().astype(np.float32) for p in out["probability_images"]]
 
     voxel_vol = float(np.prod(sp))
-    volumes   = {TUMOR_LABELS[i]: float((seg_arr == i).sum()) * voxel_vol
-                 for i in range(1, 4)}
+    volumes = {TUMOR_LABELS[i]: float((seg_arr == i).sum()) * voxel_vol for i in range(1, 4)}
 
     result = {
-        "segmentation":       seg_arr,
+        "segmentation": seg_arr,
         "probability_images": prob_arrs,
-        "label_names":        TUMOR_LABELS,
-        "volumes_mm3":        volumes,
-        "seg_path":           None,
+        "label_names": TUMOR_LABELS,
+        "volumes_mm3": volumes,
+        "seg_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-BrainTumor", "Labels": TUMOR_LABELS,
-                "Volumes_mm3": volumes}
+        meta = {"Method": "ANTsPyNet-BrainTumor", "Labels": TUMOR_LABELS, "Volumes_mm3": volumes}
         result["seg_path"] = _save(
-            seg_arr.astype(np.float32), sp, or_,
-            _out(outdir, flair_image, "TumorSeg"), meta
+            seg_arr.astype(np.float32), sp, or_, _out(outdir, flair_image, "TumorSeg"), meta
         )
         logger.info(f"  Segmentation → {Path(result['seg_path']).name}")
 
@@ -295,17 +295,19 @@ def segment_tumor(
         logger.info(f"    {label:25s}: {vol:.0f}")
     return result
 
+
 # ============================================================================
 # Integration: update aria_analysis NAWM and brain mask with DL models
 # ============================================================================
 
+
 def enhance_aria_analysis(
     aria_instance,
-    t1_image:     str,
-    flair_image:  str,
-    outdir:       str,
-    run_wmh:      bool = True,
-    wmh_model:    str  = "antsxnet",
+    t1_image: str,
+    flair_image: str,
+    outdir: str,
+    run_wmh: bool = True,
+    wmh_model: str = "antsxnet",
 ) -> dict:
     """
     Enhance an ARIAAnalysis instance with DL-based brain and NAWM masks.
@@ -346,7 +348,7 @@ def enhance_aria_analysis(
     # 1. DL brain extraction (FLAIR modality for ARIA context)
     logger.info("[ARIA-DL] Running brain extraction on FLAIR …")
     brain_result = segment_brain(flair_image, modality="flair", outdir=outdir)
-    brain_mask   = brain_result["brain_mask"]
+    brain_mask = brain_result["brain_mask"]
 
     # Wire the written mask path into aria_instance.brain_mask so that
     # ARIAAnalysis.run() loads it instead of running the Otsu fallback.
@@ -358,42 +360,45 @@ def enhance_aria_analysis(
     # 2. Deep Atropos WM label → NAWM mask
     logger.info("[ARIA-DL] Running Deep Atropos for NAWM …")
     atropos_result = segment_tissues(t1_image, outdir=outdir)
-    nawm_mask      = atropos_result["wm_mask"]
+    nawm_mask = atropos_result["wm_mask"]
 
     # 3. WMH as pre-existing lesion prior
     wmh_mask = None
     if run_wmh:
         logger.info("[ARIA-DL] Running WMH segmentation …")
-        wmh_result = segment_wmh(flair_image, t1_image=t1_image,
-                                  model=wmh_model, outdir=outdir)
-        wmh_mask   = wmh_result["wmh_mask"]
-        logger.info(f"  WMH prior: {wmh_result['wmh_volume_ml']:.2f} mL "
-              f"({wmh_result['wmh_count']} components)")
+        wmh_result = segment_wmh(flair_image, t1_image=t1_image, model=wmh_model, outdir=outdir)
+        wmh_mask = wmh_result["wmh_mask"]
+        logger.info(
+            f"  WMH prior: {wmh_result['wmh_volume_ml']:.2f} mL "
+            f"({wmh_result['wmh_count']} components)"
+        )
 
     # Wire all DL masks into the ARIAAnalysis instance so that .run()
     # uses them directly without the caller needing to re-pass them.
     aria_instance.dl_masks = {
         "brain_mask": brain_mask,
-        "nawm_mask":  nawm_mask,
-        "wmh_mask":   wmh_mask,
+        "nawm_mask": nawm_mask,
+        "wmh_mask": wmh_mask,
     }
 
     return {
         "brain_mask": brain_mask,
-        "nawm_mask":  nawm_mask,
-        "wmh_mask":   wmh_mask,
-        "dl_outdir":  outdir,
+        "nawm_mask": nawm_mask,
+        "wmh_mask": wmh_mask,
+        "dl_outdir": outdir,
     }
+
 
 # ============================================================================
 # 20. T1 lesion segmentation (white matter + cortical lesions)
 # ============================================================================
 
+
 def segment_t1_lesions(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Segment white matter and cortical lesions from T1-weighted MRI.
@@ -433,30 +438,36 @@ def segment_t1_lesions(
 
     prob_im = apn.lesion_segmentation(
         im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    prob_arr = prob_im.numpy().astype(np.float32) if hasattr(prob_im, "numpy") else prob_im.astype(np.float32)
+    prob_arr = (
+        prob_im.numpy().astype(np.float32)
+        if hasattr(prob_im, "numpy")
+        else prob_im.astype(np.float32)
+    )
     mask_arr = (prob_arr > 0.5).astype(bool)
-    vol_ml   = float(mask_arr.sum()) * float(np.prod(sp)) / 1e3
+    vol_ml = float(mask_arr.sum()) * float(np.prod(sp)) / 1e3
 
     logger.info(f"  T1 lesion volume: {vol_ml:.2f} mL  ({mask_arr.sum():,} voxels)")
 
     result = {
-        "lesion_mask":        mask_arr,
+        "lesion_mask": mask_arr,
         "lesion_probability": prob_arr,
-        "lesion_volume_ml":   vol_ml,
-        "lesion_path":        None,
+        "lesion_volume_ml": vol_ml,
+        "lesion_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-lesion_segmentation", "Units": "binary",
-                "LesionVolume_mL": vol_ml}
+        meta = {
+            "Method": "ANTsPyNet-lesion_segmentation",
+            "Units": "binary",
+            "LesionVolume_mL": vol_ml,
+        }
         result["lesion_path"] = _save(
-            mask_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "T1lesions"), meta
+            mask_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "T1lesions"), meta
         )
         logger.info(f"  Lesion mask → {Path(result['lesion_path']).name}")
 

@@ -19,6 +19,7 @@ from pydicom.dataset import Dataset
 # Helpers
 # ============================================================================
 
+
 def _make_dataset(**kwargs) -> Dataset:
     """
     Build a minimal pydicom Dataset with the supplied keyword arguments
@@ -64,8 +65,8 @@ def _make_pixel_dataset(rows: int = 4, cols: int = 4, value: int = 100, **kwargs
 # TestExtractAcqParams
 # ============================================================================
 
-class TestExtractAcqParams:
 
+class TestExtractAcqParams:
     def test_te_tr_extracted_correctly(self):
         """EchoTime and RepetitionTime are returned as float ms values."""
         from mri_suite.io.dicom_bridge import extract_acq_params
@@ -80,7 +81,7 @@ class TestExtractAcqParams:
         """Absent DICOM tags must produce None values, not raise."""
         from mri_suite.io.dicom_bridge import extract_acq_params
 
-        ds = _make_dataset()   # completely empty
+        ds = _make_dataset()  # completely empty
         params = extract_acq_params(ds)
 
         assert params["te_ms"] is None
@@ -112,11 +113,20 @@ class TestExtractAcqParams:
         from mri_suite.io.dicom_bridge import extract_acq_params
 
         expected_keys = {
-            "te_ms", "tr_ms", "flip_angle_deg", "b_value",
-            "field_strength_T", "manufacturer", "model_name",
-            "patient_id", "study_date", "series_description",
-            "echo_number", "slice_thickness_mm",
-            "pixel_spacing_mm", "matrix_size",
+            "te_ms",
+            "tr_ms",
+            "flip_angle_deg",
+            "b_value",
+            "field_strength_T",
+            "manufacturer",
+            "model_name",
+            "patient_id",
+            "study_date",
+            "series_description",
+            "echo_number",
+            "slice_thickness_mm",
+            "pixel_spacing_mm",
+            "matrix_size",
         }
         ds = _make_dataset(EchoTime=5.0)
         params = extract_acq_params(ds)
@@ -158,8 +168,8 @@ class TestExtractAcqParams:
 # TestApplyRescale
 # ============================================================================
 
-class TestApplyRescale:
 
+class TestApplyRescale:
     def test_identity_rescale_unchanged(self):
         """slope=1, intercept=0 must return the input values unchanged."""
         from mri_suite.io.dicom_bridge import apply_rescale
@@ -202,8 +212,8 @@ class TestApplyRescale:
 # TestGroupByEchoTime
 # ============================================================================
 
-class TestGroupByEchoTime:
 
+class TestGroupByEchoTime:
     def _make_meta(self, te: float) -> dict:
         return {"te_ms": te}
 
@@ -211,7 +221,7 @@ class TestGroupByEchoTime:
         """A single TE value produces exactly one key in the output dict."""
         from mri_suite.io.dicom_bridge import group_by_echo_time
 
-        metas  = [self._make_meta(10.0)] * 5
+        metas = [self._make_meta(10.0)] * 5
         arrays = [np.zeros((4, 4)) for _ in range(5)]
         result = group_by_echo_time(metas, arrays)
 
@@ -222,8 +232,12 @@ class TestGroupByEchoTime:
         """Two distinct TEs produce two keys."""
         from mri_suite.io.dicom_bridge import group_by_echo_time
 
-        metas  = [self._make_meta(10.0), self._make_meta(20.0),
-                  self._make_meta(10.0), self._make_meta(20.0)]
+        metas = [
+            self._make_meta(10.0),
+            self._make_meta(20.0),
+            self._make_meta(10.0),
+            self._make_meta(20.0),
+        ]
         arrays = [np.zeros((4, 4)) for _ in range(4)]
         result = group_by_echo_time(metas, arrays)
 
@@ -234,7 +248,7 @@ class TestGroupByEchoTime:
         from mri_suite.io.dicom_bridge import group_by_echo_time
 
         # Three slices at TE=15 ms, each filled with its index value
-        metas  = [self._make_meta(15.0)] * 3
+        metas = [self._make_meta(15.0)] * 3
         arrays = [np.full((2, 2), float(i)) for i in range(3)]
         result = group_by_echo_time(metas, arrays)
 
@@ -248,8 +262,8 @@ class TestGroupByEchoTime:
         """Keys in the returned dict are sorted ascending by TE."""
         from mri_suite.io.dicom_bridge import group_by_echo_time
 
-        tes    = [30.0, 10.0, 20.0]
-        metas  = [self._make_meta(t) for t in tes]
+        tes = [30.0, 10.0, 20.0]
+        metas = [self._make_meta(t) for t in tes]
         arrays = [np.zeros((2, 2)) for _ in tes]
         result = group_by_echo_time(metas, arrays)
 
@@ -261,7 +275,7 @@ class TestGroupByEchoTime:
 
         from mri_suite.io.dicom_bridge import group_by_echo_time
 
-        metas  = [self._make_meta(5.0), {"te_ms": None}, self._make_meta(5.0)]
+        metas = [self._make_meta(5.0), {"te_ms": None}, self._make_meta(5.0)]
         arrays = [np.zeros((2, 2)) for _ in metas]
 
         with caplog.at_level(logging.WARNING, logger="dicom_bridge"):
@@ -275,8 +289,8 @@ class TestGroupByEchoTime:
 # TestWriteNIfTI
 # ============================================================================
 
-class TestWriteNIfTI:
 
+class TestWriteNIfTI:
     def test_file_created_at_output_path(self):
         """write_nifti_from_dicom creates a file at the specified path."""
         from mri_suite.io.dicom_bridge import write_nifti_from_dicom
@@ -301,8 +315,11 @@ class TestWriteNIfTI:
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "rescaled.nii.gz"
             write_nifti_from_dicom(
-                arr, (1.0, 1.0, 1.0), out_path,
-                rescale_slope=slope, rescale_intercept=intercept,
+                arr,
+                (1.0, 1.0, 1.0),
+                out_path,
+                rescale_slope=slope,
+                rescale_intercept=intercept,
             )
             img = nib.load(str(out_path))
             data = img.get_fdata(dtype=np.float32)
@@ -340,13 +357,13 @@ class TestWriteNIfTI:
 
         from mri_suite.io.dicom_bridge import write_nifti_from_dicom
 
-        arr  = np.zeros((4, 8, 8), dtype=np.float32)
-        sp   = (0.7, 0.7, 3.0)
+        arr = np.zeros((4, 8, 8), dtype=np.float32)
+        sp = (0.7, 0.7, 3.0)
         with tempfile.TemporaryDirectory() as tmpdir:
             out_path = Path(tmpdir) / "spacing.nii.gz"
             write_nifti_from_dicom(arr, sp, out_path)
-            img    = nib.load(str(out_path))
-            zooms  = img.header.get_zooms()
+            img = nib.load(str(out_path))
+            zooms = img.header.get_zooms()
             # zooms order matches affine diagonal: (col_mm, row_mm, sl_mm)
             np.testing.assert_allclose(sorted(zooms[:3]), sorted(sp), rtol=1e-4)
 
@@ -355,15 +372,15 @@ class TestWriteNIfTI:
 # TestDicomSeriesDataclass
 # ============================================================================
 
-class TestDicomSeriesDataclass:
 
+class TestDicomSeriesDataclass:
     def test_instantiation(self):
         """DicomSeries can be instantiated with required fields."""
         from mri_suite.io.dicom_bridge import DicomSeries
 
-        arr  = np.zeros((5, 64, 64), dtype=np.float32)
+        arr = np.zeros((5, 64, 64), dtype=np.float32)
         meta = [{"te_ms": 10.0}] * 5
-        ds   = DicomSeries(pixel_array=arr, spacing_mm=(1.0, 1.0, 3.0), metadata=meta)
+        ds = DicomSeries(pixel_array=arr, spacing_mm=(1.0, 1.0, 3.0), metadata=meta)
 
         assert ds.pixel_array.shape == (5, 64, 64)
         assert ds.spacing_mm == (1.0, 1.0, 3.0)
@@ -374,7 +391,7 @@ class TestDicomSeriesDataclass:
         from mri_suite.io.dicom_bridge import DicomSeries
 
         arr = np.zeros((10, 32, 32), dtype=np.float32)
-        ds  = DicomSeries(
+        ds = DicomSeries(
             pixel_array=arr,
             spacing_mm=(0.9, 0.9, 2.0),
             metadata=[],
@@ -387,7 +404,7 @@ class TestDicomSeriesDataclass:
         from mri_suite.io.dicom_bridge import DicomSeries
 
         arr = np.zeros((3, 8, 8), dtype=np.float32)
-        ds  = DicomSeries(pixel_array=arr, spacing_mm=(1.0, 1.0, 1.0), metadata=[])
+        ds = DicomSeries(pixel_array=arr, spacing_mm=(1.0, 1.0, 1.0), metadata=[])
         assert ds.series_description == ""
 
     def test_series_description_field(self):
@@ -395,7 +412,7 @@ class TestDicomSeriesDataclass:
         from mri_suite.io.dicom_bridge import DicomSeries
 
         arr = np.zeros((2, 4, 4), dtype=np.float32)
-        ds  = DicomSeries(
+        ds = DicomSeries(
             pixel_array=arr,
             spacing_mm=(1.0, 1.0, 1.0),
             metadata=[],

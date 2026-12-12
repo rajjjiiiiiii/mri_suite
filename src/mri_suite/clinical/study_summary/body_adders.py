@@ -42,11 +42,11 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
     def add_liver(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "liver",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "liver",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.body.liver_mapping`` (or
@@ -80,22 +80,32 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         the accepted keys holds an array.
         """
         source = _as_mapping(result, "add_liver")
-        auto = {"steatosis_grade": source.get("steatosis_grade"),
-                "iron_grade":      source.get("iron_grade")}
+        auto = {
+            "steatosis_grade": source.get("steatosis_grade"),
+            "iron_grade": source.get("iron_grade"),
+        }
         if dataclasses.is_dataclass(result) and isinstance(source.get("method"), str):
             auto["pdff_method"] = source["method"] or None
         extra_cols = _with_auto_extra(extra_cols, auto)
-        self._add_table(source, _LIVER_TABLE, "add_liver", roi_mask,
-                        subject_id, session_id, roi_label, extra_cols)
+        self._add_table(
+            source,
+            _LIVER_TABLE,
+            "add_liver",
+            roi_mask,
+            subject_id,
+            session_id,
+            roi_label,
+            extra_cols,
+        )
 
     def add_pdff(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "liver",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "liver",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.body.pdff_mapping`` output
@@ -139,31 +149,36 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
             if hasattr(result, "method") and "method" not in extra_cols:
                 extra_cols = {**extra_cols, "pdff_method": result.method}
             if hasattr(result, "t1_corrected"):
-                extra_cols = {**extra_cols,
-                              "t1_corrected":   result.t1_corrected,
-                              "noise_corrected": result.noise_corrected}
+                extra_cols = {
+                    **extra_cols,
+                    "t1_corrected": result.t1_corrected,
+                    "noise_corrected": result.noise_corrected,
+                }
         else:
             maps_dict = _as_mapping(result, "add_pdff")
 
         values, _ = _resolve(maps_dict, _PDFF_TABLE, "add_pdff")
         if not values:
             _raise_nothing_found(maps_dict, _PDFF_TABLE, "add_pdff")
-        if ("pdff_ci_width" not in values and "pdff_ci_lower" in values
-                and "pdff_ci_upper" in values):
-            values["pdff_ci_width"] = (np.asarray(values["pdff_ci_upper"], float)
-                                       - np.asarray(values["pdff_ci_lower"], float))
-        self._record(values, roi_mask, subject_id, session_id, roi_label,
-                     extra_cols, "add_pdff")
+        if (
+            "pdff_ci_width" not in values
+            and "pdff_ci_lower" in values
+            and "pdff_ci_upper" in values
+        ):
+            values["pdff_ci_width"] = np.asarray(values["pdff_ci_upper"], float) - np.asarray(
+                values["pdff_ci_lower"], float
+            )
+        self._record(values, roi_mask, subject_id, session_id, roi_label, extra_cols, "add_pdff")
 
     def add_cardiac(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "myocardium",
-        extra_cols:  dict | None       = None,
-        t1_contrast: str               = "native",
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "myocardium",
+        extra_cols: dict | None = None,
+        t1_contrast: str = "native",
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.body.cardiac_mapping`` output.
@@ -207,24 +222,32 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         """
         if t1_contrast not in ("native", "post"):
             raise ValueError(
-                f"add_cardiac(): t1_contrast must be 'native' or 'post', "
-                f"got {t1_contrast!r}."
+                f"add_cardiac(): t1_contrast must be 'native' or 'post', got {t1_contrast!r}."
             )
         source = _as_mapping(result, "add_cardiac")
         method = source.get("method")
         extra_cols = _with_auto_extra(
-            extra_cols, {"t1_method": method if isinstance(method, str) else None})
-        self._add_table(source, _cardiac_table(t1_contrast), "add_cardiac",
-                        roi_mask, subject_id, session_id, roi_label, extra_cols)
+            extra_cols, {"t1_method": method if isinstance(method, str) else None}
+        )
+        self._add_table(
+            source,
+            _cardiac_table(t1_contrast),
+            "add_cardiac",
+            roi_mask,
+            subject_id,
+            session_id,
+            roi_label,
+            extra_cols,
+        )
 
     def add_tractography(
         self,
-        result:      dict,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "bundle",
-        extra_cols:  dict | None       = None,
+        result: dict,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "bundle",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.analysis.tractography`` output.
@@ -258,27 +281,37 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         Raises ``ValueError`` if neither shape is recognised.
         """
         source = _as_mapping(result, "add_tractography")
-        map_keys = [k for k in ("FA", "MD") if k in source
-                    and isinstance(source[k], np.ndarray)
-                    and source[k].ndim == 3]
+        map_keys = [
+            k
+            for k in ("FA", "MD")
+            if k in source and isinstance(source[k], np.ndarray) and source[k].ndim == 3
+        ]
         if map_keys:
-            self._record({k: source[k] for k in map_keys}, roi_mask,
-                         subject_id, session_id, roi_label, extra_cols,
-                         "add_tractography")
+            self._record(
+                {k: source[k] for k in map_keys},
+                roi_mask,
+                subject_id,
+                session_id,
+                roi_label,
+                extra_cols,
+                "add_tractography",
+            )
             return
 
-        values, _ = _resolve(source, _TRACT_SCALAR_TABLE, "add_tractography",
-                             maps=False, scalars=True)
+        values, _ = _resolve(
+            source, _TRACT_SCALAR_TABLE, "add_tractography", maps=False, scalars=True
+        )
         if not values:
             _raise_nothing_found(
-                source, {**_TRACT_MAP_TABLE, **_TRACT_SCALAR_TABLE},
+                source,
+                {**_TRACT_MAP_TABLE, **_TRACT_SCALAR_TABLE},
                 "add_tractography",
-                "FA / MD must be 3-D arrays; the others are scalars from "
-                "bundle_statistics().")
-        stds, _ = _resolve(source, _TRACT_STD_TABLE, "add_tractography",
-                           maps=False, scalars=True)
-        self._record(values, None, subject_id, session_id, roi_label,
-                     extra_cols, "add_tractography")
+                "FA / MD must be 3-D arrays; the others are scalars from bundle_statistics().",
+            )
+        stds, _ = _resolve(source, _TRACT_STD_TABLE, "add_tractography", maps=False, scalars=True)
+        self._record(
+            values, None, subject_id, session_id, roi_label, extra_cols, "add_tractography"
+        )
         row = self.rows[-1]
         for param, std in stds.items():
             if param in values:
@@ -287,10 +320,10 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
     def add_radiomics(
         self,
         result,
-        subject_id:  str         = "",
-        session_id:  str         = "",
-        roi_label:   str         = "ROI",
-        extra_cols:  dict | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.analysis.radiomics`` output.
@@ -356,12 +389,12 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
     def add_thermometry(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
-        frame:       int               = -1,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
+        frame: int = -1,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.thermometry.mri_thermometry`` output.
@@ -413,17 +446,18 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
             values["delta_t"] = dt[..., idx]
             auto["delta_t_frame"] = idx
         extra_cols = _with_auto_extra(extra_cols, auto)
-        self._record(values, roi_mask, subject_id, session_id, roi_label,
-                     extra_cols, "add_thermometry")
+        self._record(
+            values, roi_mask, subject_id, session_id, roi_label, extra_cols, "add_thermometry"
+        )
 
     def add_hp_mri(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.hyperpolarized.hyperpolarized_mri`` output.
@@ -453,19 +487,27 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         """
         source = _as_mapping(result, "add_hp_mri")
         if dataclasses.is_dataclass(result):
-            extra_cols = _with_auto_extra(extra_cols,
-                                          {"hp_method": source.get("method")})
-        self._add_table(source, _HP_TABLE, "add_hp_mri", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols, scalars=True)
+            extra_cols = _with_auto_extra(extra_cols, {"hp_method": source.get("method")})
+        self._add_table(
+            source,
+            _HP_TABLE,
+            "add_hp_mri",
+            roi_mask,
+            subject_id,
+            session_id,
+            roi_label,
+            extra_cols,
+            scalars=True,
+        )
 
     def add_mrsi(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.mapping.spectroscopy.mrsi_mapping`` output.
@@ -497,19 +539,19 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
 
         Raises ``ValueError`` if none of the accepted keys holds an array.
         """
-        source = _merge_nested(_as_mapping(result, "add_mrsi"),
-                               "metabolite_maps")
-        self._add_table(source, _MRSI_TABLE, "add_mrsi", roi_mask, subject_id,
-                        session_id, roi_label, extra_cols)
+        source = _merge_nested(_as_mapping(result, "add_mrsi"), "metabolite_maps")
+        self._add_table(
+            source, _MRSI_TABLE, "add_mrsi", roi_mask, subject_id, session_id, roi_label, extra_cols
+        )
 
     def add_longitudinal(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.analysis.longitudinal`` output.
@@ -554,41 +596,54 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
             if roi_mask is not None:
                 warnings.warn(
                     "QuantSummary.add_longitudinal(): roi_mask is ignored for "
-                    "longitudinal_roi_summary() output.", UserWarning,
+                    "longitudinal_roi_summary() output.",
+                    UserWarning,
                     stacklevel=2,
                 )
             if not result:
-                raise ValueError(
-                    "QuantSummary.add_longitudinal(): empty ROI summary list.")
+                raise ValueError("QuantSummary.add_longitudinal(): empty ROI summary list.")
             for entry in result:
                 entry = _as_mapping(entry, "add_longitudinal")
-                values, _ = _resolve(entry, _LONG_ROI_TABLE,
-                                     "add_longitudinal", maps=False,
-                                     scalars=True)
+                values, _ = _resolve(
+                    entry, _LONG_ROI_TABLE, "add_longitudinal", maps=False, scalars=True
+                )
                 if not values:
-                    _raise_nothing_found(entry, _LONG_ROI_TABLE,
-                                         "add_longitudinal")
-                self._record(values, None, subject_id, session_id,
-                             str(entry.get("roi", roi_label)), extra_cols,
-                             "add_longitudinal")
+                    _raise_nothing_found(entry, _LONG_ROI_TABLE, "add_longitudinal")
+                self._record(
+                    values,
+                    None,
+                    subject_id,
+                    session_id,
+                    str(entry.get("roi", roi_label)),
+                    extra_cols,
+                    "add_longitudinal",
+                )
             return
 
         source = _as_mapping(result, "add_longitudinal")
         if dataclasses.is_dataclass(result):
             interval = source.get("interval_days")
             extra_cols = _with_auto_extra(
-                extra_cols,
-                {"interval_days": interval if interval else None})
-        self._add_table(source, _LONG_TABLE, "add_longitudinal", roi_mask,
-                        subject_id, session_id, roi_label, extra_cols)
+                extra_cols, {"interval_days": interval if interval else None}
+            )
+        self._add_table(
+            source,
+            _LONG_TABLE,
+            "add_longitudinal",
+            roi_mask,
+            subject_id,
+            session_id,
+            roi_label,
+            extra_cols,
+        )
 
     def add_phantom_qc(
         self,
         result,
-        subject_id:  str         = "",
-        session_id:  str         = "",
-        roi_label:   str         = "phantom",
-        extra_cols:  dict | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "phantom",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.qc.phantom_qc`` output.
@@ -636,21 +691,28 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         source = flat
         passed = source.get("overall_passed")
         extra_cols = _with_auto_extra(
+            extra_cols, {"overall_passed": passed if isinstance(passed, (bool, np.bool_)) else None}
+        )
+        self._add_table(
+            source,
+            _PHANTOM_TABLE,
+            "add_phantom_qc",
+            None,
+            subject_id,
+            session_id,
+            roi_label,
             extra_cols,
-            {"overall_passed": passed if isinstance(passed, (bool, np.bool_))
-             else None})
-        self._add_table(source, _PHANTOM_TABLE, "add_phantom_qc", None,
-                        subject_id, session_id, roi_label, extra_cols,
-                        scalars=True)
+            scalars=True,
+        )
 
     def add_uncertainty(
         self,
         result,
-        roi_mask:    np.ndarray | None = None,
-        subject_id:  str               = "",
-        session_id:  str               = "",
-        roi_label:   str               = "ROI",
-        extra_cols:  dict | None       = None,
+        roi_mask: np.ndarray | None = None,
+        subject_id: str = "",
+        session_id: str = "",
+        roi_label: str = "ROI",
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add a row from ``mri_suite.analysis.uncertainty`` output.
@@ -681,12 +743,13 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
         Raises ``ValueError`` if none of the accepted keys is found.
         """
         source = _as_mapping(result, "add_uncertainty")
-        auto = {"ci_level":     source.get("ci_level"),
-                "uq_method":    source.get("method"),
-                "n_iterations": source.get("n_iterations")}
+        auto = {
+            "ci_level": source.get("ci_level"),
+            "uq_method": source.get("method"),
+            "n_iterations": source.get("n_iterations"),
+        }
         extra_cols = _with_auto_extra(extra_cols, auto)
-        values, _ = _resolve(source, _UNCERTAINTY_TABLE, "add_uncertainty",
-                             scalars=True)
+        values, _ = _resolve(source, _UNCERTAINTY_TABLE, "add_uncertainty", scalars=True)
         if not values:
             _raise_nothing_found(source, _UNCERTAINTY_TABLE, "add_uncertainty")
 
@@ -696,5 +759,6 @@ class _BodyAndAdvancedAdders(_ClinicalAdders):
             if isinstance(lo, np.ndarray) == isinstance(hi, np.ndarray):
                 values["ci_width"] = hi - lo
 
-        self._record(values, roi_mask, subject_id, session_id, roi_label,
-                     extra_cols, "add_uncertainty")
+        self._record(
+            values, roi_mask, subject_id, session_id, roi_label, extra_cols, "add_uncertainty"
+        )

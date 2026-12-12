@@ -10,6 +10,12 @@ spatial tools (resample, reorient, crop/pad, foreground mask, phase unwrapping).
 from __future__ import annotations
 
 __all__ = [
-    "calibration", "corrections_mri", "defacing", "denoising", "distortion", "motion",
-    "normalization", "spatial",
+    "calibration",
+    "corrections_mri",
+    "defacing",
+    "denoising",
+    "distortion",
+    "motion",
+    "normalization",
+    "spatial",
 ]

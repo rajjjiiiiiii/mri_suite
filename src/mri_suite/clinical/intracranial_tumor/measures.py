@@ -12,8 +12,9 @@ from ._common import _voxel_volume_mm3
 # Stateless helpers
 # ============================================================================
 
+
 def volume_from_mask(
-    mask:    np.ndarray,
+    mask: np.ndarray,
     spacing: tuple,
 ) -> float:
     """
@@ -30,10 +31,11 @@ def volume_from_mask(
     """
     return float(np.sum(mask > 0)) * _voxel_volume_mm3(spacing)
 
+
 def diameter_from_mask(
-    mask:    np.ndarray,
+    mask: np.ndarray,
     spacing: tuple,
-    axis:    int | None = None,
+    axis: int | None = None,
 ) -> float:
     """
     Estimate the maximum diameter (mm) of a binary mask via its bounding box.
@@ -57,7 +59,7 @@ def diameter_from_mask(
         return 0.0
 
     coords = np.argwhere(mask > 0)
-    extents = coords.max(axis=0) - coords.min(axis=0) + 1   # voxels per axis
+    extents = coords.max(axis=0) - coords.min(axis=0) + 1  # voxels per axis
 
     if axis is not None:
         return float(extents[axis]) * float(spacing[axis])
@@ -66,9 +68,10 @@ def diameter_from_mask(
     diameters = [float(extents[i]) * float(spacing[i]) for i in range(3)]
     return float(max(diameters))
 
+
 def hotspot_mask(
-    param_map:  np.ndarray,
-    roi_mask:   np.ndarray,
+    param_map: np.ndarray,
+    roi_mask: np.ndarray,
     percentile: float = 90.0,
 ) -> np.ndarray:
     """
@@ -95,10 +98,11 @@ def hotspot_mask(
     threshold = np.percentile(roi_vals, percentile)
     return (param_map >= threshold) & roi_mask.astype(bool)
 
+
 def nawm_reference(
-    param_map:    np.ndarray,
-    nawm_mask:    np.ndarray,
-    stat:         str = "median",
+    param_map: np.ndarray,
+    nawm_mask: np.ndarray,
+    stat: str = "median",
 ) -> float:
     """
     Compute a reference value from normal-appearing white matter (NAWM),
@@ -121,10 +125,11 @@ def nawm_reference(
         return np.nan
     return float(np.median(vals) if stat == "median" else np.mean(vals))
 
+
 def compute_rcbv_ratio(
-    cbv_map:   np.ndarray,
+    cbv_map: np.ndarray,
     nawm_mask: np.ndarray,
-    roi_mask:  np.ndarray,
+    roi_mask: np.ndarray,
 ) -> np.ndarray:
     """
     Compute relative CBV (rCBV) = CBV / median(NAWM CBV).
@@ -145,10 +150,14 @@ def compute_rcbv_ratio(
     """
     ref = nawm_reference(cbv_map, nawm_mask, stat="median")
     if ref == 0.0 or not np.isfinite(ref):
-        warnings.warn("compute_rcbv_ratio: NAWM reference is zero or NaN. "
-                      "Returning raw CBV.", UserWarning, stacklevel=2)
+        warnings.warn(
+            "compute_rcbv_ratio: NAWM reference is zero or NaN. Returning raw CBV.",
+            UserWarning,
+            stacklevel=2,
+        )
         return cbv_map.copy()
     return cbv_map / ref
+
 
 # ============================================================================
 # TumorMasks
@@ -172,8 +181,9 @@ def _feret_diameters(ij: np.ndarray, spacing2: np.ndarray) -> tuple[float, float
         return vox, vox
     try:
         from scipy.spatial import ConvexHull
+
         pts = pts[ConvexHull(pts).vertices]
-    except (RuntimeError, ValueError):   # Qhull error: degenerate (collinear) set
+    except (RuntimeError, ValueError):  # Qhull error: degenerate (collinear) set
         pass
     d = pts[:, None, :] - pts[None, :, :]
     dist2 = np.einsum("ijk,ijk->ij", d, d)
@@ -183,14 +193,17 @@ def _feret_diameters(ij: np.ndarray, spacing2: np.ndarray) -> tuple[float, float
     v = np.array([-u[1], u[0]])
     return span + vox, _max_perpendicular_chord(pts, u, v) + vox
 
+
 def _pct_change(current: float, reference: float) -> float:
     """Percent change; exact at threshold boundaries (no epsilon)."""
     if reference == 0:
         return 0.0 if current == 0 else float("inf")
     return (current - reference) / abs(reference) * 100.0
 
-def _max_perpendicular_chord(hull: np.ndarray, u: np.ndarray, v: np.ndarray,
-                             n_samples: int = 256) -> float:
+
+def _max_perpendicular_chord(
+    hull: np.ndarray, u: np.ndarray, v: np.ndarray, n_samples: int = 256
+) -> float:
     """Longest chord of the convex polygon ``hull`` along direction ``v``.
 
     Lines ``{p : p·u = s}`` are swept across the polygon and the length of

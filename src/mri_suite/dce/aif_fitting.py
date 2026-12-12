@@ -55,6 +55,7 @@ if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
 # Core bi-exponential AIF fitter
 # ============================================================================
 
+
 def fit_aif(
     t: np.ndarray,
     cp: np.ndarray,
@@ -106,7 +107,8 @@ def fit_aif(
         Diagnostic figure (None if plot=False).
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
-    t  = np.asarray(t,  dtype=float)
+
+    t = np.asarray(t, dtype=float)
     cp = np.asarray(cp, dtype=float)
 
     # ── Detect contrast arrival ──────────────────────────────────────────────
@@ -122,42 +124,48 @@ def fit_aif(
 
     # ── Heuristic initial guess ──────────────────────────────────────────────
     post = cp_smooth[contrast_index:]
-    peak_val  = float(post.max()) if post.size > 0 else 1.0
-    peak_idx  = int(np.argmax(post))
+    peak_val = float(post.max()) if post.size > 0 else 1.0
+    peak_idx = int(np.argmax(post))
     # m1: fast decay — estimate from half-life of peak-to-end drop
     if post.size > peak_idx + 1:
         tail = post[peak_idx:]
         half = np.where(tail <= peak_val / 2)[0]
-        m1_est = float(np.log(2) / (t[contrast_index + peak_idx + half[0]] - t[contrast_index + peak_idx])) if half.size > 0 else 0.1
+        m1_est = (
+            float(
+                np.log(2) / (t[contrast_index + peak_idx + half[0]] - t[contrast_index + peak_idx])
+            )
+            if half.size > 0
+            else 0.1
+        )
     else:
         m1_est = 0.1
-    m2_est = m1_est / 20.0    # slow washout component
+    m2_est = m1_est / 20.0  # slow washout component
 
     _p0_default = dict(
-        t0 = t0_est,
-        d  = 1.0,
-        a1 = peak_val * 0.7,
-        m1 = m1_est,
-        a2 = peak_val * 0.3,
-        m2 = m2_est,
+        t0=t0_est,
+        d=1.0,
+        a1=peak_val * 0.7,
+        m1=m1_est,
+        a2=peak_val * 0.3,
+        m2=m2_est,
     )
     _bounds_default = dict(
-        t0 = (t[0],      t[min(contrast_index + 5, len(t) - 1)]),
-        d  = (0.0,       10.0),
-        a1 = (0.0,       peak_val * 5),
-        m1 = (1e-4,      10.0),
-        a2 = (0.0,       peak_val * 5),
-        m2 = (1e-6,      1.0),
+        t0=(t[0], t[min(contrast_index + 5, len(t) - 1)]),
+        d=(0.0, 10.0),
+        a1=(0.0, peak_val * 5),
+        m1=(1e-4, 10.0),
+        a2=(0.0, peak_val * 5),
+        m2=(1e-6, 1.0),
     )
     if p0:
         _p0_default.update(p0)
     if bounds:
         _bounds_default.update(bounds)
 
-    param_order = ['t0', 'd', 'a1', 'm1', 'a2', 'm2']
-    p0_arr  = [_p0_default[k]         for k in param_order]
-    lo_arr  = [_bounds_default[k][0]  for k in param_order]
-    hi_arr  = [_bounds_default[k][1]  for k in param_order]
+    param_order = ["t0", "d", "a1", "m1", "a2", "m2"]
+    p0_arr = [_p0_default[k] for k in param_order]
+    lo_arr = [_bounds_default[k][0] for k in param_order]
+    hi_arr = [_bounds_default[k][1] for k in param_order]
     scipy_bounds = (lo_arr, hi_arr)
 
     # ── Fitting ──────────────────────────────────────────────────────────────
@@ -181,8 +189,7 @@ def fit_aif(
     # each nearby inter-frame gap and keep the best fit.
     k0 = max(int(contrast_index), 1)
     t0_starts = [p0_arr[0]] + [
-        0.5 * (t[k - 1] + t[k])
-        for k in range(max(k0 - 1, 1), min(k0 + 3, len(t)))
+        0.5 * (t[k - 1] + t[k]) for k in range(max(k0 - 1, 1), min(k0 + 3, len(t)))
     ]
     popt, best_sse = np.asarray(p0_arr, dtype=float), np.inf
     for t0_start in t0_starts:
@@ -190,10 +197,12 @@ def fit_aif(
         start[0] = float(np.clip(t0_start, lo_arr[0], hi_arr[0]))
         try:
             cand, _ = curve_fit(
-                _model, t, cp_smooth,
-                p0     = start,
-                bounds = scipy_bounds,
-                maxfev = 10_000,
+                _model,
+                t,
+                cp_smooth,
+                p0=start,
+                bounds=scipy_bounds,
+                maxfev=10_000,
             )
         except RuntimeError:
             continue
@@ -205,26 +214,26 @@ def fit_aif(
 
     # ── Goodness of fit ──────────────────────────────────────────────────────
     residuals = cp_smooth - cp_fitted
-    rmse = float(np.sqrt(np.mean(residuals ** 2)))
-    ss_res = float(np.sum(residuals ** 2))
+    rmse = float(np.sqrt(np.mean(residuals**2)))
+    ss_res = float(np.sum(residuals**2))
     ss_tot = float(np.sum((cp_smooth - cp_smooth.mean()) ** 2))
     r2 = float(1.0 - ss_res / ss_tot) if ss_tot > 0 else np.nan
 
     fit_params = dict(zip(param_order, popt.tolist()))
-    fit_params['rmse'] = rmse
-    fit_params['r2']   = r2
+    fit_params["rmse"] = rmse
+    fit_params["r2"] = r2
 
     # ── Optional diagnostic plot ─────────────────────────────────────────────
     fig = None
     if plot:
         fig, ax = plt.subplots(figsize=(8, 4))
-        ax.plot(t, cp,        'o', ms=3, color='gray',   alpha=0.6, label='Raw IDIF')
-        ax.plot(t, cp_smooth, '-', lw=1, color='steelblue',         label='Smoothed')
-        ax.plot(t, cp_fitted, '-', lw=2, color='crimson',           label='Bi-exp fit')
-        ax.axvline(t0_est, color='k', ls='--', lw=0.8, alpha=0.5, label=f't0={t0_est:.1f} s')
-        ax.set_xlabel('Time (s)')
-        ax.set_ylabel('Cp (mM)')
-        ax.set_title(f'AIF Bi-exponential Fit  —  RMSE={rmse:.4f}  R²={r2:.4f}')
+        ax.plot(t, cp, "o", ms=3, color="gray", alpha=0.6, label="Raw IDIF")
+        ax.plot(t, cp_smooth, "-", lw=1, color="steelblue", label="Smoothed")
+        ax.plot(t, cp_fitted, "-", lw=2, color="crimson", label="Bi-exp fit")
+        ax.axvline(t0_est, color="k", ls="--", lw=0.8, alpha=0.5, label=f"t0={t0_est:.1f} s")
+        ax.set_xlabel("Time (s)")
+        ax.set_ylabel("Cp (mM)")
+        ax.set_title(f"AIF Bi-exponential Fit  —  RMSE={rmse:.4f}  R²={r2:.4f}")
         ax.legend(fontsize=8)
         fig.tight_layout()
 
@@ -234,6 +243,7 @@ def fit_aif(
 # ============================================================================
 # Convenience wrapper: extract IDIF from DCEImage then fit
 # ============================================================================
+
 
 def aif_from_idif(
     dce_conc: np.ndarray,
@@ -283,17 +293,20 @@ def aif_from_idif(
 
     if t is None:
         import warnings
+
         warnings.warn(
             "aif_from_idif(): no time vector given; fitting on frame indices, "
             "so t0/m1/m2 are in frames, not seconds. Pass t= (seconds).",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
         t = np.arange(len(cp_raw), dtype=float)
 
     return fit_aif(
-        np.asarray(t, dtype=float), cp_raw,
-        contrast_index = contrast_index,
-        smooth_window  = smooth_window,
-        use_global     = use_global,
-        plot           = plot,
+        np.asarray(t, dtype=float),
+        cp_raw,
+        contrast_index=contrast_index,
+        smooth_window=smooth_window,
+        use_global=use_global,
+        plot=plot,
     )

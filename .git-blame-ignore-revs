@@ -1,0 +1,5 @@
+# Commits that only reformat code. GitHub and `git blame --ignore-revs-file` skip them.
+# To use it locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format src and tests with ruff format
+8ba9d3fa438a332577b8c33956788e9f3f3e7844

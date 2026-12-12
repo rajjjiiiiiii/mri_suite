@@ -35,8 +35,12 @@ def _grid(shape):
 
 def _blob_head(shape, cx, cy, cz, r):
     x, y, z = _grid(shape)
-    out = np.where(((x - cx) / r) ** 2 + ((y - cy) / (r * 1.2)) ** 2 + ((z - cz) / r) ** 2 < 1, 100.0, 0.0)
-    out += np.where(((x - cx - 4) / 6) ** 2 + ((y - cy) / 8) ** 2 + ((z - cz) / 6) ** 2 < 1, 80.0, 0.0)
+    out = np.where(
+        ((x - cx) / r) ** 2 + ((y - cy) / (r * 1.2)) ** 2 + ((z - cz) / r) ** 2 < 1, 100.0, 0.0
+    )
+    out += np.where(
+        ((x - cx - 4) / 6) ** 2 + ((y - cy) / 8) ** 2 + ((z - cz) / 6) ** 2 < 1, 80.0, 0.0
+    )
     return out.astype(np.float32)
 
 
@@ -88,11 +92,14 @@ def test_template_composite_transform_reproduces_registration(template_pair):
     d, tpl, sub = template_pair
     r = register_to_template(sub, tpl, str(d / "out"), subject_id="01")
     warped = ants.image_read(r["warped_image"]).numpy()
-    again = ants.image_read(apply_transform(sub, r["composite_transform"], tpl, str(d / "out"))).numpy()
+    again = ants.image_read(
+        apply_transform(sub, r["composite_transform"], tpl, str(d / "out"))
+    ).numpy()
     assert np.abs(again - warped).max() < 0.01 * warped.max()
     # The inverse maps the template back onto the subject.
-    back = ants.image_read(apply_transform(tpl, r["inverse_transform"], sub, str(d / "out"),
-                                           suffix="inv")).numpy()
+    back = ants.image_read(
+        apply_transform(tpl, r["inverse_transform"], sub, str(d / "out"), suffix="inv")
+    ).numpy()
     subj = ants.image_read(sub).numpy()
     assert np.corrcoef(back.ravel(), subj.ravel())[0, 1] > 0.95
 
@@ -100,8 +107,11 @@ def test_template_composite_transform_reproduces_registration(template_pair):
 def test_template_registration_passes_moving_mask(template_pair, monkeypatch):
     # The mask used to be passed as ``moving_image_mask``, which ANTs ignores.
     d, tpl, sub = template_pair
-    mask = _save((ants.image_read(sub).numpy() > 0).astype(np.float32), d / "mask.nii.gz",
-                 np.diag([2.0, 2.0, 2.0, 1.0]))
+    mask = _save(
+        (ants.image_read(sub).numpy() > 0).astype(np.float32),
+        d / "mask.nii.gz",
+        np.diag([2.0, 2.0, 2.0, 1.0]),
+    )
     seen = {}
     real = ants.registration
 
@@ -110,8 +120,9 @@ def test_template_registration_passes_moving_mask(template_pair, monkeypatch):
         return real(**kw)
 
     monkeypatch.setattr(ants, "registration", spy)
-    register_to_template(sub, tpl, str(d / "outm"), subject_id="01",
-                         type_of_transform="Affine", moving_mask=mask)
+    register_to_template(
+        sub, tpl, str(d / "outm"), subject_id="01", type_of_transform="Affine", moving_mask=mask
+    )
     assert "moving_mask" in seen and "moving_image_mask" not in seen
     assert seen["moving_mask"].sum() > 0
 
@@ -119,10 +130,13 @@ def test_template_registration_passes_moving_mask(template_pair, monkeypatch):
 @pytest.mark.parametrize("kind", ["Rigid", "SyN"])
 def test_longitudinal_transform_reproduces_registration(template_pair, kind):
     d, tpl, sub = template_pair
-    r = register_longitudinal(tpl, sub, str(d / f"long{kind}"), subject_id="01",
-                              type_of_transform=kind)
+    r = register_longitudinal(
+        tpl, sub, str(d / f"long{kind}"), subject_id="01", type_of_transform=kind
+    )
     reg = ants.image_read(r["registered_followup"]).numpy()
-    again = ants.image_read(apply_transform(sub, r["transform"], tpl, str(d / f"long{kind}"))).numpy()
+    again = ants.image_read(
+        apply_transform(sub, r["transform"], tpl, str(d / f"long{kind}"))
+    ).numpy()
     assert np.abs(again - reg).max() < 0.01 * reg.max()
 
 
@@ -136,19 +150,23 @@ _TRT = 0.05
 def _fm_phantom(shape=(40, 48, 8)):
     x, y, z = _grid(shape)
     cx, cy = shape[0] / 2, shape[1] / 2
-    truth = np.where(((x - cx) / 13) ** 2 + ((y - cy) / 17) ** 2 < 1, 100.0, 0.0) \
-        * (1 + 0.3 * np.sin(x / 3.0) * np.cos(y / 4.0))
+    truth = np.where(((x - cx) / 13) ** 2 + ((y - cy) / 17) ** 2 < 1, 100.0, 0.0) * (
+        1 + 0.3 * np.sin(x / 3.0) * np.cos(y / 4.0)
+    )
     field_hz = 60 * np.exp(-((x - cx) ** 2 + (y - cy + 10) ** 2) / 70.0)
     return truth, field_hz, y
 
 
 def test_fieldmap_to_displacement_follows_direction_and_polarity():
-    f = ants.from_numpy(np.full((4, 5, 3), 20.0, dtype=np.float32), spacing=(2.0, 3.0, 4.0),
-                        direction=np.diag([-1.0, -1.0, 1.0]))
+    f = ants.from_numpy(
+        np.full((4, 5, 3), 20.0, dtype=np.float32),
+        spacing=(2.0, 3.0, 4.0),
+        direction=np.diag([-1.0, -1.0, 1.0]),
+    )
     field, shift = fieldmap_to_displacement(f, "j", 0.05)
-    assert np.allclose(shift, 1.0)                     # 20 Hz × 50 ms = 1 voxel
+    assert np.allclose(shift, 1.0)  # 20 Hz × 50 ms = 1 voxel
     disp = field.numpy()
-    assert np.allclose(disp[..., 1], -3.0)             # +j is world −y here, 3 mm voxels
+    assert np.allclose(disp[..., 1], -3.0)  # +j is world −y here, 3 mm voxels
     assert np.allclose(disp[..., [0, 2]], 0.0)
     _, shift_rev = fieldmap_to_displacement(f, "j-", 0.05)
     assert np.allclose(shift_rev, -1.0)
@@ -165,7 +183,7 @@ def test_fieldmap_correction_recovers_truth(tmp_path, pe, diag):
     dist = _distort(truth, sign * fhz * _TRT)
     aff = np.diag([*diag, 1.0])
     epi = _save(np.stack([dist, 0.5 * dist], -1), tmp_path / "epi.nii.gz", aff)
-    fm = _save(fhz * 2 * np.pi, tmp_path / "fm.nii.gz", aff)           # rad/s
+    fm = _save(fhz * 2 * np.pi, tmp_path / "fm.nii.gz", aff)  # rad/s
     r = correct_distortion_fieldmap(epi, fm, pe, _TRT, outdir=str(tmp_path / "o"))
     m = (truth > 0) & (y > 4) & (y < truth.shape[1] - 5)
     err = lambda a: np.abs(a - truth)[m].mean()  # noqa: E731
@@ -184,7 +202,7 @@ def test_fieldmap_on_another_grid_is_resampled(tmp_path):
     aff = np.diag([2.0, 2.0, 2.0, 1.0])
     epi = _save(dist, tmp_path / "epi.nii.gz", aff)
     aff2 = np.diag([4.0, 4.0, 4.0, 1.0])
-    aff2[:3, 3] = 1.0                                   # voxel centres of 2×2 blocks
+    aff2[:3, 3] = 1.0  # voxel centres of 2×2 blocks
     fm = _save(fhz[::2, ::2, ::2], tmp_path / "fm.nii.gz", aff2)
     r = correct_distortion_fieldmap(epi, fm, "j", _TRT, fieldmap_units="Hz")
     m = (truth > 0) & (y > 4) & (y < truth.shape[1] - 5)
@@ -206,8 +224,9 @@ def test_correct_b0_distortion_methods(tmp_path):
     aff = np.diag([2.0, 2.0, 2.0, 1.0])
     epi = _save(_distort(truth, fhz * _TRT), tmp_path / "dwi.nii.gz", aff)
     fm = _save(fhz * 2 * np.pi, tmp_path / "fm.nii.gz", aff)
-    r = correct_b0_distortion(epi, str(tmp_path / "o"), method="fieldmap", fieldmap=fm,
-                              total_readout_time=_TRT)
+    r = correct_b0_distortion(
+        epi, str(tmp_path / "o"), method="fieldmap", fieldmap=fm, total_readout_time=_TRT
+    )
     out = ants.image_read(r["corrected_image"]).numpy()
     assert r["method"] == "fieldmap" and not np.allclose(out, ants.image_read(epi).numpy())
     with pytest.raises(ValueError, match="t1w"):
@@ -225,8 +244,9 @@ def _syn_head(shape=(56, 64, 24)):
     x, y, z = _grid(shape)
     head = ((x - 28) / 22) ** 2 + ((y - 32) / 27) ** 2 + ((z - 12) / 14) ** 2 < 1
     brain = ((x - 28) / 18) ** 2 + ((y - 32) / 23) ** 2 + ((z - 12) / 11) ** 2 < 1
-    vent = (((x - 24) / 3) ** 2 + ((y - 32) / 8) ** 2 + ((z - 12) / 4) ** 2 < 1) \
-        | (((x - 32) / 3) ** 2 + ((y - 32) / 8) ** 2 + ((z - 12) / 4) ** 2 < 1)
+    vent = (((x - 24) / 3) ** 2 + ((y - 32) / 8) ** 2 + ((z - 12) / 4) ** 2 < 1) | (
+        ((x - 32) / 3) ** 2 + ((y - 32) / 8) ** 2 + ((z - 12) / 4) ** 2 < 1
+    )
     gm = brain & ~(((x - 28) / 15) ** 2 + ((y - 32) / 20) ** 2 + ((z - 12) / 8.5) ** 2 < 1)
 
     def img(scalp, wm, g, csf):
@@ -258,7 +278,7 @@ def test_syn_sdc_recovers_shift_along_pe_only(syn_case):
     assert err.mean() < 0.35 and np.percentile(err, 95) < 0.9
     assert np.corrcoef(r["shift_vox"][brain], s_true[brain])[0, 1] > 0.9
     warp = nib.load(r["warp_path"]).get_fdata().squeeze()
-    assert np.abs(warp[..., [0, 2]]).max() == 0.0          # restricted to the PE axis
+    assert np.abs(warp[..., [0, 2]]).max() == 0.0  # restricted to the PE axis
     assert r["fieldmap_hz"][brain].max() == pytest.approx(60, rel=0.3)
 
 
@@ -281,7 +301,7 @@ def test_syn_sdc_leaves_undistorted_epi_nearly_alone(tmp_path):
     t1_p = _save(t1, tmp_path / "t1.nii.gz", aff)
     r = correct_distortion_syn(epi, t1_p, "j")
     assert np.abs(r["shift_vox"][brain]).max() < 0.6
-    assert r["fieldmap_hz"] is None                        # no readout time given
+    assert r["fieldmap_hz"] is None  # no readout time given
 
 
 # ---------------------------------------------------------------------------
@@ -291,12 +311,13 @@ def test_syn_sdc_leaves_undistorted_epi_nearly_alone(tmp_path):
 
 def _face_phantom(affine, shape):
     ijk = np.stack(np.meshgrid(*[np.arange(n) for n in shape], indexing="ij"), -1)
-    w = ijk @ affine[:3, :3].T + affine[:3, 3]           # RAS mm
-    X, Y, Z = w[..., 0], w[..., 1], w[..., 2]             # Y anterior, Z superior
+    w = ijk @ affine[:3, :3].T + affine[:3, 3]  # RAS mm
+    X, Y, Z = w[..., 0], w[..., 1], w[..., 2]  # Y anterior, Z superior
     head = (X / 75) ** 2 + (Y / 95) ** 2 + (Z / 90) ** 2 < 1
     brain = (X / 62) ** 2 + ((Y + 5) / 78) ** 2 + ((Z - 15) / 62) ** 2 < 1
-    face = ((X / 12) ** 2 + ((Y - 95) / 18) ** 2 + ((Z + 25) / 20) ** 2 < 1) \
-        | ((X / 30) ** 2 + ((Y - 70) / 20) ** 2 + ((Z + 80) / 18) ** 2 < 1)   # nose, chin
+    face = ((X / 12) ** 2 + ((Y - 95) / 18) ** 2 + ((Z + 25) / 20) ** 2 < 1) | (
+        (X / 30) ** 2 + ((Y - 70) / 20) ** 2 + ((Z + 80) / 18) ** 2 < 1
+    )  # nose, chin
     img = np.zeros(shape)
     img[head | face] = 50
     img[brain] = 100
@@ -309,12 +330,18 @@ def _centred(A, shape):
     return A
 
 
-@pytest.mark.parametrize("name,A,shape", [
-    ("RAS", np.diag([2.0, 2.0, 2.0, 1.0]), (100, 120, 110)),
-    ("LAS", np.diag([-2.0, 2.0, 2.0, 1.0]), (100, 120, 110)),
-    ("permuted anisotropic", [[0, 0, -1.5, 0], [-1, 0, 0, 0], [0, -3, 0, 0], [0, 0, 0, 1]],
-     (190, 60, 133)),
-])
+@pytest.mark.parametrize(
+    "name,A,shape",
+    [
+        ("RAS", np.diag([2.0, 2.0, 2.0, 1.0]), (100, 120, 110)),
+        ("LAS", np.diag([-2.0, 2.0, 2.0, 1.0]), (100, 120, 110)),
+        (
+            "permuted anisotropic",
+            [[0, 0, -1.5, 0], [-1, 0, 0, 0], [0, -3, 0, 0], [0, 0, 0, 1]],
+            (190, 60, 133),
+        ),
+    ],
+)
 def test_deface_removes_face_keeps_brain(tmp_path, name, A, shape):
     A = _centred(A, shape)
     img, brain, face, w = _face_phantom(A, shape)

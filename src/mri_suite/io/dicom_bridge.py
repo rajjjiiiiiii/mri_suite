@@ -91,6 +91,7 @@ _STANDARD_TAGS = [
 # Dataclass
 # ============================================================================
 
+
 @dataclass
 class DicomSeries:
     """Container for a stacked DICOM series.
@@ -110,19 +111,20 @@ class DicomSeries:
         Number of slices (first spatial dimension of pixel_array).
     """
 
-    pixel_array:        np.ndarray
-    spacing_mm:         tuple
-    metadata:           list[dict]
+    pixel_array: np.ndarray
+    spacing_mm: tuple
+    metadata: list[dict]
     series_description: str = ""
-    n_slices:           int = 0
+    n_slices: int = 0
 
 
 # ============================================================================
 # I/O helpers
 # ============================================================================
 
+
 def _save_nifti(
-    img,            # nibabel NIfTI image object
+    img,  # nibabel NIfTI image object
     output_path: str | Path,
 ) -> Path:
     """
@@ -137,6 +139,7 @@ def _save_nifti(
         logger.debug("_save_nifti: empty output_path — skipping write.")
         return output_path
     import nibabel as nib  # noqa: PLC0415
+
     nib.save(img, str(output_path))
     logger.debug("NIfTI written to %s.", output_path)
     return output_path
@@ -161,6 +164,7 @@ def _get_tag(dataset, tag_name: str, default=None):
 # ============================================================================
 # Core functions
 # ============================================================================
+
 
 def read_dicom_series(
     dicom_dir: str | Path,
@@ -237,9 +241,9 @@ def read_dicom_series(
             return 0.0
 
     series_volumes = []
-    series_uids    = []
-    all_metadata   = []
-    spacing_mm     = (1.0, 1.0, 1.0)   # default fallback
+    series_uids = []
+    all_metadata = []
+    spacing_mm = (1.0, 1.0, 1.0)  # default fallback
 
     for uid, group in series_map.items():
         group_sorted = sorted(group, key=_sort_key)
@@ -256,14 +260,14 @@ def read_dicom_series(
         if not arrays:
             continue
 
-        vol = np.stack(arrays, axis=0)   # (slices, rows, cols)
+        vol = np.stack(arrays, axis=0)  # (slices, rows, cols)
         series_volumes.append(vol)
         series_uids.append(uid)
 
         # Extract spacing from the first dataset in this series
         first_ds = group_sorted[0]
         try:
-            ps = first_ds.PixelSpacing           # [row_mm, col_mm]
+            ps = first_ds.PixelSpacing  # [row_mm, col_mm]
             row_mm = float(ps[0])
             col_mm = float(ps[1])
         except Exception:  # noqa: BLE001
@@ -286,9 +290,7 @@ def read_dicom_series(
         if len(set(shapes)) == 1:
             pixel_array = np.stack(series_volumes, axis=0)
         else:
-            logger.warning(
-                "Series have different shapes %s; returning first series only.", shapes
-            )
+            logger.warning("Series have different shapes %s; returning first series only.", shapes)
             pixel_array = series_volumes[0]
         series_uid_out = series_uids
 
@@ -297,16 +299,17 @@ def read_dicom_series(
 
     return {
         "pixel_array": pixel_array,
-        "n_slices":    n_slices,
-        "series_uid":  series_uid_out,
-        "metadata":    all_metadata,
-        "spacing_mm":  spacing_mm,
+        "n_slices": n_slices,
+        "series_uid": series_uid_out,
+        "metadata": all_metadata,
+        "spacing_mm": spacing_mm,
     }
 
 
 # ============================================================================
 # Parameter extraction
 # ============================================================================
+
 
 def extract_acq_params(
     dicom_dataset,
@@ -390,20 +393,20 @@ def extract_acq_params(
     matrix_size: tuple | None = (rows, cols) if (rows is not None and cols is not None) else None
 
     result = {
-        "te_ms":               _float("EchoTime"),
-        "tr_ms":               _float("RepetitionTime"),
-        "flip_angle_deg":      _float("FlipAngle"),
-        "b_value":             _float("DiffusionBValue"),
-        "field_strength_T":    _float("MagneticFieldStrength"),
-        "manufacturer":        _str("Manufacturer"),
-        "model_name":          _str("ManufacturerModelName"),
-        "patient_id":          _str("PatientID"),
-        "study_date":          _str("StudyDate"),
-        "series_description":  _str("SeriesDescription"),
-        "echo_number":         _int("EchoNumbers"),
-        "slice_thickness_mm":  _float("SliceThickness"),
-        "pixel_spacing_mm":    pixel_spacing,
-        "matrix_size":         matrix_size,
+        "te_ms": _float("EchoTime"),
+        "tr_ms": _float("RepetitionTime"),
+        "flip_angle_deg": _float("FlipAngle"),
+        "b_value": _float("DiffusionBValue"),
+        "field_strength_T": _float("MagneticFieldStrength"),
+        "manufacturer": _str("Manufacturer"),
+        "model_name": _str("ManufacturerModelName"),
+        "patient_id": _str("PatientID"),
+        "study_date": _str("StudyDate"),
+        "series_description": _str("SeriesDescription"),
+        "echo_number": _int("EchoNumbers"),
+        "slice_thickness_mm": _float("SliceThickness"),
+        "pixel_spacing_mm": pixel_spacing,
+        "matrix_size": matrix_size,
     }
 
     logger.debug(
@@ -417,6 +420,7 @@ def extract_acq_params(
 # ============================================================================
 # Rescale transform
 # ============================================================================
+
 
 def apply_rescale(
     pixel_array: np.ndarray,
@@ -449,7 +453,10 @@ def apply_rescale(
     out = arr * float(rescale_slope) + float(rescale_intercept)
     logger.debug(
         "apply_rescale: slope=%.4f intercept=%.4f, out range [%.2f, %.2f].",
-        rescale_slope, rescale_intercept, float(out.min()), float(out.max()),
+        rescale_slope,
+        rescale_intercept,
+        float(out.min()),
+        float(out.max()),
     )
     return out.astype(np.float32)
 
@@ -457,6 +464,7 @@ def apply_rescale(
 # ============================================================================
 # Echo-time grouping
 # ============================================================================
+
 
 def group_by_echo_time(
     metadata_list: list[dict],
@@ -502,7 +510,12 @@ def group_by_echo_time(
     for te_key in sorted(groups.keys()):
         slices = groups[te_key]
         result[te_key] = np.stack(slices, axis=0)
-        logger.debug("TE %.2f ms: %d slices stacked into shape %s.", te_key, len(slices), result[te_key].shape)
+        logger.debug(
+            "TE %.2f ms: %d slices stacked into shape %s.",
+            te_key,
+            len(slices),
+            result[te_key].shape,
+        )
 
     logger.info("group_by_echo_time: %d TE groups found: %s.", len(result), list(result.keys()))
     return result
@@ -511,6 +524,7 @@ def group_by_echo_time(
 # ============================================================================
 # NIfTI output
 # ============================================================================
+
 
 def write_nifti_from_dicom(
     pixel_array: np.ndarray,
@@ -555,14 +569,14 @@ def write_nifti_from_dicom(
     # DICOM (slices, rows, cols) order and transpose to (cols, rows, slices)
     # so that nibabel produces an image consistent with scanner orientation.
     if data.ndim == 3:
-        nii_data = data.transpose(2, 1, 0)      # (cols, rows, slices)
+        nii_data = data.transpose(2, 1, 0)  # (cols, rows, slices)
     elif data.ndim == 4:
-        nii_data = data.transpose(3, 2, 1, 0)   # (cols, rows, slices, vols)
+        nii_data = data.transpose(3, 2, 1, 0)  # (cols, rows, slices, vols)
     else:
-        nii_data = data                          # pass-through for unusual dims
+        nii_data = data  # pass-through for unusual dims
 
     # Build diagonal affine from spacing
-    sp = list(spacing_mm) + [1.0, 1.0]          # pad to at least 3 elements
+    sp = list(spacing_mm) + [1.0, 1.0]  # pad to at least 3 elements
     row_mm, col_mm, sl_mm = float(sp[0]), float(sp[1]), float(sp[2])
     affine = np.diag([col_mm, row_mm, sl_mm, 1.0]).astype(np.float64)
 
@@ -578,6 +592,8 @@ def write_nifti_from_dicom(
 
     logger.info(
         "write_nifti_from_dicom: shape %s → %s, spacing %s mm.",
-        pixel_array.shape, output_path.name or "<no write>", spacing_mm,
+        pixel_array.shape,
+        output_path.name or "<no write>",
+        spacing_mm,
     )
     return output_path

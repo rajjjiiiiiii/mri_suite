@@ -43,8 +43,6 @@ Quick start
     )
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -62,69 +60,66 @@ __all__ = [
     "BIDS_SUFFIX_MAP",
 ]
 BIDS_SUFFIX_MAP = {
-    "Kt":      "Ktmap",
-    "ve":      "vemap",
-    "kep":     "kepmap",
-    "vp":      "vpmap",
-    "T1":      "T1map",
-    "T2":      "T2map",
-    "T2s":     "T2starmap",
-    "adc":     "ADCmap",
-    "ADC":     "ADCmap",
-    "MD":      "MDmap",
-    "FA":      "FAmap",
-    "AD":      "ADmap",
-    "RD":      "RDmap",
-    "cbf":     "CBFmap",
-    "CBF":     "CBFmap",
-    "ficvf":   "FICVFmap",
-    "ODI":     "ODImap",
-    "mtr":     "MTRmap",
-    "ChiSq":   "ChiSqmap",
-    "R2":      "R2map",
-    "IAUGCBN":    "IAUGCBNmap",
-    "ARIAEmask":  "ARIAEmask",
-    "ARIAHmask":  "ARIAHmask",
-    "ARIAElabels":"ARIAElabels",
-    "ARIAHlabels":   "ARIAHlabels",
+    "Kt": "Ktmap",
+    "ve": "vemap",
+    "kep": "kepmap",
+    "vp": "vpmap",
+    "T1": "T1map",
+    "T2": "T2map",
+    "T2s": "T2starmap",
+    "adc": "ADCmap",
+    "ADC": "ADCmap",
+    "MD": "MDmap",
+    "FA": "FAmap",
+    "AD": "ADmap",
+    "RD": "RDmap",
+    "cbf": "CBFmap",
+    "CBF": "CBFmap",
+    "ficvf": "FICVFmap",
+    "ODI": "ODImap",
+    "mtr": "MTRmap",
+    "ChiSq": "ChiSqmap",
+    "R2": "R2map",
+    "IAUGCBN": "IAUGCBNmap",
+    "ARIAEmask": "ARIAEmask",
+    "ARIAHmask": "ARIAHmask",
+    "ARIAElabels": "ARIAElabels",
+    "ARIAHlabels": "ARIAHlabels",
     # Correction outputs
-    "N4corrected":   "T1w",
-    "BiasField":     "BiasField",
-    "Gibbs":         "dwi",
-    "Rician":        "dwi",
-    "B0corr":        "dwi",
-    "eddy_corrected":"dwi",
-    "Dixon_water":   "water",
-    "Dixon_fat":     "fat",
-    "Dixon_FF":      "FatFraction",
-    "Dixon_B0hz":    "B0map",
-    "RETROICOR":     "bold",
-    "STC":           "bold",
-    "GradCorr":          "dwi",
+    "N4corrected": "T1w",
+    "BiasField": "BiasField",
+    "Gibbs": "dwi",
+    "Rician": "dwi",
+    "B0corr": "dwi",
+    "eddy_corrected": "dwi",
+    "Dixon_water": "water",
+    "Dixon_fat": "fat",
+    "Dixon_FF": "FatFraction",
+    "Dixon_B0hz": "B0map",
+    "RETROICOR": "bold",
+    "STC": "bold",
+    "GradCorr": "dwi",
     # Segmentation ML outputs
-    "brain_mask":       "mask",
-    "brain_masked":     "T1w",
-    "Atropos6":         "dseg",
-    "WMH_antsxnet":     "WMHmask",
-    "WMH_sysu":         "WMHmask",
-    "WMH_shiva":        "WMHmask",
-    "WMH_hypermapp3r":  "WMHmask",
-    "DeepFLASH":        "dseg",
-    "CortThickness":    "thickness",
-    "DKT":              "dseg",
-    "HOA_subcortical":  "dseg",
-    "PVS_mask":         "PVSmask",
-    "TumorSeg":         "dseg",
-    "vessels":          "angio",
-    "cerebellum":           "dseg",
-    "mouse_cortthickness":  "thickness",
-    "rat_brain_mask":       "mask",
-    "mouse_brain_mask":     "mask",
-    "mouse_parcellation":   "dseg",
+    "brain_mask": "mask",
+    "brain_masked": "T1w",
+    "Atropos6": "dseg",
+    "WMH_antsxnet": "WMHmask",
+    "WMH_sysu": "WMHmask",
+    "WMH_shiva": "WMHmask",
+    "WMH_hypermapp3r": "WMHmask",
+    "DeepFLASH": "dseg",
+    "CortThickness": "thickness",
+    "DKT": "dseg",
+    "HOA_subcortical": "dseg",
+    "PVS_mask": "PVSmask",
+    "TumorSeg": "dseg",
+    "vessels": "angio",
+    "cerebellum": "dseg",
+    "mouse_cortthickness": "thickness",
+    "rat_brain_mask": "mask",
+    "mouse_brain_mask": "mask",
+    "mouse_parcellation": "dseg",
 }
-
-
-
 
 
 class BIDSWriter:
@@ -140,7 +135,7 @@ class BIDSWriter:
     """
 
     def __init__(self, bids_root: str, pipeline_name: str = "mri-suite"):
-        self.bids_root     = Path(bids_root)
+        self.bids_root = Path(bids_root)
         self.pipeline_name = pipeline_name
         self.bids_root.mkdir(parents=True, exist_ok=True)
 
@@ -162,10 +157,10 @@ class BIDSWriter:
         self,
         subject_id: str,
         session_id: str | None,
-        suffix:     str,
-        space:      str | None = None,
-        desc:       str | None = None,
-        ext:        str = ".nii.gz",
+        suffix: str,
+        space: str | None = None,
+        desc: str | None = None,
+        ext: str = ".nii.gz",
     ) -> str:
         """Construct a BIDS-compliant filename."""
         parts = [f"sub-{subject_id}"]
@@ -180,16 +175,16 @@ class BIDSWriter:
 
     def write_map(
         self,
-        arr:        np.ndarray,
-        spacing:    tuple,
-        origin:     tuple,
+        arr: np.ndarray,
+        spacing: tuple,
+        origin: tuple,
         subject_id: str,
-        suffix:     str,
+        suffix: str,
         session_id: str | None = None,
-        space:      str | None = None,
-        desc:       str | None = None,
-        modality:   str = "anat",
-        meta:       dict | None = None,
+        space: str | None = None,
+        desc: str | None = None,
+        modality: str = "anat",
+        meta: dict | None = None,
     ) -> Path:
         """
         Write a single parameter map to the BIDS derivatives directory.
@@ -217,10 +212,8 @@ class BIDSWriter:
         # Translate internal name to BIDS suffix if needed
         bids_suffix = BIDS_SUFFIX_MAP.get(suffix, suffix)
 
-        subdir  = self._subject_dir(subject_id, session_id, modality)
-        fname   = self._bids_filename(
-            subject_id, session_id, bids_suffix, space, desc
-        )
+        subdir = self._subject_dir(subject_id, session_id, modality)
+        fname = self._bids_filename(subject_id, session_id, bids_suffix, space, desc)
         nii_path = subdir / fname
         json_path = nii_path.with_suffix("").with_suffix(".json")
 
@@ -242,15 +235,15 @@ class BIDSWriter:
 
     def write_maps_from_dict(
         self,
-        maps:       dict[str, np.ndarray],
-        spacing:    tuple,
-        origin:     tuple,
+        maps: dict[str, np.ndarray],
+        spacing: tuple,
+        origin: tuple,
         subject_id: str,
         session_id: str | None = None,
-        space:      str | None = None,
-        desc:       str | None = None,
-        modality:   str = "anat",
-        meta:       dict | None = None,
+        space: str | None = None,
+        desc: str | None = None,
+        modality: str = "anat",
+        meta: dict | None = None,
     ) -> dict[str, Path]:
         """
         Write all maps in a dict (e.g. DCEResult.maps) to BIDS derivatives.
@@ -264,16 +257,23 @@ class BIDSWriter:
             if not isinstance(arr, np.ndarray) or arr.ndim != 3:
                 continue
             p = self.write_map(
-                arr, spacing, origin, subject_id,
-                suffix=name, session_id=session_id,
-                space=space, desc=desc, modality=modality, meta=meta,
+                arr,
+                spacing,
+                origin,
+                subject_id,
+                suffix=name,
+                session_id=session_id,
+                space=space,
+                desc=desc,
+                modality=modality,
+                meta=meta,
             )
             out_paths[name] = p
         return out_paths
 
     def write_dataset_description(
         self,
-        name:    str = "qMRI Parameter Maps",
+        name: str = "qMRI Parameter Maps",
         authors: list[str] | None = None,
     ) -> Path:
         """
@@ -289,12 +289,12 @@ class BIDSWriter:
         Path  Path to the written JSON.
         """
         desc = {
-            "Name":          name,
-            "BIDSVersion":   "1.8.0",
-            "DatasetType":   "derivative",
-            "GeneratedBy":   [bids_generated_by(self.pipeline_name)],
-            "Authors":       authors or [],
-            "CreatedAt":     datetime.now().isoformat(),
+            "Name": name,
+            "BIDSVersion": "1.8.0",
+            "DatasetType": "derivative",
+            "GeneratedBy": [bids_generated_by(self.pipeline_name)],
+            "Authors": authors or [],
+            "CreatedAt": datetime.now().isoformat(),
         }
         p = self.bids_root / "dataset_description.json"
         p.write_text(json.dumps(desc, indent=2))

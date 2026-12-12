@@ -67,8 +67,6 @@ Quick start
     report = aria.write_report()
 """
 
-
-
 from __future__ import annotations
 
 import csv
@@ -112,26 +110,27 @@ __all__ = [
 
 # ARIA-E grading thresholds (mm, longest diameter of lesion cluster)
 _ARIA_E_GRADE = {
-    "Mild":     {"max_locations": 1, "max_diameter_mm": 50.0},
+    "Mild": {"max_locations": 1, "max_diameter_mm": 50.0},
     "Moderate": {"max_locations": 5, "max_diameter_mm": 100.0},
-    "Severe":   {"max_locations": float("inf"), "max_diameter_mm": float("inf")},
+    "Severe": {"max_locations": float("inf"), "max_diameter_mm": float("inf")},
 }
 
 # ARIA-H microhemorrhage count thresholds (per hemisphere)
 _ARIA_H_MH_GRADE = {0: (0, 0), 1: (1, 4), 2: (5, 9), 3: (10, 19), 4: (20, 9999)}
 
 # Detection thresholds
-_FLAIR_SIGMA_FACTOR   = 2.5   # FLAIR hyperintensity: mean + N×σ in NAWM
-_T2S_SIGMA_FACTOR     = 2.5   # T2*/SWI hypointensity: mean - N×σ in WM
-_MIN_ARIA_E_MM3       = 30.0  # minimum lesion volume to count as ARIA-E (mm³)
-_MIN_ARIA_H_MM3       = 2.0   # minimum lesion volume to count as MH (mm³)
-_FLAIR_DILATION_VOXELS = 1    # morphological dilation to connect nearby lesions
-_SWI_EROSION_VOXELS   = 1     # erode SWI candidates to remove noise fringe
+_FLAIR_SIGMA_FACTOR = 2.5  # FLAIR hyperintensity: mean + N×σ in NAWM
+_T2S_SIGMA_FACTOR = 2.5  # T2*/SWI hypointensity: mean - N×σ in WM
+_MIN_ARIA_E_MM3 = 30.0  # minimum lesion volume to count as ARIA-E (mm³)
+_MIN_ARIA_H_MM3 = 2.0  # minimum lesion volume to count as MH (mm³)
+_FLAIR_DILATION_VOXELS = 1  # morphological dilation to connect nearby lesions
+_SWI_EROSION_VOXELS = 1  # erode SWI candidates to remove noise fringe
 
 
 # ============================================================================
 # I/O helpers
 # ============================================================================
+
 
 def _load(path: str) -> tuple[np.ndarray, tuple, tuple]:
     """Load a NIfTI image; return (array_float32, spacing_3d, origin_3d)."""
@@ -139,20 +138,20 @@ def _load(path: str) -> tuple[np.ndarray, tuple, tuple]:
     return arr, sp, or_
 
 
-def _save(arr: np.ndarray, spacing: tuple, origin: tuple,
-          path: str, meta: dict | None = None) -> None:
+def _save(
+    arr: np.ndarray, spacing: tuple, origin: tuple, path: str, meta: dict | None = None
+) -> None:
     """Write array to NIfTI and co-write a JSON sidecar with metadata."""
     save_nifti(arr, path, spacing=spacing, origin=origin, sidecar=meta or {})
 
 
-def _register(moving: str, fixed: str,
-               type_of_transform: str = "Rigid") -> ants.ANTsImage:
+def _register(moving: str, fixed: str, type_of_transform: str = "Rigid") -> ants.ANTsImage:
     """Register moving to fixed; return warped image."""
     result = ants.registration(
-        fixed             = ants.image_read(fixed),
-        moving            = ants.image_read(moving),
-        type_of_transform = type_of_transform,
-        verbose           = False,
+        fixed=ants.image_read(fixed),
+        moving=ants.image_read(moving),
+        type_of_transform=type_of_transform,
+        verbose=False,
     )
     return result["warpedmovout"]
 
@@ -160,6 +159,7 @@ def _register(moving: str, fixed: str,
 # ============================================================================
 # White-matter mask construction
 # ============================================================================
+
 
 def _estimate_nawm_mask(
     t1w_arr: np.ndarray,
@@ -195,7 +195,7 @@ def _estimate_nawm_mask(
 
     # Erode to reduce grey matter contamination at WM–GM boundary
     selem = ndimage.generate_binary_structure(3, 1)
-    nawm  = binary_erosion(wm_rough, structure=selem, iterations=2)
+    nawm = binary_erosion(wm_rough, structure=selem, iterations=2)
     return nawm.astype(bool)
 
 
@@ -203,15 +203,16 @@ def _estimate_nawm_mask(
 # ARIA-E detection (FLAIR hyperintensity)
 # ============================================================================
 
+
 def detect_aria_e(
-    flair_fu:    np.ndarray,
-    flair_bl:    np.ndarray | None,
-    brain_mask:  np.ndarray,
-    nawm_mask:   np.ndarray,
-    spacing_mm:  tuple,
+    flair_fu: np.ndarray,
+    flair_bl: np.ndarray | None,
+    brain_mask: np.ndarray,
+    nawm_mask: np.ndarray,
+    spacing_mm: tuple,
     sigma_factor: float = _FLAIR_SIGMA_FACTOR,
-    min_vol_mm3:  float = _MIN_ARIA_E_MM3,
-    dilation_vox: int   = _FLAIR_DILATION_VOXELS,
+    min_vol_mm3: float = _MIN_ARIA_E_MM3,
+    dilation_vox: int = _FLAIR_DILATION_VOXELS,
 ) -> dict:
     """
     Detect ARIA-E lesions as FLAIR hyperintensities.
@@ -285,10 +286,11 @@ def detect_aria_e(
         warnings.warn(
             "NAWM mask has fewer than 100 voxels.  FLAIR threshold may be "
             "unreliable.  Check brain mask and T1w registration.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
     nawm_mean = float(nawm_vals.mean()) if nawm_vals.size > 0 else 0.0
-    nawm_std  = float(nawm_vals.std())  if nawm_vals.size > 0 else 1.0
+    nawm_std = float(nawm_vals.std()) if nawm_vals.size > 0 else 1.0
     threshold = nawm_mean + sigma_factor * nawm_std
 
     # ── Candidate voxels ──────────────────────────────────────────────────────
@@ -296,67 +298,66 @@ def detect_aria_e(
 
     # Morphological dilation connects nearby hyperintense voxels into one lesion
     if dilation_vox > 0:
-        selem      = ndimage.generate_binary_structure(3, 1)
-        candidates = binary_dilation(candidates, structure=selem,
-                                     iterations=dilation_vox)
-        candidates &= brain_mask    # clip back to brain
+        selem = ndimage.generate_binary_structure(3, 1)
+        candidates = binary_dilation(candidates, structure=selem, iterations=dilation_vox)
+        candidates &= brain_mask  # clip back to brain
 
     # ── Connected component labelling ─────────────────────────────────────────
     labeled, n_raw = nd_label(candidates)
 
     # ── Per-lesion analysis ───────────────────────────────────────────────────
     lesion_stats: list[dict[str, Any]] = []
-    lesion_mask   = np.zeros_like(candidates, dtype=bool)
-    final_labels  = np.zeros_like(labeled)
-    lesion_count  = 0
+    lesion_mask = np.zeros_like(candidates, dtype=bool)
+    final_labels = np.zeros_like(labeled)
+    lesion_count = 0
 
     for comp_idx in range(1, n_raw + 1):
-        comp      = labeled == comp_idx
-        vol_mm3   = float(comp.sum()) * voxel_vol_mm3
+        comp = labeled == comp_idx
+        vol_mm3 = float(comp.sum()) * voxel_vol_mm3
         if vol_mm3 < min_vol_mm3:
-            continue   # too small — skip
+            continue  # too small — skip
 
         # Longest diameter: bounding box diagonal
-        coords  = np.argwhere(comp)
+        coords = np.argwhere(comp)
         extents = (coords.max(axis=0) - coords.min(axis=0)) * np.array(spacing_mm)
         diam_mm = float(np.linalg.norm(extents))
 
         # Centroid in mm
-        centroid_mm = tuple(
-            float(coords[:, i].mean() * spacing_mm[i]) for i in range(3)
-        )
+        centroid_mm = tuple(float(coords[:, i].mean() * spacing_mm[i]) for i in range(3))
 
         lesion_count += 1
-        lesion_stats.append({
-            "lesion_id":       lesion_count,
-            "volume_mm3":      round(vol_mm3, 1),
-            "diameter_mm":     round(diam_mm, 1),
-            "centroid_mm":     centroid_mm,
-            "mean_signal":     round(float(signal[comp].mean()), 4),
-            "peak_signal":     round(float(signal[comp].max()), 4),
-        })
-        lesion_mask[comp]             = True
-        final_labels[comp]            = lesion_count
+        lesion_stats.append(
+            {
+                "lesion_id": lesion_count,
+                "volume_mm3": round(vol_mm3, 1),
+                "diameter_mm": round(diam_mm, 1),
+                "centroid_mm": centroid_mm,
+                "mean_signal": round(float(signal[comp].mean()), 4),
+                "peak_signal": round(float(signal[comp].max()), 4),
+            }
+        )
+        lesion_mask[comp] = True
+        final_labels[comp] = lesion_count
 
     # ── Summary stats ─────────────────────────────────────────────────────────
-    total_vol   = sum(s["volume_mm3"] for s in lesion_stats)
-    max_diam    = max((s["diameter_mm"] for s in lesion_stats), default=0.0)
+    total_vol = sum(s["volume_mm3"] for s in lesion_stats)
+    max_diam = max((s["diameter_mm"] for s in lesion_stats), default=0.0)
 
     # ── Grading (Sperling 2011 / FDA guidance) ────────────────────────────────
     grade = _grade_aria_e(lesion_count, max_diam)
 
     return {
-        "lesion_mask":      lesion_mask,
-        "lesion_labels":    final_labels,
-        "n_lesions":        lesion_count,
+        "lesion_mask": lesion_mask,
+        "lesion_labels": final_labels,
+        "n_lesions": lesion_count,
         "total_volume_mm3": round(total_vol, 1),
-        "max_diameter_mm":  round(max_diam, 1),
-        "lesion_stats":     lesion_stats,
-        "threshold":        round(threshold, 4),
-        "nawm_mean":        round(nawm_mean, 4),
-        "nawm_std":         round(nawm_std,  4),
-        "grade":            grade,
-        "input_mode":       input_mode,
+        "max_diameter_mm": round(max_diam, 1),
+        "lesion_stats": lesion_stats,
+        "threshold": round(threshold, 4),
+        "nawm_mean": round(nawm_mean, 4),
+        "nawm_std": round(nawm_std, 4),
+        "grade": grade,
+        "input_mode": input_mode,
     }
 
 
@@ -387,15 +388,16 @@ def _grade_aria_e(n_lesions: int, max_diameter_mm: float) -> str:
 # ARIA-H detection (T2*/SWI hypointensity — microhemorrhages & siderosis)
 # ============================================================================
 
+
 def detect_aria_h(
-    swi_fu:      np.ndarray,
-    swi_bl:      np.ndarray | None,
-    brain_mask:  np.ndarray,
-    nawm_mask:   np.ndarray,
-    spacing_mm:  tuple,
+    swi_fu: np.ndarray,
+    swi_bl: np.ndarray | None,
+    brain_mask: np.ndarray,
+    nawm_mask: np.ndarray,
+    spacing_mm: tuple,
     sigma_factor: float = _T2S_SIGMA_FACTOR,
-    min_mh_mm3:   float = _MIN_ARIA_H_MM3,
-    erosion_vox:  int   = _SWI_EROSION_VOXELS,
+    min_mh_mm3: float = _MIN_ARIA_H_MM3,
+    erosion_vox: int = _SWI_EROSION_VOXELS,
 ) -> dict:
     """
     Detect ARIA-H lesions (microhemorrhages + superficial siderosis) as
@@ -447,54 +449,51 @@ def detect_aria_h(
     voxel_vol_mm3 = float(np.prod(spacing_mm))
 
     # ── WM reference statistics ───────────────────────────────────────────────
-    wm_vals    = swi_fu[nawm_mask & brain_mask]
-    wm_mean    = float(wm_vals.mean()) if wm_vals.size > 0 else 0.0
-    wm_std     = float(wm_vals.std())  if wm_vals.size > 0 else 1.0
-    threshold  = wm_mean - sigma_factor * wm_std
+    wm_vals = swi_fu[nawm_mask & brain_mask]
+    wm_mean = float(wm_vals.mean()) if wm_vals.size > 0 else 0.0
+    wm_std = float(wm_vals.std()) if wm_vals.size > 0 else 1.0
+    threshold = wm_mean - sigma_factor * wm_std
 
     # ── Candidate hypointense voxels ──────────────────────────────────────────
     candidates = brain_mask & (swi_fu < threshold)
 
     # Morphological erosion removes isolated noise voxels
     if erosion_vox > 0:
-        selem      = ndimage.generate_binary_structure(3, 1)
-        candidates = binary_erosion(candidates, structure=selem,
-                                    iterations=erosion_vox)
+        selem = ndimage.generate_binary_structure(3, 1)
+        candidates = binary_erosion(candidates, structure=selem, iterations=erosion_vox)
 
     # ── Subtract baseline lesions to isolate new ARIA-H ───────────────────────
     if swi_bl is not None:
-        bl_threshold  = wm_mean - sigma_factor * wm_std
+        bl_threshold = wm_mean - sigma_factor * wm_std
         bl_candidates = brain_mask & (swi_bl < bl_threshold)
         if erosion_vox > 0:
-            bl_candidates = binary_erosion(
-                bl_candidates, structure=selem, iterations=erosion_vox
-            )
-        new_mask    = candidates & ~bl_candidates
+            bl_candidates = binary_erosion(bl_candidates, structure=selem, iterations=erosion_vox)
+        new_mask = candidates & ~bl_candidates
     else:
-        new_mask     = candidates
+        new_mask = candidates
 
     # ── Connected component labelling ─────────────────────────────────────────
     labeled, n_raw = nd_label(candidates)
 
     # ── Per-lesion classification ─────────────────────────────────────────────
     lesion_stats: list[dict[str, Any]] = []
-    mh_mask        = np.zeros_like(candidates, dtype=bool)
-    ss_mask        = np.zeros_like(candidates, dtype=bool)
-    final_labels   = np.zeros_like(labeled)
-    mh_count       = 0
-    new_mh_count   = 0
+    mh_mask = np.zeros_like(candidates, dtype=bool)
+    ss_mask = np.zeros_like(candidates, dtype=bool)
+    final_labels = np.zeros_like(labeled)
+    mh_count = 0
+    new_mh_count = 0
     siderosis_flag = False
 
     for comp_idx in range(1, n_raw + 1):
-        comp      = labeled == comp_idx
-        vol_mm3   = float(comp.sum()) * voxel_vol_mm3
+        comp = labeled == comp_idx
+        vol_mm3 = float(comp.sum()) * voxel_vol_mm3
         if vol_mm3 < min_mh_mm3:
             continue
 
-        coords  = np.argwhere(comp)
+        coords = np.argwhere(comp)
         extents = (coords.max(axis=0) - coords.min(axis=0)) * np.array(spacing_mm)
         diam_mm = float(np.linalg.norm(extents))
-        is_new  = bool((new_mask & comp).sum() > comp.sum() * 0.5)
+        is_new = bool((new_mask & comp).sum() > comp.sum() * 0.5)
 
         # Classification heuristic:
         # Superficial siderosis: elongated (largest extent >> 10mm, low vol/diam ratio)
@@ -505,48 +504,47 @@ def detect_aria_h(
         centroid = tuple(float(coords[:, i].mean() * spacing_mm[i]) for i in range(3))
         lesion_type = "siderosis" if is_siderosis else "microhemorrhage"
 
-        lesion_stats.append({
-            "lesion_id":   len(lesion_stats) + 1,
-            "type":        lesion_type,
-            "volume_mm3":  round(vol_mm3, 1),
-            "diameter_mm": round(diam_mm, 1),
-            "centroid_mm": centroid,
-            "is_new":      is_new,
-        })
+        lesion_stats.append(
+            {
+                "lesion_id": len(lesion_stats) + 1,
+                "type": lesion_type,
+                "volume_mm3": round(vol_mm3, 1),
+                "diameter_mm": round(diam_mm, 1),
+                "centroid_mm": centroid,
+                "is_new": is_new,
+            }
+        )
 
         if is_siderosis:
-            ss_mask[comp]  = True
+            ss_mask[comp] = True
             siderosis_flag = True
         else:
-            mh_mask[comp]  = True
-            mh_count       += 1
+            mh_mask[comp] = True
+            mh_count += 1
             if is_new:
                 new_mh_count += 1
 
         final_labels[comp] = len(lesion_stats)
 
-    total_vol = sum(
-        s["volume_mm3"] for s in lesion_stats
-        if s["type"] == "microhemorrhage"
-    )
+    total_vol = sum(s["volume_mm3"] for s in lesion_stats if s["type"] == "microhemorrhage")
 
     # ── ARIA-H grading (MH count, Grade 0–4) ─────────────────────────────────
     grade = _grade_aria_h(mh_count, siderosis_flag)
 
     return {
-        "lesion_mask":               mh_mask | ss_mask,
-        "mh_mask":                   mh_mask,
-        "ss_mask":                   ss_mask,
-        "lesion_labels":             final_labels,
-        "n_microhemorrhages":        mh_count,
-        "n_new_microhemorrhages":    new_mh_count,
-        "total_mh_volume_mm3":       round(total_vol, 1),
-        "siderosis_detected":        siderosis_flag,
-        "lesion_stats":              lesion_stats,
-        "grade":                     grade,
-        "threshold":                 round(threshold, 4),
-        "wm_mean":                   round(wm_mean, 4),
-        "wm_std":                    round(wm_std, 4),
+        "lesion_mask": mh_mask | ss_mask,
+        "mh_mask": mh_mask,
+        "ss_mask": ss_mask,
+        "lesion_labels": final_labels,
+        "n_microhemorrhages": mh_count,
+        "n_new_microhemorrhages": new_mh_count,
+        "total_mh_volume_mm3": round(total_vol, 1),
+        "siderosis_detected": siderosis_flag,
+        "lesion_stats": lesion_stats,
+        "grade": grade,
+        "threshold": round(threshold, 4),
+        "wm_mean": round(wm_mean, 4),
+        "wm_std": round(wm_std, 4),
     }
 
 
@@ -579,6 +577,7 @@ def _grade_aria_h(n_mh: int, siderosis: bool) -> int:
 # Longitudinal change calculation
 # ============================================================================
 
+
 def compute_aria_change(
     result_bl: dict,
     result_fu: dict,
@@ -607,41 +606,40 @@ def compute_aria_change(
     h_bl = result_bl.get("aria_h", {})
     h_fu = result_fu.get("aria_h", {})
 
-    vol_change  = (e_fu.get("total_volume_mm3", 0.0)
-                   - e_bl.get("total_volume_mm3", 0.0))
-    count_change = (h_fu.get("n_microhemorrhages", 0)
-                    - h_bl.get("n_microhemorrhages", 0))
+    vol_change = e_fu.get("total_volume_mm3", 0.0) - e_bl.get("total_volume_mm3", 0.0)
+    count_change = h_fu.get("n_microhemorrhages", 0) - h_bl.get("n_microhemorrhages", 0)
 
     grade_e_bl = e_bl.get("grade", "None")
     grade_e_fu = e_fu.get("grade", "None")
     grade_h_bl = h_bl.get("grade", 0)
     grade_h_fu = h_fu.get("grade", 0)
 
-    new_aria_e = (grade_e_bl == "None" and grade_e_fu != "None")
-    new_aria_h = (grade_h_bl == 0 and grade_h_fu > 0)
+    new_aria_e = grade_e_bl == "None" and grade_e_fu != "None"
+    new_aria_h = grade_h_bl == 0 and grade_h_fu > 0
 
     # Clinical action logic (per FDA label / lecanemab prescribing information)
     action = _determine_action(grade_e_fu, grade_h_fu, new_aria_e, new_aria_h)
 
     return {
         "aria_e_volume_change_mm3": round(vol_change, 1),
-        "aria_e_grade_bl":          grade_e_bl,
-        "aria_e_grade_fu":          grade_e_fu,
-        "aria_e_grade_change":      f"{grade_e_bl} → {grade_e_fu}",
-        "aria_h_count_change":      count_change,
-        "aria_h_grade_bl":          grade_h_bl,
-        "aria_h_grade_fu":          grade_h_fu,
-        "aria_h_grade_change":      f"Grade {grade_h_bl} → Grade {grade_h_fu}",
-        "new_aria_e":               new_aria_e,
-        "new_aria_h":               new_aria_h,
-        "action_required":          action,
+        "aria_e_grade_bl": grade_e_bl,
+        "aria_e_grade_fu": grade_e_fu,
+        "aria_e_grade_change": f"{grade_e_bl} → {grade_e_fu}",
+        "aria_h_count_change": count_change,
+        "aria_h_grade_bl": grade_h_bl,
+        "aria_h_grade_fu": grade_h_fu,
+        "aria_h_grade_change": f"Grade {grade_h_bl} → Grade {grade_h_fu}",
+        "new_aria_e": new_aria_e,
+        "new_aria_h": new_aria_h,
+        "action_required": action,
     }
 
 
 def _determine_action(
-    grade_e: str, grade_h: int,
-
-    new_aria_e: bool, new_aria_h: bool,
+    grade_e: str,
+    grade_h: int,
+    new_aria_e: bool,
+    new_aria_h: bool,
 ) -> str:
     """
     Map ARIA grade to a clinical action recommendation.
@@ -663,16 +661,22 @@ def _determine_action(
     all treatment decisions require physician review.
     """
     if grade_e == "Severe" or grade_h >= 3:
-        return ("DISCONTINUE — Severe ARIA detected.  "
-                "Withhold further dosing pending clinical evaluation.")
+        return (
+            "DISCONTINUE — Severe ARIA detected.  "
+            "Withhold further dosing pending clinical evaluation."
+        )
     if grade_e == "Moderate" or grade_h == 2:
-        return ("WITHHOLD — Moderate ARIA detected.  "
-                "Do not dose until resolution confirmed on follow-up MRI.  "
-                "Consider permanent discontinuation if symptomatic.")
+        return (
+            "WITHHOLD — Moderate ARIA detected.  "
+            "Do not dose until resolution confirmed on follow-up MRI.  "
+            "Consider permanent discontinuation if symptomatic."
+        )
     if grade_e == "Mild" or grade_h == 1:
-        return ("CAUTION — Mild ARIA detected.  "
-                "May continue dosing with increased monitoring frequency.  "
-                "Obtain follow-up MRI in 4–8 weeks.")
+        return (
+            "CAUTION — Mild ARIA detected.  "
+            "May continue dosing with increased monitoring frequency.  "
+            "Obtain follow-up MRI in 4–8 weeks."
+        )
     return "CONTINUE — No significant ARIA detected on current scan."
 
 
@@ -680,15 +684,17 @@ def _determine_action(
 # Main analysis class
 # ============================================================================
 
+
 @dataclass
 class ARIAResult:
     """Container for ARIA analysis results at one time point."""
-    subject_id:  str
-    session_id:  str
-    scan_date:   str
-    aria_e:      dict = field(default_factory=dict)
-    aria_h:      dict = field(default_factory=dict)
-    change:      dict = field(default_factory=dict)
+
+    subject_id: str
+    session_id: str
+    scan_date: str
+    aria_e: dict = field(default_factory=dict)
+    aria_h: dict = field(default_factory=dict)
+    change: dict = field(default_factory=dict)
     output_files: dict = field(default_factory=dict)
 
 
@@ -726,17 +732,17 @@ class ARIAAnalysis:
 
     def __init__(
         self,
-        flair_fu:    str,
-        swi_fu:      str | None      = None,
-        t1w:         str | None      = None,
-        flair_bl:    str | None      = None,
-        swi_bl:      str | None      = None,
-        brain_mask:  str | None      = None,
-        outdir:      str             = "./aria/",
-        subject_id:  str             = "sub",
-        session_id:  str             = "FU",
-        sigma_factor: float          = _FLAIR_SIGMA_FACTOR,
-        dl_masks:    dict | None     = None,
+        flair_fu: str,
+        swi_fu: str | None = None,
+        t1w: str | None = None,
+        flair_bl: str | None = None,
+        swi_bl: str | None = None,
+        brain_mask: str | None = None,
+        outdir: str = "./aria/",
+        subject_id: str = "sub",
+        session_id: str = "FU",
+        sigma_factor: float = _FLAIR_SIGMA_FACTOR,
+        dl_masks: dict | None = None,
     ):
         """
         Initialise the ARIAAnalysis pipeline for one subject/session.
@@ -749,19 +755,19 @@ class ARIAAnalysis:
         contain 'brain_mask', 'nawm_mask', and optionally 'wmh_mask' arrays
         from ANTsPyNet, which override the built-in Otsu/percentile fallbacks.
         """
-        self.flair_fu    = flair_fu
-        self.swi_fu      = swi_fu
-        self.t1w         = t1w
-        self.flair_bl    = flair_bl
-        self.swi_bl      = swi_bl
-        self.brain_mask  = brain_mask
-        self.outdir      = outdir
-        self.subject_id  = subject_id
-        self.session_id  = session_id
+        self.flair_fu = flair_fu
+        self.swi_fu = swi_fu
+        self.t1w = t1w
+        self.flair_bl = flair_bl
+        self.swi_bl = swi_bl
+        self.brain_mask = brain_mask
+        self.outdir = outdir
+        self.subject_id = subject_id
+        self.session_id = session_id
         self.sigma_factor = sigma_factor
         # dl_masks: optional dict with 'brain_mask', 'nawm_mask', 'wmh_mask'
         # arrays injected by enhance_aria_analysis() in segmentation_ml.py
-        self.dl_masks    = dl_masks or {}
+        self.dl_masks = dl_masks or {}
         os.makedirs(outdir, exist_ok=True)
 
     # ── Internal helpers ──────────────────────────────────────────────────────
@@ -802,13 +808,13 @@ class ARIAAnalysis:
         # ── Load images ───────────────────────────────────────────────────────
         flair_fu, sp_flair, or_flair = _load(self.flair_fu)
         ref_spacing = sp_flair
-        ref_origin  = or_flair
+        ref_origin = or_flair
 
         # Register everything to a common reference (T1w if available, else FLAIR)
         if self.t1w is not None:
             t1w_arr, sp_t1, or_t1 = _load(self.t1w)
             ref_spacing = sp_t1
-            ref_origin  = or_t1
+            ref_origin = or_t1
             # Register FLAIR → T1w
             logger.info("  [1/5] Registering FLAIR → T1w …")
             flair_fu = _register(self.flair_fu, self.t1w).numpy().astype(np.float32)
@@ -817,11 +823,11 @@ class ARIAAnalysis:
             else:
                 flair_bl = None
         else:
-            t1w_arr  = flair_fu.copy()
+            t1w_arr = flair_fu.copy()
             flair_bl = None
             if self.flair_bl:
                 flair_bl_img = _register(self.flair_bl, self.flair_fu)
-                flair_bl     = flair_bl_img.numpy().astype(np.float32)
+                flair_bl = flair_bl_img.numpy().astype(np.float32)
 
         # ── Brain mask ────────────────────────────────────────────────────────
         logger.info("  [2/5] Brain mask …")
@@ -853,16 +859,18 @@ class ARIAAnalysis:
         # ── ARIA-E detection ──────────────────────────────────────────────────
         logger.info("  [4/5] ARIA-E detection (FLAIR) …")
         aria_e = detect_aria_e(
-            flair_fu     = flair_fu,
-            flair_bl     = flair_bl,
-            brain_mask   = brain_mask,
-            nawm_mask    = nawm_mask,
-            spacing_mm   = ref_spacing,
-            sigma_factor = self.sigma_factor,
+            flair_fu=flair_fu,
+            flair_bl=flair_bl,
+            brain_mask=brain_mask,
+            nawm_mask=nawm_mask,
+            spacing_mm=ref_spacing,
+            sigma_factor=self.sigma_factor,
         )
-        logger.info(f"         Grade: {aria_e['grade']}  "
-              f"({aria_e['n_lesions']} lesion(s), "
-              f"{aria_e['total_volume_mm3']:.1f} mm³)")
+        logger.info(
+            f"         Grade: {aria_e['grade']}  "
+            f"({aria_e['n_lesions']} lesion(s), "
+            f"{aria_e['total_volume_mm3']:.1f} mm³)"
+        )
 
         # ── ARIA-H detection ──────────────────────────────────────────────────
         aria_h: dict = {}
@@ -874,74 +882,108 @@ class ARIAAnalysis:
 
             swi_bl_arr = None
             if self.swi_bl:
-                swi_bl_arr = _register(self.swi_bl, self.t1w or self.flair_fu).numpy().astype(np.float32)
+                swi_bl_arr = (
+                    _register(self.swi_bl, self.t1w or self.flair_fu).numpy().astype(np.float32)
+                )
 
             aria_h = detect_aria_h(
-                swi_fu      = swi_fu_arr,
-                swi_bl      = swi_bl_arr,
-                brain_mask  = brain_mask,
-                nawm_mask   = nawm_mask,
-                spacing_mm  = ref_spacing,
+                swi_fu=swi_fu_arr,
+                swi_bl=swi_bl_arr,
+                brain_mask=brain_mask,
+                nawm_mask=nawm_mask,
+                spacing_mm=ref_spacing,
             )
-            logger.info(f"         Grade: {aria_h['grade']}  "
-                  f"({aria_h['n_microhemorrhages']} MH, "
-                  f"siderosis={'Yes' if aria_h['siderosis_detected'] else 'No'})")
+            logger.info(
+                f"         Grade: {aria_h['grade']}  "
+                f"({aria_h['n_microhemorrhages']} MH, "
+                f"siderosis={'Yes' if aria_h['siderosis_detected'] else 'No'})"
+            )
         else:
             logger.info("  [5/5] ARIA-H: no SWI/T2* provided — skipping")
 
         # ── Save output maps ──────────────────────────────────────────────────
         outfiles = self._save_maps(
-            aria_e, aria_h, flair_fu, brain_mask,
-            ref_spacing, ref_origin,
+            aria_e,
+            aria_h,
+            flair_fu,
+            brain_mask,
+            ref_spacing,
+            ref_origin,
         )
 
         # ── Assemble result ───────────────────────────────────────────────────
         result = ARIAResult(
-            subject_id   = self.subject_id,
-            session_id   = self.session_id,
-            scan_date    = datetime.now().strftime("%Y-%m-%d"),
-            aria_e       = aria_e,
-            aria_h       = aria_h,
-            output_files = outfiles,
+            subject_id=self.subject_id,
+            session_id=self.session_id,
+            scan_date=datetime.now().strftime("%Y-%m-%d"),
+            aria_e=aria_e,
+            aria_h=aria_h,
+            output_files=outfiles,
         )
         return result
 
     def _save_maps(
         self,
-        aria_e:     dict,
-        aria_h:     dict,
-        flair_fu:   np.ndarray,
+        aria_e: dict,
+        aria_h: dict,
+        flair_fu: np.ndarray,
         brain_mask: np.ndarray,
-        spacing:    tuple,
-        origin:     tuple,
+        spacing: tuple,
+        origin: tuple,
     ) -> dict:
         """Save all output NIfTIs with JSON sidecars."""
         outfiles = {}
-        stem     = f"{self.subject_id}_{self.session_id}"
+        stem = f"{self.subject_id}_{self.session_id}"
 
         def _w(arr, suffix, desc, units="binary"):
             """Save one output map and register its path in outfiles."""
             path = str(Path(self.outdir) / f"{stem}-{suffix}.nii.gz")
-            _save(arr.astype(np.float32), spacing, origin, path,
-                  {"SeriesDescription": desc, "Units": units,
-                   "SubjectID": self.subject_id, "Session": self.session_id})
+            _save(
+                arr.astype(np.float32),
+                spacing,
+                origin,
+                path,
+                {
+                    "SeriesDescription": desc,
+                    "Units": units,
+                    "SubjectID": self.subject_id,
+                    "Session": self.session_id,
+                },
+            )
             outfiles[suffix] = path
             return path
 
-        _w(flair_fu,                                "FLAIR_registered",  "FLAIR registered to T1w", "a.u.")
-        _w(brain_mask.astype(np.float32),           "brain_mask",        "Brain mask")
-        _w(aria_e.get("lesion_mask", np.zeros_like(brain_mask)).astype(np.float32),
-           "ARIA-E_mask", "ARIA-E lesion mask")
-        _w(aria_e.get("lesion_labels", np.zeros_like(brain_mask)).astype(np.float32),
-           "ARIA-E_labels", "ARIA-E connected component labels", "integer")
+        _w(flair_fu, "FLAIR_registered", "FLAIR registered to T1w", "a.u.")
+        _w(brain_mask.astype(np.float32), "brain_mask", "Brain mask")
+        _w(
+            aria_e.get("lesion_mask", np.zeros_like(brain_mask)).astype(np.float32),
+            "ARIA-E_mask",
+            "ARIA-E lesion mask",
+        )
+        _w(
+            aria_e.get("lesion_labels", np.zeros_like(brain_mask)).astype(np.float32),
+            "ARIA-E_labels",
+            "ARIA-E connected component labels",
+            "integer",
+        )
 
         if aria_h:
-            _w(aria_h.get("mh_mask", np.zeros_like(brain_mask)).astype(np.float32),
-               "ARIA-H_MH_mask", "ARIA-H microhemorrhage mask")
-            _w(aria_h.get("ss_mask", np.zeros_like(brain_mask)).astype(np.float32),
-               "ARIA-H_SS_mask", "ARIA-H superficial siderosis mask")
-            _w(aria_h.get("lesion_labels", np.zeros_like(brain_mask)).astype(np.float32),
-               "ARIA-H_labels", "ARIA-H connected component labels", "integer")
+            _w(
+                aria_h.get("mh_mask", np.zeros_like(brain_mask)).astype(np.float32),
+                "ARIA-H_MH_mask",
+                "ARIA-H microhemorrhage mask",
+            )
+            _w(
+                aria_h.get("ss_mask", np.zeros_like(brain_mask)).astype(np.float32),
+                "ARIA-H_SS_mask",
+                "ARIA-H superficial siderosis mask",
+            )
+            _w(
+                aria_h.get("lesion_labels", np.zeros_like(brain_mask)).astype(np.float32),
+                "ARIA-H_labels",
+                "ARIA-H connected component labels",
+                "integer",
+            )
 
         return outfiles
 
@@ -965,53 +1007,55 @@ class ARIAAnalysis:
         """
         report: dict = {
             "report_metadata": {
-                "generated_at":  datetime.now().isoformat(),
-                "software":      "mri-suite ARIA Analysis Pipeline",
-                "version":       "1.0.0",
-                "subject_id":    result.subject_id,
-                "session_id":    result.session_id,
-                "scan_date":     result.scan_date,
+                "generated_at": datetime.now().isoformat(),
+                "software": "mri-suite ARIA Analysis Pipeline",
+                "version": "1.0.0",
+                "subject_id": result.subject_id,
+                "session_id": result.session_id,
+                "scan_date": result.scan_date,
             },
             "aria_e": {
-                "grade":              result.aria_e.get("grade", "Not assessed"),
-                "n_lesions":          result.aria_e.get("n_lesions", 0),
-                "total_volume_mm3":   result.aria_e.get("total_volume_mm3", 0.0),
-                "max_diameter_mm":    result.aria_e.get("max_diameter_mm", 0.0),
-                "input_mode":         result.aria_e.get("input_mode", "N/A"),
-                "detection_threshold":result.aria_e.get("threshold", None),
-                "nawm_mean":          result.aria_e.get("nawm_mean", None),
-                "nawm_std":           result.aria_e.get("nawm_std",  None),
-                "lesion_details":     result.aria_e.get("lesion_stats", []),
+                "grade": result.aria_e.get("grade", "Not assessed"),
+                "n_lesions": result.aria_e.get("n_lesions", 0),
+                "total_volume_mm3": result.aria_e.get("total_volume_mm3", 0.0),
+                "max_diameter_mm": result.aria_e.get("max_diameter_mm", 0.0),
+                "input_mode": result.aria_e.get("input_mode", "N/A"),
+                "detection_threshold": result.aria_e.get("threshold", None),
+                "nawm_mean": result.aria_e.get("nawm_mean", None),
+                "nawm_std": result.aria_e.get("nawm_std", None),
+                "lesion_details": result.aria_e.get("lesion_stats", []),
             },
             "aria_h": {
-                "grade":                     result.aria_h.get("grade", "Not assessed"),
-                "n_microhemorrhages":        result.aria_h.get("n_microhemorrhages", 0),
-                "n_new_microhemorrhages":    result.aria_h.get("n_new_microhemorrhages", 0),
-                "total_mh_volume_mm3":       result.aria_h.get("total_mh_volume_mm3", 0.0),
-                "siderosis_detected":        result.aria_h.get("siderosis_detected", False),
-                "detection_threshold":       result.aria_h.get("threshold", None),
-                "lesion_details":            result.aria_h.get("lesion_stats", []),
+                "grade": result.aria_h.get("grade", "Not assessed"),
+                "n_microhemorrhages": result.aria_h.get("n_microhemorrhages", 0),
+                "n_new_microhemorrhages": result.aria_h.get("n_new_microhemorrhages", 0),
+                "total_mh_volume_mm3": result.aria_h.get("total_mh_volume_mm3", 0.0),
+                "siderosis_detected": result.aria_h.get("siderosis_detected", False),
+                "detection_threshold": result.aria_h.get("threshold", None),
+                "lesion_details": result.aria_h.get("lesion_stats", []),
             },
         }
 
         if baseline_result is not None:
             change = compute_aria_change(
                 {"aria_e": baseline_result.aria_e, "aria_h": baseline_result.aria_h},
-                {"aria_e": result.aria_e,           "aria_h": result.aria_h},
+                {"aria_e": result.aria_e, "aria_h": result.aria_h},
             )
             report["longitudinal_change"] = change
-            report["clinical_action"]     = change["action_required"]
+            report["clinical_action"] = change["action_required"]
         else:
             report["clinical_action"] = _determine_action(
                 result.aria_e.get("grade", "None"),
                 result.aria_h.get("grade", 0),
-                False, False,
+                False,
+                False,
             )
 
         report["output_files"] = result.output_files
 
-        report_path = str(Path(self.outdir) /
-                         f"{result.subject_id}_{result.session_id}_ARIA_report.json")
+        report_path = str(
+            Path(self.outdir) / f"{result.subject_id}_{result.session_id}_ARIA_report.json"
+        )
         Path(report_path).write_text(json.dumps(report, indent=2, default=str))
 
         self._write_summary_csv(result, report, baseline_result)
@@ -1025,27 +1069,28 @@ class ARIAAnalysis:
     ) -> str:
         """Write a one-row summary CSV suitable for aggregation across subjects."""
         row = {
-            "subject_id":             result.subject_id,
-            "session_id":             result.session_id,
-            "scan_date":              result.scan_date,
-            "aria_e_grade":           result.aria_e.get("grade", "Not assessed"),
-            "aria_e_n_lesions":       result.aria_e.get("n_lesions", 0),
-            "aria_e_volume_mm3":      result.aria_e.get("total_volume_mm3", 0.0),
-            "aria_e_max_diam_mm":     result.aria_e.get("max_diameter_mm", 0.0),
-            "aria_h_grade":           result.aria_h.get("grade", "Not assessed"),
-            "aria_h_n_mh":            result.aria_h.get("n_microhemorrhages", 0),
-            "aria_h_n_new_mh":        result.aria_h.get("n_new_microhemorrhages", 0),
-            "aria_h_siderosis":       result.aria_h.get("siderosis_detected", False),
-            "clinical_action":        report.get("clinical_action", ""),
+            "subject_id": result.subject_id,
+            "session_id": result.session_id,
+            "scan_date": result.scan_date,
+            "aria_e_grade": result.aria_e.get("grade", "Not assessed"),
+            "aria_e_n_lesions": result.aria_e.get("n_lesions", 0),
+            "aria_e_volume_mm3": result.aria_e.get("total_volume_mm3", 0.0),
+            "aria_e_max_diam_mm": result.aria_e.get("max_diameter_mm", 0.0),
+            "aria_h_grade": result.aria_h.get("grade", "Not assessed"),
+            "aria_h_n_mh": result.aria_h.get("n_microhemorrhages", 0),
+            "aria_h_n_new_mh": result.aria_h.get("n_new_microhemorrhages", 0),
+            "aria_h_siderosis": result.aria_h.get("siderosis_detected", False),
+            "clinical_action": report.get("clinical_action", ""),
         }
         if baseline_result is not None:
             change = report.get("longitudinal_change", {})
             row["aria_e_volume_change_mm3"] = change.get("aria_e_volume_change_mm3", None)
-            row["aria_e_grade_change"]      = change.get("aria_e_grade_change", None)
-            row["aria_h_count_change"]      = change.get("aria_h_count_change", None)
+            row["aria_e_grade_change"] = change.get("aria_e_grade_change", None)
+            row["aria_h_count_change"] = change.get("aria_h_count_change", None)
 
-        csv_path = str(Path(self.outdir) /
-                       f"{result.subject_id}_{result.session_id}_ARIA_summary.csv")
+        csv_path = str(
+            Path(self.outdir) / f"{result.subject_id}_{result.session_id}_ARIA_summary.csv"
+        )
         with open(csv_path, "w", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=list(row.keys()))
             writer.writeheader()
@@ -1057,9 +1102,10 @@ class ARIAAnalysis:
 # Multi-subject longitudinal study helper
 # ============================================================================
 
+
 def run_aria_study(
     subjects: list[dict],
-    outdir:   str = "./aria_study/",
+    outdir: str = "./aria_study/",
     sigma_factor: float = _FLAIR_SIGMA_FACTOR,
 ) -> list[dict]:
     """
@@ -1086,58 +1132,60 @@ def run_aria_study(
     list of dicts   One per subject/session with all ARIA metrics.
     """
     all_results = []
-    study_rows  = []
+    study_rows = []
 
     for subject in subjects:
-        sub_id   = subject["subject_id"]
+        sub_id = subject["subject_id"]
         sessions = subject["sessions"]
         prev_result = None
 
         for sess in sorted(sessions, key=lambda s: s["session_id"]):
-            sess_id   = sess["session_id"]
+            sess_id = sess["session_id"]
             sess_outdir = os.path.join(outdir, sub_id, sess_id)
 
             aria = ARIAAnalysis(
-                flair_fu    = sess["flair"],
-                swi_fu      = sess.get("swi"),
-                t1w         = sess.get("t1w"),
-                flair_bl    = (prev_result.output_files.get("FLAIR_registered")
-                               if prev_result else None),
-                brain_mask  = sess.get("brain_mask"),
-                outdir      = sess_outdir,
-                subject_id  = sub_id,
-                session_id  = sess_id,
-                sigma_factor = sigma_factor,
+                flair_fu=sess["flair"],
+                swi_fu=sess.get("swi"),
+                t1w=sess.get("t1w"),
+                flair_bl=(
+                    prev_result.output_files.get("FLAIR_registered") if prev_result else None
+                ),
+                brain_mask=sess.get("brain_mask"),
+                outdir=sess_outdir,
+                subject_id=sub_id,
+                session_id=sess_id,
+                sigma_factor=sigma_factor,
             )
 
             try:
-                result      = aria.run()
+                result = aria.run()
                 report_path = aria.write_report(result, prev_result)
                 prev_result = result
 
                 row = {
-                    "subject_id":         sub_id,
-                    "session_id":         sess_id,
-                    "aria_e_grade":       result.aria_e.get("grade", "N/A"),
-                    "aria_e_n_lesions":   result.aria_e.get("n_lesions", 0),
-                    "aria_e_volume_mm3":  result.aria_e.get("total_volume_mm3", 0.0),
-                    "aria_h_grade":       result.aria_h.get("grade", "N/A"),
-                    "aria_h_n_mh":        result.aria_h.get("n_microhemorrhages", 0),
-                    "aria_h_siderosis":   result.aria_h.get("siderosis_detected", False),
-                    "report":             report_path,
+                    "subject_id": sub_id,
+                    "session_id": sess_id,
+                    "aria_e_grade": result.aria_e.get("grade", "N/A"),
+                    "aria_e_n_lesions": result.aria_e.get("n_lesions", 0),
+                    "aria_e_volume_mm3": result.aria_e.get("total_volume_mm3", 0.0),
+                    "aria_h_grade": result.aria_h.get("grade", "N/A"),
+                    "aria_h_n_mh": result.aria_h.get("n_microhemorrhages", 0),
+                    "aria_h_siderosis": result.aria_h.get("siderosis_detected", False),
+                    "report": report_path,
                 }
                 study_rows.append(row)
-                all_results.append({"subject": sub_id, "session": sess_id,
-                                     "result": result})
+                all_results.append({"subject": sub_id, "session": sess_id, "result": result})
 
             # A batch run continues past a failed subject (registration, I/O and model
             # errors all differ in type); the failure is logged and warned about.
             except Exception as e:  # noqa: BLE001
-                logger.warning("ARIA analysis failed for %s %s; skipping.",
-                               sub_id, sess_id, exc_info=True)
+                logger.warning(
+                    "ARIA analysis failed for %s %s; skipping.", sub_id, sess_id, exc_info=True
+                )
                 warnings.warn(
                     f"ARIA analysis failed for {sub_id} {sess_id}: {e}",
-                    RuntimeWarning, stacklevel=2,
+                    RuntimeWarning,
+                    stacklevel=2,
                 )
 
     # Write study-level CSV

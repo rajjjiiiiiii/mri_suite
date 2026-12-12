@@ -8,6 +8,7 @@ import numpy as np
 # pydce.classes — DCEResult minimal stubs
 # ============================================================================
 
+
 class TestDCEResultStubs:
     """
     Smoke-tests for DCEResult that don't require a full DCE.run() call.
@@ -19,20 +20,20 @@ class TestDCEResultStubs:
         import types
 
         from mri_suite.dce.classes import DCEResult
+
         r = DCEResult.__new__(DCEResult)
-        r.maps    = {
-            "Kt":  np.full((4, 4, 2), 0.10, dtype=np.float32),
-            "ve":  np.full((4, 4, 2), 0.20, dtype=np.float32),
+        r.maps = {
+            "Kt": np.full((4, 4, 2), 0.10, dtype=np.float32),
+            "ve": np.full((4, 4, 2), 0.20, dtype=np.float32),
             "kep": np.full((4, 4, 2), 0.50, dtype=np.float32),
-            "R2":  np.full((4, 4, 2), 0.95, dtype=np.float32),
+            "R2": np.full((4, 4, 2), 0.95, dtype=np.float32),
         }
         # Minimal inputs stub
-        r.inputs  = types.SimpleNamespace(
-            t  = np.linspace(0, 300, 30),
-            Cp = np.exp(-0.01 * np.linspace(0, 300, 30)),
+        r.inputs = types.SimpleNamespace(
+            t=np.linspace(0, 300, 30),
+            Cp=np.exp(-0.01 * np.linspace(0, 300, 30)),
         )
-        r.header  = {"Spacing": (1.5, 1.5, 4.0, 1.0),
-                     "Origin":  (0.0, 0.0, 0.0, 0.0)}
+        r.header = {"Spacing": (1.5, 1.5, 4.0, 1.0), "Origin": (0.0, 0.0, 0.0, 0.0)}
         r.semiquant = {}
         return r
 
@@ -51,8 +52,8 @@ class TestDCEResultStubs:
     def test_dcresult_kep_equals_kt_over_ve(self):
         """kep = Kt / ve is a physical constraint; test with known values."""
         r = self._make_minimal_result()
-        Kt  = r.maps["Kt"]
-        ve  = r.maps["ve"]
+        Kt = r.maps["Kt"]
+        ve = r.maps["ve"]
         kep = r.maps["kep"]
         # For our stubbed values: kep = 0.10/0.20 = 0.50
         expected = Kt / ve
@@ -61,6 +62,7 @@ class TestDCEResultStubs:
     def test_dcresult_compute_semiquant_via_patch(self):
         """compute_semiquant should be available on DCEResult after import."""
         from mri_suite.dce.classes import DCEResult
+
         assert hasattr(DCEResult, "compute_semiquant"), (
             "compute_semiquant not patched onto DCEResult. "
             "Check add_semiquant_to_result() call in classes.py."
@@ -68,14 +70,14 @@ class TestDCEResultStubs:
 
     def test_dcresult_semiquant_runs(self, tmp_path):
         """DCEResult.compute_semiquant must run and return expected keys."""
-        r   = self._make_minimal_result()
-        nt  = len(r.inputs.t)
+        r = self._make_minimal_result()
+        nt = len(r.inputs.t)
         sig = np.ones((4, 4, 2, nt), dtype=np.float32) * 500.0
-        sig[..., 4:] = 750.0   # step enhancement at frame 4
+        sig[..., 4:] = 750.0  # step enhancement at frame 4
 
         metrics = r.compute_semiquant(
-            signal_4d      = sig,
-            contrast_index = 4,
+            signal_4d=sig,
+            contrast_index=4,
         )
         assert "max_enhancement" in metrics
         assert np.all(metrics["max_enhancement"] > 0)

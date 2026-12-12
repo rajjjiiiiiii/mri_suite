@@ -55,10 +55,11 @@ __all__ = [
 # I/O helpers
 # ============================================================================
 
+
 def _load(path: str):
     """Load NIfTI; return (image, array_float32, spacing, origin, json_meta)."""
     im, arr, sp, or_ = load_ants(path)
-    jp   = Path(path).with_suffix("").with_suffix(".json")
+    jp = Path(path).with_suffix("").with_suffix(".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return im, arr, sp, or_, meta
 
@@ -70,9 +71,9 @@ def _save(arr, sp, or_, path, meta=None):
 
 
 def _out(outdir, src, tag):
-    p    = Path(src)
+    p = Path(src)
     stem = p.name.split(".")[0]
-    ext  = "." + ".".join(p.name.split(".")[1:])
+    ext = "." + ".".join(p.name.split(".")[1:])
     return str(Path(outdir) / f"{stem}_{tag}{ext}")
 
 
@@ -105,14 +106,15 @@ def _finalise_b1(b1_ratio, brain, clip, smooth_mm, spacing):
 # 1. Double-Angle Method (DAM)
 # ============================================================================
 
+
 def double_angle(
-    fa1_image:   str,
-    fa2_image:   str,
+    fa1_image: str,
+    fa2_image: str,
     nominal_fa1: float,
-    outdir:      str   = "./",
-    smooth_mm:   float = 5.0,
-    mask:        str | None = None,
-    clip:        tuple = (0.3, 1.7),
+    outdir: str = "./",
+    smooth_mm: float = 5.0,
+    mask: str | None = None,
+    clip: tuple = (0.3, 1.7),
 ) -> dict:
     """
     Estimate the B1+ ratio map using the Double Angle Method (DAM).
@@ -150,7 +152,7 @@ def double_angle(
     """
     os.makedirs(outdir, exist_ok=True)
     _, s1, sp, or_, meta = _load(fa1_image)
-    _, s2, _,  _,  _     = _load(fa2_image)
+    _, s2, _, _, _ = _load(fa2_image)
 
     fa1_rad = np.deg2rad(nominal_fa1)
 
@@ -172,13 +174,19 @@ def double_angle(
     b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa1
-    logger.info(f"[B1map/DAM] ratio range [{b1_ratio[brain].min():.2f}, "
-                f"{b1_ratio[brain].max():.2f}]  mean={b1_ratio[brain].mean():.3f}")
+    logger.info(
+        f"[B1map/DAM] ratio range [{b1_ratio[brain].min():.2f}, "
+        f"{b1_ratio[brain].max():.2f}]  mean={b1_ratio[brain].mean():.3f}"
+    )
 
     out_path = _out(outdir, fa1_image, "B1ratio_DAM")
-    _save(b1_ratio, sp, or_, out_path,
-          {**meta, "B1Method": "double_angle",
-           "NominalFlipAngle": nominal_fa1, "Units": "ratio"})
+    _save(
+        b1_ratio,
+        sp,
+        or_,
+        out_path,
+        {**meta, "B1Method": "double_angle", "NominalFlipAngle": nominal_fa1, "Units": "ratio"},
+    )
 
     return {"b1_ratio": b1_ratio, "actual_fa_deg": actual_fa, "b1_path": out_path}
 
@@ -187,16 +195,17 @@ def double_angle(
 # 2. Actual Flip Angle Imaging (AFI)
 # ============================================================================
 
+
 def afi(
-    afi_tr1:     str,
-    afi_tr2:     str,
-    nominal_fa:  float,
-    tr1_ms:      float,
-    tr2_ms:      float,
-    outdir:      str   = "./",
-    smooth_mm:   float = 5.0,
-    mask:        str | None = None,
-    clip:        tuple = (0.3, 1.7),
+    afi_tr1: str,
+    afi_tr2: str,
+    nominal_fa: float,
+    tr1_ms: float,
+    tr2_ms: float,
+    outdir: str = "./",
+    smooth_mm: float = 5.0,
+    mask: str | None = None,
+    clip: tuple = (0.3, 1.7),
 ) -> dict:
     """
     Estimate the B1+ ratio map using Actual Flip Angle Imaging (AFI).
@@ -238,7 +247,7 @@ def afi(
     """
     os.makedirs(outdir, exist_ok=True)
     _, s1, sp, or_, meta = _load(afi_tr1)
-    _, s2, _,  _,  _     = _load(afi_tr2)
+    _, s2, _, _, _ = _load(afi_tr2)
 
     n = tr2_ms / tr1_ms
 
@@ -264,13 +273,26 @@ def afi(
     b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa
-    logger.info(f"[B1map/AFI] n={n:.1f}  ratio range "
-                f"[{b1_ratio[brain].min():.2f}, {b1_ratio[brain].max():.2f}]")
+    logger.info(
+        f"[B1map/AFI] n={n:.1f}  ratio range "
+        f"[{b1_ratio[brain].min():.2f}, {b1_ratio[brain].max():.2f}]"
+    )
 
     out_path = _out(outdir, afi_tr1, "B1ratio_AFI")
-    _save(b1_ratio, sp, or_, out_path,
-          {**meta, "B1Method": "AFI", "TR1_ms": tr1_ms, "TR2_ms": tr2_ms,
-           "NominalFlipAngle": nominal_fa, "Units": "ratio"})
+    _save(
+        b1_ratio,
+        sp,
+        or_,
+        out_path,
+        {
+            **meta,
+            "B1Method": "AFI",
+            "TR1_ms": tr1_ms,
+            "TR2_ms": tr2_ms,
+            "NominalFlipAngle": nominal_fa,
+            "Units": "ratio",
+        },
+    )
 
     return {"b1_ratio": b1_ratio, "actual_fa_deg": actual_fa, "b1_path": out_path}
 
@@ -279,14 +301,15 @@ def afi(
 # 3. DREAM (Driven Equilibrium with Arbitrary FA and T1 Sensitivity)
 # ============================================================================
 
+
 def dream(
-    fid_image:   str,
-    ste_image:   str,
-    nominal_fa:  float,
-    outdir:      str   = "./",
-    smooth_mm:   float = 4.0,
-    mask:        str | None = None,
-    clip:        tuple = (0.3, 1.7),
+    fid_image: str,
+    ste_image: str,
+    nominal_fa: float,
+    outdir: str = "./",
+    smooth_mm: float = 4.0,
+    mask: str | None = None,
+    clip: tuple = (0.3, 1.7),
 ) -> dict:
     """
     Estimate B1+ using the DREAM method (Nehrke & Börner 2012).
@@ -323,14 +346,14 @@ def dream(
     """
     os.makedirs(outdir, exist_ok=True)
     _, fid, sp, or_, meta = _load(fid_image)
-    _, ste, _,  _,  _     = _load(ste_image)
+    _, ste, _, _, _ = _load(ste_image)
 
     # Nehrke & Börner 2012: STE ∝ ½·sin²α, FID ∝ cos²α  →  tan α = √(2·STE/FID)
     with np.errstate(divide="ignore", invalid="ignore"):
         tan_sq = np.where(fid > 0, 2.0 * np.clip(ste, 0.0, None) / fid, 0.0)
 
     alpha_true = np.arctan(np.sqrt(tan_sq))
-    b1_ratio   = alpha_true / np.deg2rad(nominal_fa)
+    b1_ratio = alpha_true / np.deg2rad(nominal_fa)
 
     if mask is not None:
         _, mask_arr, _, _, _ = _load(mask)
@@ -341,13 +364,18 @@ def dream(
     b1_ratio = _finalise_b1(b1_ratio, brain, clip, smooth_mm, sp)
 
     actual_fa = b1_ratio * nominal_fa
-    logger.info(f"[B1map/DREAM] ratio range "
-                f"[{b1_ratio[brain].min():.2f}, {b1_ratio[brain].max():.2f}]")
+    logger.info(
+        f"[B1map/DREAM] ratio range [{b1_ratio[brain].min():.2f}, {b1_ratio[brain].max():.2f}]"
+    )
 
     out_path = _out(outdir, fid_image, "B1ratio_DREAM")
-    _save(b1_ratio, sp, or_, out_path,
-          {**meta, "B1Method": "DREAM", "NominalFlipAngle": nominal_fa,
-           "Units": "ratio"})
+    _save(
+        b1_ratio,
+        sp,
+        or_,
+        out_path,
+        {**meta, "B1Method": "DREAM", "NominalFlipAngle": nominal_fa, "Units": "ratio"},
+    )
 
     return {"b1_ratio": b1_ratio, "actual_fa_deg": actual_fa, "b1_path": out_path}
 
@@ -356,9 +384,10 @@ def dream(
 # 4. B1 statistics and correction application
 # ============================================================================
 
+
 def b1_stats(
     b1_ratio: np.ndarray,
-    mask:     np.ndarray | None = None,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Compute B1 homogeneity statistics over a brain or ROI mask.
@@ -388,19 +417,19 @@ def b1_stats(
         mask = b1_ratio > 0
     vals = b1_ratio[mask]
     mean = float(np.mean(vals))
-    std  = float(np.std(vals))
+    std = float(np.std(vals))
     return {
-        "mean_ratio":  mean,
-        "std_ratio":   std,
-        "cov_pct":     float(std / mean * 100.0) if mean > 0 else float("nan"),
-        "pct5_ratio":  float(np.percentile(vals, 5)),
+        "mean_ratio": mean,
+        "std_ratio": std,
+        "cov_pct": float(std / mean * 100.0) if mean > 0 else float("nan"),
+        "pct5_ratio": float(np.percentile(vals, 5)),
         "pct95_ratio": float(np.percentile(vals, 95)),
-        "n_voxels":    int(mask.sum()),
+        "n_voxels": int(mask.sum()),
     }
 
 
 def apply_b1_to_fa(
-    b1_ratio:   np.ndarray,
+    b1_ratio: np.ndarray,
     nominal_fa: float,
 ) -> np.ndarray:
     """

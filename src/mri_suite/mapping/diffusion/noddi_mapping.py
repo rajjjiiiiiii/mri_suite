@@ -76,8 +76,6 @@ Quick start
     # Output maps: ficvf, ODI, fiso, noddi_msk
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -105,8 +103,8 @@ from mri_suite.core.species_params import NODDI_CONSTANTS as _NODDI_CONSTANTS
 
 logger = logging.getLogger(__name__)
 
-D_PAR  = _NODDI_CONSTANTS["human"]["d_par"]   # 1.7e-3 mm²/s (Zhang 2012)
-D_ISO  = 3.0e-3   # mm²/s  free water diffusivity
+D_PAR = _NODDI_CONSTANTS["human"]["d_par"]  # 1.7e-3 mm²/s (Zhang 2012)
+D_ISO = 3.0e-3  # mm²/s  free water diffusivity
 D_PERP_SCALE = 1.0  # d_perp = d_par * (1 - ficvf)  [tortuosity]
 
 
@@ -117,6 +115,7 @@ D_PERP_SCALE = 1.0  # d_perp = d_par * (1 - ficvf)  [tortuosity]
 # recursive subdivision of an icosahedron.
 # ============================================================================
 
+
 def _icosphere_directions(subdivisions: int = 3) -> np.ndarray:
     """
     Generate approximately uniform unit vectors on the sphere via
@@ -125,17 +124,47 @@ def _icosphere_directions(subdivisions: int = 3) -> np.ndarray:
     """
     # Icosahedron vertices
     phi = (1.0 + np.sqrt(5.0)) / 2.0
-    verts = np.array([
-        [-1,  phi, 0], [ 1,  phi, 0], [-1, -phi, 0], [ 1, -phi, 0],
-        [ 0, -1,  phi], [ 0,  1,  phi], [ 0, -1, -phi], [ 0,  1, -phi],
-        [ phi, 0, -1], [ phi, 0,  1], [-phi, 0, -1], [-phi, 0,  1],
-    ], dtype=np.float64)
-    faces = np.array([
-        [0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],
-        [1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
-        [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],
-        [4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1],
-    ])
+    verts = np.array(
+        [
+            [-1, phi, 0],
+            [1, phi, 0],
+            [-1, -phi, 0],
+            [1, -phi, 0],
+            [0, -1, phi],
+            [0, 1, phi],
+            [0, -1, -phi],
+            [0, 1, -phi],
+            [phi, 0, -1],
+            [phi, 0, 1],
+            [-phi, 0, -1],
+            [-phi, 0, 1],
+        ],
+        dtype=np.float64,
+    )
+    faces = np.array(
+        [
+            [0, 11, 5],
+            [0, 5, 1],
+            [0, 1, 7],
+            [0, 7, 10],
+            [0, 10, 11],
+            [1, 5, 9],
+            [5, 11, 4],
+            [11, 10, 2],
+            [10, 7, 6],
+            [7, 1, 8],
+            [3, 9, 4],
+            [3, 4, 2],
+            [3, 2, 6],
+            [3, 6, 8],
+            [3, 8, 9],
+            [4, 9, 5],
+            [2, 4, 11],
+            [6, 2, 10],
+            [8, 6, 7],
+            [9, 8, 1],
+        ]
+    )
     # Normalise initial vertices
     verts /= np.linalg.norm(verts, axis=1, keepdims=True)
 
@@ -175,6 +204,7 @@ _INTEGRATION_DIRS: np.ndarray = _icosphere_directions(subdivisions=3)
 # Watson ODF
 # ============================================================================
 
+
 def _watson_pdf(dirs: np.ndarray, mu: np.ndarray, kappa: float) -> np.ndarray:
     """
     Evaluate the Watson distribution at unit directions `dirs` (N,3)
@@ -194,6 +224,7 @@ def _watson_kappa_from_odi(odi: float) -> float:
 # ============================================================================
 # Signal kernels (single fibre orientation, no ODF)
 # ============================================================================
+
 
 def _stick_signal(
     b_vals: np.ndarray,
@@ -227,6 +258,7 @@ def _ball_signal(b_vals: np.ndarray, d_iso: float = D_ISO) -> np.ndarray:
 # Watson-dispersed signals (numerical convolution over icosphere directions)
 # ============================================================================
 
+
 def _dispersed_stick_signal(
     b_vals: np.ndarray,
     b_vecs: np.ndarray,
@@ -239,15 +271,15 @@ def _dispersed_stick_signal(
     Averages stick signals over icosphere directions weighted by Watson PDF.
     Returns normalised signal, shape (N,).
     """
-    dirs    = _INTEGRATION_DIRS                        # (M, 3)
-    weights = _watson_pdf(dirs, mu, kappa)             # (M,)
+    dirs = _INTEGRATION_DIRS  # (M, 3)
+    weights = _watson_pdf(dirs, mu, kappa)  # (M,)
     weights /= weights.sum()
 
     # S_ic = Σ_m w_m · stick(b, g, dir_m)
     # stick: shape (N, M) via broadcasting
-    cos2 = (b_vecs @ dirs.T) ** 2                     # (N, M)
+    cos2 = (b_vecs @ dirs.T) ** 2  # (N, M)
     stick_mat = np.exp(-b_vals[:, None] * d_par * cos2)  # (N, M)
-    return stick_mat @ weights                         # (N,)
+    return stick_mat @ weights  # (N,)
 
 
 def _dispersed_zeppelin_signal(
@@ -259,20 +291,19 @@ def _dispersed_zeppelin_signal(
     d_perp: float,
 ) -> np.ndarray:
     """Watson-dispersed zeppelin signal via numerical integration. Shape (N,)."""
-    dirs    = _INTEGRATION_DIRS
+    dirs = _INTEGRATION_DIRS
     weights = _watson_pdf(dirs, mu, kappa)
     weights /= weights.sum()
 
-    cos2 = (b_vecs @ dirs.T) ** 2                     # (N, M)
-    zepp_mat = np.exp(
-        -b_vals[:, None] * (d_perp + (d_par - d_perp) * cos2)
-    )                                                  # (N, M)
-    return zepp_mat @ weights                          # (N,)
+    cos2 = (b_vecs @ dirs.T) ** 2  # (N, M)
+    zepp_mat = np.exp(-b_vals[:, None] * (d_perp + (d_par - d_perp) * cos2))  # (N, M)
+    return zepp_mat @ weights  # (N,)
 
 
 # ============================================================================
 # Dictionary builder
 # ============================================================================
+
 
 @dataclass
 class NODDIModel:
@@ -309,18 +340,21 @@ class NODDIModel:
     d_iso   : float Free-water diffusivity (mm²/s).  Default 3.0e-3.
                     Use 2.8e-3 for rodent at very high field (>9T).
     """
-    n_odi:   int   = 20
-    n_ficvf: int   = 20
-    d_par:   float = D_PAR
-    d_iso:   float = D_ISO
+
+    n_odi: int = 20
+    n_ficvf: int = 20
+    d_par: float = D_PAR
+    d_iso: float = D_ISO
 
     # Set after build()
-    odi_grid:   np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    odi_grid: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     ficvf_grid: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
-    dictionary: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)  # (N_meas, N_atoms)
-    b_vals:     np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
-    b_vecs:     np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
-    _built:     bool       = field(default=False, repr=False)
+    dictionary: np.ndarray = field(
+        default_factory=lambda: np.empty(0), repr=False
+    )  # (N_meas, N_atoms)
+    b_vals: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    b_vecs: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    _built: bool = field(default=False, repr=False)
 
     def build(
         self,
@@ -368,40 +402,43 @@ class NODDIModel:
 
         # Parameter grids
         # ODI: avoid 0 (κ→∞, pure stick) and 1 (κ=0, isotropic)
-        self.odi_grid   = np.linspace(0.03, 0.97, self.n_odi)
+        self.odi_grid = np.linspace(0.03, 0.97, self.n_odi)
         self.ficvf_grid = np.linspace(0.05, 0.95, self.n_ficvf)
 
-        N_meas  = len(b_vals)
+        N_meas = len(b_vals)
         N_atoms = self.n_odi * self.n_ficvf
-        D       = np.zeros((N_meas, N_atoms), dtype=np.float64)
+        D = np.zeros((N_meas, N_atoms), dtype=np.float64)
 
         # Representative fibre directions: 6-point antipodally symmetric set
-        fibre_dirs = np.array([
-            [1, 0, 0], [0, 1, 0], [0, 0, 1],
-            [1, 1, 0] / np.sqrt(2),
-            [1, 0, 1] / np.sqrt(2),
-            [0, 1, 1] / np.sqrt(2),
-        ], dtype=np.float64)
+        fibre_dirs = np.array(
+            [
+                [1, 0, 0],
+                [0, 1, 0],
+                [0, 0, 1],
+                [1, 1, 0] / np.sqrt(2),
+                [1, 0, 1] / np.sqrt(2),
+                [0, 1, 1] / np.sqrt(2),
+            ],
+            dtype=np.float64,
+        )
 
         if verbose:
-            logger.info(f"[NODDI] Building dictionary "
-                  f"({self.n_odi} ODI × {self.n_ficvf} ficvf = {N_atoms} atoms) …")
+            logger.info(
+                f"[NODDI] Building dictionary "
+                f"({self.n_odi} ODI × {self.n_ficvf} ficvf = {N_atoms} atoms) …"
+            )
 
         col = 0
         for odi in self.odi_grid:
             kappa = _watson_kappa_from_odi(odi)
             for ficvf in self.ficvf_grid:
-                d_perp = self.d_par * (1.0 - ficvf)   # tortuosity
+                d_perp = self.d_par * (1.0 - ficvf)  # tortuosity
 
                 # Average IC + EC over representative orientations
                 atom = np.zeros(N_meas, dtype=np.float64)
                 for mu in fibre_dirs:
-                    s_ic = _dispersed_stick_signal(
-                        b_vals, b_vecs, mu, kappa, self.d_par
-                    )
-                    s_ec = _dispersed_zeppelin_signal(
-                        b_vals, b_vecs, mu, kappa, self.d_par, d_perp
-                    )
+                    s_ic = _dispersed_stick_signal(b_vals, b_vecs, mu, kappa, self.d_par)
+                    s_ec = _dispersed_zeppelin_signal(b_vals, b_vecs, mu, kappa, self.d_par, d_perp)
                     atom += ficvf * s_ic + (1.0 - ficvf) * s_ec
 
                 atom /= len(fibre_dirs)
@@ -418,14 +455,13 @@ class NODDIModel:
 
     def _check_built(self) -> None:
         if not self._built:
-            raise RuntimeError(
-                "NODDIModel.build(b_vals, b_vecs) must be called before fitting."
-            )
+            raise RuntimeError("NODDIModel.build(b_vals, b_vecs) must be called before fitting.")
 
 
 # ============================================================================
 # Per-voxel fitting
 # ============================================================================
+
 
 def _estimate_fiso(
     signal: np.ndarray,
@@ -440,21 +476,21 @@ def _estimate_fiso(
     Uses the median high-b signal (b ≥ 1500 s/mm²) for robustness.
     Falls back to 0 if no high-b volumes are present.
     """
-    b0_mask   = b_vals < 50
-    hi_mask   = b_vals >= 1500
+    b0_mask = b_vals < 50
+    hi_mask = b_vals >= 1500
 
     if b0_mask.sum() == 0:
         return 0.0
 
-    s0   = float(np.median(signal[b0_mask]))
+    s0 = float(np.median(signal[b0_mask]))
     if s0 <= 0:
         return 0.0
 
     if hi_mask.sum() == 0:
         return 0.0
 
-    b_hi   = float(np.median(b_vals[hi_mask]))
-    s_hi   = float(np.median(signal[hi_mask]))
+    b_hi = float(np.median(b_vals[hi_mask]))
+    s_hi = float(np.median(signal[hi_mask]))
     ball_hi = np.exp(-b_hi * d_iso)
 
     if ball_hi <= 0:
@@ -499,10 +535,10 @@ def _fit_noddi_pixel(
     fiso = _estimate_fiso(signal, b_vals, d_iso)
 
     # Step 2: normalise and subtract ISO
-    s_norm = signal / s0                                   # (N,)
-    ball   = np.exp(-b_vals * d_iso)                       # (N,)
-    denom  = max(1.0 - fiso, 1e-6)
-    y      = np.clip((s_norm - fiso * ball) / denom, 0.0, 1.5)  # (N,)
+    s_norm = signal / s0  # (N,)
+    ball = np.exp(-b_vals * d_iso)  # (N,)
+    denom = max(1.0 - fiso, 1e-6)
+    y = np.clip((s_norm - fiso * ball) / denom, 0.0, 1.5)  # (N,)
 
     # Step 3: NNLS
     coeffs, _ = nnls(dictionary, y)
@@ -515,14 +551,14 @@ def _fit_noddi_pixel(
     C = coeffs.reshape(n_odi, n_ficvf)
 
     # Marginal distributions
-    w_odi   = C.sum(axis=1)   # sum over ficvf axis
-    w_ficvf = C.sum(axis=0)   # sum over ODI axis
+    w_odi = C.sum(axis=1)  # sum over ficvf axis
+    w_ficvf = C.sum(axis=0)  # sum over ODI axis
 
     total = coeffs.sum()
-    odi_est   = float(np.dot(w_odi,   odi_grid)   / total)
+    odi_est = float(np.dot(w_odi, odi_grid) / total)
     ficvf_est = float(np.dot(w_ficvf, ficvf_grid) / total)
 
-    odi_est   = float(np.clip(odi_est,   0.0, 1.0))
+    odi_est = float(np.clip(odi_est, 0.0, 1.0))
     ficvf_est = float(np.clip(ficvf_est, 0.0, 1.0))
 
     return ficvf_est, odi_est, fiso
@@ -531,6 +567,7 @@ def _fit_noddi_pixel(
 # ============================================================================
 # I/O helpers (consistent with dwi_mapping.py)
 # ============================================================================
+
 
 def _load_image(path: str):
     return load_ants(path, dtype=None)
@@ -548,13 +585,12 @@ def _load_json(path: str) -> dict:
 
 def _save_nifti(arr, spacing, origin, out_path, base_json, overrides) -> None:
     """Write float32 NIfTI (spacing, origin and orientation) + JSON sidecar."""
-    save_nifti(arr, out_path, spacing=spacing, origin=origin,
-               sidecar={**base_json, **overrides})
+    save_nifti(arr, out_path, spacing=spacing, origin=origin, sidecar={**base_json, **overrides})
 
 
 def _out_path(outdir: str, img_path: Path, suffix: str) -> Path:
     stem = img_path.name.split(".")[0]
-    ext  = "." + ".".join(img_path.name.split(".")[1:])
+    ext = "." + ".".join(img_path.name.split(".")[1:])
     return Path(outdir) / f"{stem}-noddi{suffix}{ext}"
 
 
@@ -565,6 +601,7 @@ def _uid(base: str, n: int) -> str:
 # ============================================================================
 # Public API
 # ============================================================================
+
 
 def calculate_noddi(
     input_image: str,
@@ -619,12 +656,11 @@ def calculate_noddi(
     b_vecs = np.asarray(b_vecs, dtype=np.float64)
 
     # Validate shell structure
-    shells = np.unique(np.round(b_vals, -2))   # round to nearest 100
+    shells = np.unique(np.round(b_vals, -2))  # round to nearest 100
     non_zero_shells = shells[shells > 50]
     if len(non_zero_shells) < 2:
         raise ValueError(
-            f"Multi-shell data required (≥2 non-zero b-value shells). "
-            f"Found shells: {shells}."
+            f"Multi-shell data required (≥2 non-zero b-value shells). Found shells: {shells}."
         )
 
     # Build model if not provided
@@ -640,35 +676,32 @@ def calculate_noddi(
     base_json = _load_json(input_image)
     nx, ny, nz, n_vols = im_arr.shape
 
-    assert n_vols == len(b_vals), (
-        f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
-    )
+    assert n_vols == len(b_vals), f"b_vals length {len(b_vals)} != image 4th dim {n_vols}"
 
     # Default mask: mean b≈0 signal
     b0_mask_vols = b_vals < 50
     if mask is None:
-        b0_mean = (im_arr[..., b0_mask_vols].mean(axis=-1)
-                   if b0_mask_vols.any() else im_arr[..., 0])
+        b0_mean = im_arr[..., b0_mask_vols].mean(axis=-1) if b0_mask_vols.any() else im_arr[..., 0]
         mask = b0_mean > 0
 
     # Output arrays
     ficvf_map = np.zeros((nx, ny, nz), dtype=np.float32)
-    odi_map   = np.zeros((nx, ny, nz), dtype=np.float32)
-    fiso_map  = np.zeros((nx, ny, nz), dtype=np.float32)
+    odi_map = np.zeros((nx, ny, nz), dtype=np.float32)
+    fiso_map = np.zeros((nx, ny, nz), dtype=np.float32)
 
-    voxels   = np.argwhere(mask)
+    voxels = np.argwhere(mask)
     n_voxels = len(voxels)
 
     if verbose:
         logger.info(f"[NODDI] Fitting {n_voxels:,} voxels …")
 
     # Cache dictionary and grids locally for speed
-    D         = model.dictionary
-    odi_grid  = model.odi_grid
-    ficvf_grid= model.ficvf_grid
-    n_odi     = model.n_odi
-    n_ficvf   = model.n_ficvf
-    d_iso     = model.d_iso
+    D = model.dictionary
+    odi_grid = model.odi_grid
+    ficvf_grid = model.ficvf_grid
+    n_odi = model.n_odi
+    n_ficvf = model.n_ficvf
+    d_iso = model.d_iso
 
     for idx, (x, y, z) in enumerate(voxels):
         if verbose and idx % 50_000 == 0 and idx > 0:
@@ -676,61 +709,71 @@ def calculate_noddi(
 
         signal = im_arr[x, y, z, :].astype(np.float64)
         ficvf, odi, fiso = _fit_noddi_pixel(
-            signal, b_vals, D, odi_grid, ficvf_grid,
-            n_odi, n_ficvf, d_iso,
+            signal,
+            b_vals,
+            D,
+            odi_grid,
+            ficvf_grid,
+            n_odi,
+            n_ficvf,
+            d_iso,
         )
         ficvf_map[x, y, z] = ficvf
-        odi_map[x, y, z]   = odi
-        fiso_map[x, y, z]  = fiso
+        odi_map[x, y, z] = odi
+        fiso_map[x, y, z] = fiso
 
     ficvf_map[~mask] = 0.0
-    odi_map[~mask]   = 0.0
-    fiso_map[~mask]  = 0.0
+    odi_map[~mask] = 0.0
+    fiso_map[~mask] = 0.0
 
     # Quality mask: failed fits (all zero) or implausibly high fiso (CSF voxels)
-    noddi_msk = (
-        (ficvf_map == 0.0) & (odi_map == 0.0) | (fiso_map > 0.9)
-    ).astype(np.float32)
+    noddi_msk = ((ficvf_map == 0.0) & (odi_map == 0.0) | (fiso_map > 0.9)).astype(np.float32)
 
     # Save outputs
-    base_uid  = base_json.get("SeriesInstanceUID", "")
-    base_sop  = base_json.get("SOPInstanceUID",    "")
+    base_uid = base_json.get("SeriesInstanceUID", "")
+    base_sop = base_json.get("SOPInstanceUID", "")
     base_desc = base_json.get("SeriesDescription", "NODDI")
 
     outputs = [
-        (ficvf_map, "-ficvf",     1, f"{base_desc} [NODDI ficvf]",  "fraction"),
-        (odi_map,   "-ODI",       2, f"{base_desc} [NODDI ODI]",    "fraction"),
-        (fiso_map,  "-fiso",      3, f"{base_desc} [NODDI fiso]",   "fraction"),
-        (noddi_msk, "-noddi_msk", 4, f"{base_desc} [NODDI mask]",   "UNK"),
+        (ficvf_map, "-ficvf", 1, f"{base_desc} [NODDI ficvf]", "fraction"),
+        (odi_map, "-ODI", 2, f"{base_desc} [NODDI ODI]", "fraction"),
+        (fiso_map, "-fiso", 3, f"{base_desc} [NODDI fiso]", "fraction"),
+        (noddi_msk, "-noddi_msk", 4, f"{base_desc} [NODDI mask]", "UNK"),
     ]
     for arr, suffix, n, desc, units in outputs:
-        _save_nifti(arr, spacing3, origin3,
-                    _out_path(outdir, img_path, suffix),
-                    base_json, {
-                        "SeriesInstanceUID": _uid(base_uid, n),
-                        "SOPInstanceUID":    _uid(base_sop, n),
-                        "Units":             units,
-                        "SeriesDescription": desc,
-                    })
+        _save_nifti(
+            arr,
+            spacing3,
+            origin3,
+            _out_path(outdir, img_path, suffix),
+            base_json,
+            {
+                "SeriesInstanceUID": _uid(base_uid, n),
+                "SOPInstanceUID": _uid(base_sop, n),
+                "Units": units,
+                "SeriesDescription": desc,
+            },
+        )
 
     if verbose:
         logger.info(f"[NODDI] Done.  Outputs written to '{outdir}'.")
 
     return {
-        "ficvf":     ficvf_map,
-        "ODI":       odi_map,
-        "fiso":      fiso_map,
+        "ficvf": ficvf_map,
+        "ODI": odi_map,
+        "fiso": fiso_map,
         "noddi_msk": noddi_msk,
-        "b_vals":    b_vals,
-        "b_vecs":    b_vecs,
-        "im":        im_arr,
-        "model":     model,
+        "b_vals": b_vals,
+        "b_vecs": b_vecs,
+        "im": im_arr,
+        "model": model,
     }
 
 
 # ============================================================================
 # Diagnostic plots
 # ============================================================================
+
 
 def plot_noddi_summary(output: dict, z: int = 0) -> tuple:
     """
@@ -742,16 +785,16 @@ def plot_noddi_summary(output: dict, z: int = 0) -> tuple:
     z      : slice index
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
+
     fig, axes = plt.subplots(1, 3, figsize=(12, 3.5))
     panels = [
-        (output["ficvf"], "ficvf\n(neurite density)", "hot",  (0, 1)),
-        (output["ODI"],   "ODI\n(orientation dispersion)", "plasma", (0, 1)),
-        (output["fiso"],  "fiso\n(CSF fraction)",  "Blues", (0, 1)),
+        (output["ficvf"], "ficvf\n(neurite density)", "hot", (0, 1)),
+        (output["ODI"], "ODI\n(orientation dispersion)", "plasma", (0, 1)),
+        (output["fiso"], "fiso\n(CSF fraction)", "Blues", (0, 1)),
     ]
     for ax, (arr, title, cmap, clim) in zip(axes, panels):
         sl = arr[:, :, z].T
-        im = ax.imshow(sl, cmap=cmap, origin="lower",
-                       vmin=clim[0], vmax=clim[1])
+        im = ax.imshow(sl, cmap=cmap, origin="lower", vmin=clim[0], vmax=clim[1])
         ax.set_title(title, fontsize=10)
         ax.axis("off")
         plt.colorbar(im, ax=ax, fraction=0.046, pad=0.04)
@@ -777,36 +820,32 @@ def plot_noddi_signal(
     x, y, z : voxel indices
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
-    b_vals    = output["b_vals"]
-    b_vecs    = output["b_vecs"]
-    signal    = output["im"][x, y, z, :].astype(np.float64)
+
+    b_vals = output["b_vals"]
+    b_vecs = output["b_vecs"]
+    signal = output["im"][x, y, z, :].astype(np.float64)
     model: NODDIModel = output["model"]
 
     ficvf = float(output["ficvf"][x, y, z])
-    odi   = float(output["ODI"][x, y, z])
-    fiso  = float(output["fiso"][x, y, z])
+    odi = float(output["ODI"][x, y, z])
+    fiso = float(output["fiso"][x, y, z])
 
     # Reconstruct signal using fitted parameters
-    kappa  = _watson_kappa_from_odi(odi)
+    kappa = _watson_kappa_from_odi(odi)
     d_perp = model.d_par * (1.0 - ficvf)
-    mu     = np.array([0.0, 0.0, 1.0])   # canonical orientation for display
+    mu = np.array([0.0, 0.0, 1.0])  # canonical orientation for display
 
-    s_ic   = _dispersed_stick_signal(b_vals, b_vecs, mu, kappa, model.d_par)
-    s_ec   = _dispersed_zeppelin_signal(b_vals, b_vecs, mu, kappa,
-                                         model.d_par, d_perp)
-    s_iso  = _ball_signal(b_vals, model.d_iso)
+    s_ic = _dispersed_stick_signal(b_vals, b_vecs, mu, kappa, model.d_par)
+    s_ec = _dispersed_zeppelin_signal(b_vals, b_vecs, mu, kappa, model.d_par, d_perp)
+    s_iso = _ball_signal(b_vals, model.d_iso)
 
     b0_mask = b_vals < 50
     s0 = float(np.median(signal[b0_mask])) if b0_mask.any() else 1.0
 
-    s_recon = s0 * (
-        ficvf * (1 - fiso) * s_ic +
-        (1 - ficvf) * (1 - fiso) * s_ec +
-        fiso * s_iso
-    )
+    s_recon = s0 * (ficvf * (1 - fiso) * s_ic + (1 - ficvf) * (1 - fiso) * s_ec + fiso * s_iso)
 
     # Sort by b-value for clean plotting
-    order  = np.argsort(b_vals)
+    order = np.argsort(b_vals)
     b_sort = b_vals[order]
     s_sort = signal[order]
     r_sort = s_recon[order]
@@ -822,10 +861,7 @@ def plot_noddi_signal(
 
     ax.set_xlabel("b-value (s/mm²)")
     ax.set_ylabel("Signal (log scale)")
-    ax.set_title(
-        f"NODDI  Voxel ({x},{y},{z})\n"
-        f"ficvf={ficvf:.3f}   ODI={odi:.3f}   fiso={fiso:.3f}"
-    )
+    ax.set_title(f"NODDI  Voxel ({x},{y},{z})\nficvf={ficvf:.3f}   ODI={odi:.3f}   fiso={fiso:.3f}")
     ax.legend()
     fig.tight_layout()
     return fig, ax

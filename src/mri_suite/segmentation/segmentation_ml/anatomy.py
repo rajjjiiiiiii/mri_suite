@@ -20,26 +20,27 @@ logger = logging.getLogger(__name__)
 # ============================================================================
 
 DEEPFLASH_LABELS = {
-    0:  "background",
-    1:  "hippocampal_tail",
-    2:  "subiculum",
-    3:  "CA1",
-    4:  "CA3",
-    5:  "CA4/DG",
-    6:  "misc",
-    7:  "entorhinal_cortex",
-    8:  "perirhinal_cortex",
-    9:  "parahippocampal_gyrus",
+    0: "background",
+    1: "hippocampal_tail",
+    2: "subiculum",
+    3: "CA1",
+    4: "CA3",
+    5: "CA4/DG",
+    6: "misc",
+    7: "entorhinal_cortex",
+    8: "perirhinal_cortex",
+    9: "parahippocampal_gyrus",
     10: "anterior_hippocampus",
     11: "posterior_hippocampus",
 }
 
+
 def segment_hippocampus(
-    t1_image:         str,
-    t2_image:         str | None = None,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    t2_image: str | None = None,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Medial temporal lobe parcellation using DeepFLASH.
@@ -82,37 +83,35 @@ def segment_hippocampus(
 
     logger.info(f"[DeepFLASH] {Path(t1_image).name} …")
     out = apn.deep_flash(
-        t1                = im,
-        t2                = t2_im,
-        do_preprocessing  = do_preprocessing,
-        verbose           = verbose,
+        t1=im,
+        t2=t2_im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    seg_arr  = out["segmentation_image"].numpy().astype(np.int32)
+    seg_arr = out["segmentation_image"].numpy().astype(np.int32)
     prob_arrs = [p.numpy().astype(np.float32) for p in out["probability_images"]]
 
     voxel_vol = float(np.prod(sp))
-    volumes   = {
+    volumes = {
         DEEPFLASH_LABELS[i]: float((seg_arr == i).sum()) * voxel_vol
         for i in range(1, max(DEEPFLASH_LABELS.keys()) + 1)
         if (seg_arr == i).any()
     }
 
     result = {
-        "segmentation":       seg_arr,
+        "segmentation": seg_arr,
         "probability_images": prob_arrs,
-        "label_names":        DEEPFLASH_LABELS,
-        "volumes_mm3":        volumes,
-        "seg_path":           None,
+        "label_names": DEEPFLASH_LABELS,
+        "volumes_mm3": volumes,
+        "seg_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-DeepFLASH", "Labels": DEEPFLASH_LABELS,
-                "Volumes_mm3": volumes}
+        meta = {"Method": "ANTsPyNet-DeepFLASH", "Labels": DEEPFLASH_LABELS, "Volumes_mm3": volumes}
         result["seg_path"] = _save(
-            seg_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "DeepFLASH"), meta
+            seg_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "DeepFLASH"), meta
         )
         logger.info(f"  Parcellation → {Path(result['seg_path']).name}")
 
@@ -121,15 +120,17 @@ def segment_hippocampus(
         logger.info(f"    {label:30s}: {vol:.0f}")
     return result
 
+
 # ============================================================================
 # 5.  Cortical thickness
 # ============================================================================
 
+
 def compute_cortical_thickness(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Cortical thickness mapping using the ANTsPyNet KellyKapowski pipeline.
@@ -165,45 +166,49 @@ def compute_cortical_thickness(
 
     logger.info(f"[CorticalThickness] {Path(t1_image).name} …")
     thick_im = apn.cortical_thickness(
-        t1                = im,
-        do_preprocessing  = do_preprocessing,
-        verbose           = verbose,
+        t1=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
     thick_arr = thick_im.numpy().astype(np.float32)
-    cortex    = thick_arr > 0
-    mean_t    = float(thick_arr[cortex].mean()) if cortex.any() else 0.0
-    std_t     = float(thick_arr[cortex].std())  if cortex.any() else 0.0
+    cortex = thick_arr > 0
+    mean_t = float(thick_arr[cortex].mean()) if cortex.any() else 0.0
+    std_t = float(thick_arr[cortex].std()) if cortex.any() else 0.0
 
     result = {
-        "thickness_map":  thick_arr,
+        "thickness_map": thick_arr,
         "mean_thickness": round(mean_t, 3),
-        "std_thickness":  round(std_t,  3),
+        "std_thickness": round(std_t, 3),
         "thickness_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-CorticalThickness",
-                "MeanThickness_mm": mean_t, "StdThickness_mm": std_t}
+        meta = {
+            "Method": "ANTsPyNet-CorticalThickness",
+            "MeanThickness_mm": mean_t,
+            "StdThickness_mm": std_t,
+        }
         result["thickness_path"] = _save(
-            thick_arr, sp, or_,
-            _out(outdir, t1_image, "CortThickness"), meta
+            thick_arr, sp, or_, _out(outdir, t1_image, "CortThickness"), meta
         )
         logger.info(f"  Thickness map → {Path(result['thickness_path']).name}")
 
     logger.info(f"  Mean thickness: {mean_t:.2f} ± {std_t:.2f} mm")
     return result
 
+
 # ============================================================================
 # 6.  DKT parcellation (Desikan-Killiany-Tourville)
 # ============================================================================
 
+
 def parcellate_dkt(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Desikan-Killiany-Tourville (DKT) 84-region cortical parcellation.
@@ -237,12 +242,12 @@ def parcellate_dkt(
 
     logger.info(f"[DKT] Desikan-Killiany-Tourville parcellation: {Path(t1_image).name} …")
     out = apn.desikan_killiany_tourville_labeling(
-        t1                = im,
-        do_preprocessing  = do_preprocessing,
-        verbose           = verbose,
+        t1=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    parc_arr  = out["parcellation_segmentation_image"].numpy().astype(np.int32)
+    parc_arr = out["parcellation_segmentation_image"].numpy().astype(np.int32)
     thick_arr = out["thickness_image"].numpy().astype(np.float32)
 
     # Extract label names from ANTsPyNet
@@ -252,43 +257,43 @@ def parcellate_dkt(
         label_names = {i: f"region_{i}" for i in np.unique(parc_arr) if i > 0}
 
     voxel_vol = float(np.prod(sp))
-    volumes   = {
+    volumes = {
         label_names.get(i, str(i)): float((parc_arr == i).sum()) * voxel_vol
-        for i in np.unique(parc_arr) if i > 0
+        for i in np.unique(parc_arr)
+        if i > 0
     }
 
     result = {
-        "parcellation":  parc_arr,
+        "parcellation": parc_arr,
         "thickness_map": thick_arr,
-        "label_names":   label_names,
-        "volumes_mm3":   volumes,
-        "parc_path":     None,
+        "label_names": label_names,
+        "volumes_mm3": volumes,
+        "parc_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-DKT", "NLabels": len(volumes)}
         result["parc_path"] = _save(
-            parc_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "DKT"), meta
+            parc_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "DKT"), meta
         )
-        _save(thick_arr, sp, or_,
-              _out(outdir, t1_image, "DKT_thickness"),
-              {**meta, "Units": "mm"})
+        _save(thick_arr, sp, or_, _out(outdir, t1_image, "DKT_thickness"), {**meta, "Units": "mm"})
         logger.info(f"  Parcellation → {Path(result['parc_path']).name}")
 
     logger.info(f"  {len(volumes)} labelled regions")
     return result
 
+
 # ============================================================================
 # 7.  Harvard-Oxford subcortical parcellation
 # ============================================================================
 
+
 def parcellate_subcortical(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Harvard-Oxford Atlas (HOA) subcortical parcellation from T1w.
@@ -321,9 +326,9 @@ def parcellate_subcortical(
 
     logger.info(f"[HOA] Harvard-Oxford subcortical parcellation: {Path(t1_image).name} …")
     parc_im = apn.harvard_oxford_atlas_labeling(
-        t1                = im,
-        do_preprocessing  = do_preprocessing,
-        verbose           = verbose,
+        t1=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
     parc_arr = parc_im.numpy().astype(np.int32)
@@ -333,39 +338,41 @@ def parcellate_subcortical(
         label_names = {i: f"structure_{i}" for i in np.unique(parc_arr) if i > 0}
 
     voxel_vol = float(np.prod(sp))
-    volumes   = {
+    volumes = {
         label_names.get(i, str(i)): float((parc_arr == i).sum()) * voxel_vol
-        for i in np.unique(parc_arr) if i > 0
+        for i in np.unique(parc_arr)
+        if i > 0
     }
 
     result = {
         "parcellation": parc_arr,
-        "label_names":  label_names,
-        "volumes_mm3":  volumes,
-        "parc_path":    None,
+        "label_names": label_names,
+        "volumes_mm3": volumes,
+        "parc_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-HarvardOxfordAtlas", "NLabels": len(volumes)}
         result["parc_path"] = _save(
-            parc_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "HOA_subcortical"), meta
+            parc_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "HOA_subcortical"), meta
         )
         logger.info(f"  Parcellation → {Path(result['parc_path']).name}")
 
     logger.info(f"  {len(volumes)} subcortical structures")
     return result
 
+
 # ============================================================================
 # 13.  MRA vessel segmentation
 # ============================================================================
 
+
 def segment_vessels(
-    tof_image:        str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    tof_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Cerebrovascular segmentation from Time-of-Flight MRA.
@@ -401,43 +408,44 @@ def segment_vessels(
 
     logger.info(f"[Vessels] TOF-MRA segmentation: {Path(tof_image).name} …")
     prob_im = apn.mra_tof_vessel_segmentation(
-        tof              = im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        tof=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
-    prob_arr   = prob_im.numpy().astype(np.float32)
+    prob_arr = prob_im.numpy().astype(np.float32)
     vessel_mask = prob_arr > 0.5
-    vessel_vol  = float(vessel_mask.sum()) * float(np.prod(sp)) / 1000.0
+    vessel_vol = float(vessel_mask.sum()) * float(np.prod(sp)) / 1000.0
 
     result = {
-        "vessel_mask":        vessel_mask,
+        "vessel_mask": vessel_mask,
         "vessel_probability": prob_arr,
-        "vessel_volume_ml":   round(vessel_vol, 3),
-        "vessel_path":        None,
+        "vessel_volume_ml": round(vessel_vol, 3),
+        "vessel_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-MRA-TOF", "VesselVolumeMl": vessel_vol}
         result["vessel_path"] = _save(
-            vessel_mask.astype(np.float32), sp, or_,
-            _out(outdir, tof_image, "vessels"), meta
+            vessel_mask.astype(np.float32), sp, or_, _out(outdir, tof_image, "vessels"), meta
         )
         logger.info(f"  Vessel mask → {Path(result['vessel_path']).name}")
 
     logger.info(f"  Vessel volume: {vessel_vol:.3f} mL")
     return result
 
+
 # ============================================================================
 # 14.  Cerebellum morphology
 # ============================================================================
 
+
 def segment_cerebellum(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Cerebellar morphology — lobule parcellation from T1w.
@@ -465,61 +473,72 @@ def segment_cerebellum(
 
     logger.info(f"[Cerebellum] {Path(t1_image).name} …")
     out = apn.cerebellum_morphology(
-        t1               = im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        t1=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
 
     # ANTsPyNet returns a dict with segmentation and optional thickness
     if isinstance(out, dict):
-        parc_arr = out.get(
-            "parcellation_segmentation_image",
-            list(out.values())[0]
-        ).numpy().astype(np.int32)
+        parc_arr = (
+            out.get("parcellation_segmentation_image", list(out.values())[0])
+            .numpy()
+            .astype(np.int32)
+        )
     else:
         parc_arr = out.numpy().astype(np.int32)
 
     voxel_vol = float(np.prod(sp))
     lobule_names = {
-        1: "I_II", 2: "III", 3: "IV", 4: "V",
-        5: "VI",   6: "CrusI", 7: "CrusII",
-        8: "VIIB", 9: "VIIIA", 10: "VIIIB",
-        11: "IX", 12: "X",
+        1: "I_II",
+        2: "III",
+        3: "IV",
+        4: "V",
+        5: "VI",
+        6: "CrusI",
+        7: "CrusII",
+        8: "VIIB",
+        9: "VIIIA",
+        10: "VIIIB",
+        11: "IX",
+        12: "X",
     }
     volumes = {
         lobule_names.get(i, f"lobule_{i}"): float((parc_arr == i).sum()) * voxel_vol
-        for i in np.unique(parc_arr) if i > 0
+        for i in np.unique(parc_arr)
+        if i > 0
     }
 
     result = {
         "parcellation": parc_arr,
-        "volumes_mm3":  volumes,
-        "parc_path":    None,
+        "volumes_mm3": volumes,
+        "parc_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         meta = {"Method": "ANTsPyNet-CerebellumMorphology", "Volumes_mm3": volumes}
         result["parc_path"] = _save(
-            parc_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "cerebellum"), meta
+            parc_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "cerebellum"), meta
         )
         logger.info(f"  Parcellation → {Path(result['parc_path']).name}")
 
     logger.info(f"  {len(volumes)} cerebellar lobules")
     return result
 
+
 # ============================================================================
 # 21. Longitudinal cortical thickness
 # ============================================================================
 
+
 def compute_cortical_thickness_longitudinal(
-    t1_images:           list[str],
-    initial_template:    str        = "oasis",
-    number_of_iterations: int       = 1,
-    refinement_transform: str       = "antsRegistrationSyNQuick[a]",
-    outdir:               str | None = None,
-    verbose:              bool       = False,
+    t1_images: list[str],
+    initial_template: str = "oasis",
+    number_of_iterations: int = 1,
+    refinement_transform: str = "antsRegistrationSyNQuick[a]",
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Longitudinal cortical thickness using ANTsPyNet's multi-timepoint pipeline.
@@ -570,55 +589,65 @@ def compute_cortical_thickness_longitudinal(
     logger.info(f"[LongitudinalCT] {len(t1_images)} timepoints …")
 
     import ants as _ants
+
     t1_ims = [_ants.image_read(p) for p in t1_images]
     sp, or_ = tuple(t1_ims[0].spacing[:3]), tuple(t1_ims[0].origin[:3])
 
     result_apn = apn.longitudinal_cortical_thickness(
         t1_ims,
-        initial_template      = initial_template,
-        number_of_iterations  = number_of_iterations,
-        refinement_transform  = refinement_transform,
-        verbose               = verbose,
+        initial_template=initial_template,
+        number_of_iterations=number_of_iterations,
+        refinement_transform=refinement_transform,
+        verbose=verbose,
     )
 
     # result_apn is a dict: "thickness_images", "single_subject_template", ...
     thick_ims = result_apn.get("thickness_images") or result_apn.get("cortical_thickness", [])
     if not isinstance(thick_ims, (list, tuple)):
         thick_ims = [thick_ims]
-    sst_im    = result_apn.get("single_subject_template")
+    sst_im = result_apn.get("single_subject_template")
 
-    thick_arrs = [t.numpy().astype(np.float32) if hasattr(t, "numpy") else np.asarray(t)
-                  for t in thick_ims]
-    sst_arr    = sst_im.numpy().astype(np.float32) if hasattr(sst_im, "numpy") else None
-    means      = [float(a[a > 0].mean()) if a.any() else 0.0 for a in thick_arrs]
+    thick_arrs = [
+        t.numpy().astype(np.float32) if hasattr(t, "numpy") else np.asarray(t) for t in thick_ims
+    ]
+    sst_arr = sst_im.numpy().astype(np.float32) if hasattr(sst_im, "numpy") else None
+    means = [float(a[a > 0].mean()) if a.any() else 0.0 for a in thick_arrs]
 
     for i, m in enumerate(means):
-        logger.info(f"  TP{i+1} mean thickness: {m:.3f} mm")
+        logger.info(f"  TP{i + 1} mean thickness: {m:.3f} mm")
 
     result = {
-        "thickness_maps":          thick_arrs,
+        "thickness_maps": thick_arrs,
         "single_subject_template": sst_arr,
-        "mean_thickness_per_tp":   means,
-        "thickness_paths":         [None] * len(thick_arrs),
+        "mean_thickness_per_tp": means,
+        "thickness_paths": [None] * len(thick_arrs),
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
         paths = []
         for i, (arr, src) in enumerate(zip(thick_arrs, t1_images)):
-            meta = {"Method": "ANTsPyNet-longitudinal_cortical_thickness",
-                    "Timepoint": i + 1, "MeanThickness_mm": means[i]}
-            p = _save(arr, sp, or_, _out(outdir, src, f"LongCT_tp{i+1}"), meta)
+            meta = {
+                "Method": "ANTsPyNet-longitudinal_cortical_thickness",
+                "Timepoint": i + 1,
+                "MeanThickness_mm": means[i],
+            }
+            p = _save(arr, sp, or_, _out(outdir, src, f"LongCT_tp{i + 1}"), meta)
             paths.append(p)
-            logger.info(f"  TP{i+1} thickness → {Path(p).name}")
+            logger.info(f"  TP{i + 1} thickness → {Path(p).name}")
         result["thickness_paths"] = paths
 
         if sst_arr is not None:
-            _save(sst_arr, sp, or_,
-                  _out(outdir, t1_images[0], "LongCT_SST"),
-                  {"Method": "ANTsPyNet-longitudinal_cortical_thickness", "ImageType": "SST"})
+            _save(
+                sst_arr,
+                sp,
+                or_,
+                _out(outdir, t1_images[0], "LongCT_SST"),
+                {"Method": "ANTsPyNet-longitudinal_cortical_thickness", "ImageType": "SST"},
+            )
 
     return result
+
 
 # ============================================================================
 # 22. Hypothalamus segmentation
@@ -634,10 +663,11 @@ HYPOTHALAMUS_LABELS = {
     6: "right_posterior",
 }
 
+
 def segment_hypothalamus(
     t1_image: str,
-    outdir:   str | None = None,
-    verbose:  bool       = False,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Segment the hypothalamus and 5 bilateral subunits from T1w MRI.
@@ -679,48 +709,58 @@ def segment_hypothalamus(
 
     # out is either a segmentation image or a dict
     if hasattr(out, "numpy"):
-        seg_arr   = out.numpy().astype(np.int32)
+        seg_arr = out.numpy().astype(np.int32)
         prob_arrs = []
     else:
-        seg_arr   = out.get("segmentation_image", out.get("segmentation", list(out.values())[0])).numpy().astype(np.int32)
+        seg_arr = (
+            out.get("segmentation_image", out.get("segmentation", list(out.values())[0]))
+            .numpy()
+            .astype(np.int32)
+        )
         prob_arrs = [v.numpy().astype(np.float32) for v in out.get("probability_images", [])]
 
     voxel_vol = float(np.prod(sp))
-    volumes   = {HYPOTHALAMUS_LABELS.get(i, str(i)): float((seg_arr == i).sum()) * voxel_vol
-                 for i in range(1, len(HYPOTHALAMUS_LABELS))}
+    volumes = {
+        HYPOTHALAMUS_LABELS.get(i, str(i)): float((seg_arr == i).sum()) * voxel_vol
+        for i in range(1, len(HYPOTHALAMUS_LABELS))
+    }
     for name, vol in volumes.items():
         logger.info(f"  {name}: {vol:.1f} mm³")
 
     result = {
-        "segmentation":       seg_arr,
+        "segmentation": seg_arr,
         "probability_images": prob_arrs,
-        "volumes_mm3":        volumes,
-        "label_names":        HYPOTHALAMUS_LABELS,
-        "seg_path":           None,
+        "volumes_mm3": volumes,
+        "label_names": HYPOTHALAMUS_LABELS,
+        "seg_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-hypothalamus_segmentation",
-                "Labels": HYPOTHALAMUS_LABELS, "Volumes_mm3": volumes}
+        meta = {
+            "Method": "ANTsPyNet-hypothalamus_segmentation",
+            "Labels": HYPOTHALAMUS_LABELS,
+            "Volumes_mm3": volumes,
+        }
         result["seg_path"] = _save(
-            seg_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "hypothalamus"), meta
+            seg_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "hypothalamus"), meta
         )
         logger.info(f"  Segmentation → {Path(result['seg_path']).name}")
 
     return result
 
+
 # ============================================================================
 # 23. Claustrum segmentation
 # ============================================================================
 
+
 def segment_claustrum(
-    t1_image:         str,
-    do_preprocessing: bool       = True,
-    use_ensemble:     bool       = True,
-    outdir:           str | None = None,
-    verbose:          bool       = False,
+    t1_image: str,
+    do_preprocessing: bool = True,
+    use_ensemble: bool = True,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Segment the claustrum bilaterally from T1-weighted MRI.
@@ -764,30 +804,36 @@ def segment_claustrum(
 
     prob_im = apn.claustrum_segmentation(
         im,
-        do_preprocessing = do_preprocessing,
-        use_ensemble     = use_ensemble,
-        verbose          = verbose,
+        do_preprocessing=do_preprocessing,
+        use_ensemble=use_ensemble,
+        verbose=verbose,
     )
-    prob_arr = prob_im.numpy().astype(np.float32) if hasattr(prob_im, "numpy") else np.asarray(prob_im, np.float32)
+    prob_arr = (
+        prob_im.numpy().astype(np.float32)
+        if hasattr(prob_im, "numpy")
+        else np.asarray(prob_im, np.float32)
+    )
     mask_arr = (prob_arr > 0.5).astype(bool)
-    vol_mm3  = float(mask_arr.sum()) * float(np.prod(sp))
+    vol_mm3 = float(mask_arr.sum()) * float(np.prod(sp))
 
     logger.info(f"  Claustrum volume: {vol_mm3:.1f} mm³")
 
     result: dict[str, Any] = {
-        "probability_map":  prob_arr,
-        "claustrum_mask":   mask_arr,
-        "volume_mm3":       vol_mm3,
-        "claustrum_path":   None,
+        "probability_map": prob_arr,
+        "claustrum_mask": mask_arr,
+        "volume_mm3": vol_mm3,
+        "claustrum_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-claustrum_segmentation",
-                "Volume_mm3": vol_mm3, "UseEnsemble": use_ensemble}
+        meta = {
+            "Method": "ANTsPyNet-claustrum_segmentation",
+            "Volume_mm3": vol_mm3,
+            "UseEnsemble": use_ensemble,
+        }
         result["claustrum_path"] = _save(
-            mask_arr.astype(np.float32), sp, or_,
-            _out(outdir, t1_image, "claustrum"), meta
+            mask_arr.astype(np.float32), sp, or_, _out(outdir, t1_image, "claustrum"), meta
         )
         logger.info(f"  Claustrum mask → {Path(result['claustrum_path']).name}")
 

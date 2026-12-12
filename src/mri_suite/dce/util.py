@@ -27,6 +27,7 @@ if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
 # Array helpers
 # ============================================================================
 
+
 def pad_to_size(inp, osz: tuple, pad_scalar: bool = False) -> Any:
     """
     Broadcast or pad an array to the specified shape.
@@ -53,9 +54,7 @@ def pad_to_size(inp, osz: tuple, pad_scalar: bool = False) -> Any:
         return inp
     if (len(osz) == len(inp.shape) + 1) and (osz[:-1] == inp.shape):
         return np.broadcast_to(inp[..., None], inp.shape + (osz[-1],))
-    raise ValueError(
-        f'Input array could not be broadcast from {inp.shape} to {osz}'
-    )
+    raise ValueError(f"Input array could not be broadcast from {inp.shape} to {osz}")
 
 
 def trim_direction_matrix(d) -> tuple:
@@ -101,9 +100,7 @@ def downsample_by_ten(im: np.ndarray) -> np.ndarray:
     for x in range(0, im.shape[0], 10):
         for y in range(0, im.shape[1], 10):
             out[x // 10, y // 10] = (
-                im[x:x + 10, y:y + 10]
-                .reshape(100, *extra_dims)
-                .mean(axis=0)
+                im[x : x + 10, y : y + 10].reshape(100, *extra_dims).mean(axis=0)
             )
     return out
 
@@ -111,6 +108,7 @@ def downsample_by_ten(im: np.ndarray) -> np.ndarray:
 # ============================================================================
 # Parameter dict merging
 # ============================================================================
+
 
 def dictmerge(a: dict, b: dict, path: list | None = None) -> dict:
     """
@@ -146,6 +144,7 @@ def dictmerge(a: dict, b: dict, path: list | None = None) -> dict:
 # ============================================================================
 # Contrast arrival detection
 # ============================================================================
+
 
 def otsu(im: np.ndarray, nbins: int = 32) -> float:
     """
@@ -242,16 +241,17 @@ def determine_contrast_timepoint(
     ax  : matplotlib.Axes or None
     """
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
+
     if mask is not None:
         m = im[mask].mean(axis=0)
     else:
         a4 = im.mean(axis=3)
-        t  = otsu(a4, nbins=36)
+        t = otsu(a4, nbins=36)
         idx_mask = np.where(a4 > t)
         m = im[idx_mask[0], idx_mask[1], idx_mask[2], :].mean(axis=0)
 
     mnorm = m - m[0]
-    idx   = last_baseline_index(mnorm)
+    idx = last_baseline_index(mnorm)
 
     fig = ax = None
     if plot:
@@ -261,7 +261,8 @@ def determine_contrast_timepoint(
         ax.plot(
             np.full(100, idx),
             np.linspace(*ylim, 100),
-            'r--', alpha=0.5,
+            "r--",
+            alpha=0.5,
         )
 
     return idx, fig, ax

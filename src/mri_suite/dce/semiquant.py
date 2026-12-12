@@ -67,6 +67,7 @@ from .dce import determine_contrast_index
 # Core per-voxel computation
 # ============================================================================
 
+
 def compute_semiquant(
     t: np.ndarray,
     signal: np.ndarray,
@@ -103,14 +104,14 @@ def compute_semiquant(
         'contrast_index'   : index used for baseline / contrast arrival
         'enhancement'      : full enhancement curve (N_voxels, N_timepoints)
     """
-    t      = np.asarray(t,      dtype=float)
+    t = np.asarray(t, dtype=float)
     signal = np.asarray(signal, dtype=float)
 
     # ── Reshape to (N_voxels, N_tp) ─────────────────────────────────────────
     spatial_shape = signal.shape[:-1]
-    n_tp          = signal.shape[-1]
-    N             = int(np.prod(spatial_shape))
-    sig_flat      = signal.reshape(N, n_tp)
+    n_tp = signal.shape[-1]
+    N = int(np.prod(spatial_shape))
+    sig_flat = signal.reshape(N, n_tp)
 
     # ── Auto-detect contrast arrival ─────────────────────────────────────────
     if contrast_index is None:
@@ -120,17 +121,17 @@ def compute_semiquant(
     # contrast_index is the last baseline frame: frames 0..index inclusive
     with np.errstate(invalid="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        s0 = np.nanmean(sig_flat[:, :contrast_index + 1], axis=1, keepdims=True)
+        s0 = np.nanmean(sig_flat[:, : contrast_index + 1], axis=1, keepdims=True)
 
     # Guard against zero baseline (avoid divide-by-zero)
     s0 = np.where(np.abs(s0) < 1e-9, np.nan, s0)
 
     # ── Enhancement curve  E(t) = (S(t) - S0) / S0 * 100 ───────────────────
-    enhancement = (sig_flat - s0) / np.abs(s0) * 100.0   # (N, N_tp)
+    enhancement = (sig_flat - s0) / np.abs(s0) * 100.0  # (N, N_tp)
 
     # Restrict post-contrast window
-    post = enhancement[:, contrast_index:]                  # (N, N_post)
-    t_post = t[contrast_index:]                             # (N_post,)
+    post = enhancement[:, contrast_index:]  # (N, N_post)
+    t_post = t[contrast_index:]  # (N_post,)
 
     # ── Metrics ──────────────────────────────────────────────────────────────
     # Rows with no finite value (zero baseline, background) give NaN metrics
@@ -138,17 +139,17 @@ def compute_semiquant(
     valid = np.isfinite(post).any(axis=1)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        min_enh = np.nanmin(post, axis=1)                   # (N,)
-        max_enh = np.nanmax(post, axis=1)                   # (N,)
+        min_enh = np.nanmin(post, axis=1)  # (N,)
+        max_enh = np.nanmax(post, axis=1)  # (N,)
 
     peak_idx_local = np.argmax(np.where(np.isfinite(post), post, -np.inf), axis=1)
-    t_peak   = t_post[peak_idx_local]                       # time of peak (s)
-    t_start  = t_post[0]                                    # contrast arrival time
-    t_end    = t_post[-1]                                   # last frame time
+    t_peak = t_post[peak_idx_local]  # time of peak (s)
+    t_start = t_post[0]  # contrast arrival time
+    t_end = t_post[-1]  # last frame time
 
-    e_at_start = post[:, 0]                                 # enhancement at arrival
-    e_at_end   = post[:, -1]                                # enhancement at last frame
-    e_at_peak  = max_enh                                    # same as max
+    e_at_start = post[:, 0]  # enhancement at arrival
+    e_at_end = post[:, -1]  # enhancement at last frame
+    e_at_peak = max_enh  # same as max
 
     # Wash-in: (peak_enh - arrival_enh) / (t_peak - t_start)
     dt_washin = t_peak - t_start
@@ -170,9 +171,9 @@ def compute_semiquant(
         )
 
     time_to_max = np.where(valid, t_peak - t_start, np.nan)  # s from contrast arrival
-    wash_in  = np.where(valid, wash_in, np.nan)
+    wash_in = np.where(valid, wash_in, np.nan)
     wash_out = np.where(valid, wash_out, np.nan)
-    time_to_end = float(t_end - t_start)                    # scalar; same for all vox
+    time_to_end = float(t_end - t_start)  # scalar; same for all vox
 
     # ── Apply ROI mask ───────────────────────────────────────────────────────
     if roi_mask is not None:
@@ -185,15 +186,15 @@ def compute_semiquant(
         return a.reshape(spatial_shape)
 
     return {
-        'min_enhancement': _reshape(min_enh),
-        'max_enhancement': _reshape(max_enh),
-        'wash_in_rate':    _reshape(wash_in),
-        'wash_out_rate':   _reshape(wash_out),
-        'time_to_max':     _reshape(time_to_max),
-        'time_to_end':     np.full(spatial_shape, time_to_end),
-        't':               t,
-        'contrast_index':  contrast_index,
-        'enhancement':     enhancement.reshape((*spatial_shape, n_tp)),
+        "min_enhancement": _reshape(min_enh),
+        "max_enhancement": _reshape(max_enh),
+        "wash_in_rate": _reshape(wash_in),
+        "wash_out_rate": _reshape(wash_out),
+        "time_to_max": _reshape(time_to_max),
+        "time_to_end": np.full(spatial_shape, time_to_end),
+        "t": t,
+        "contrast_index": contrast_index,
+        "enhancement": enhancement.reshape((*spatial_shape, n_tp)),
     }
 
 
@@ -202,37 +203,37 @@ def compute_semiquant(
 # ============================================================================
 
 _METRIC_COLS = [
-    'min_enhancement',
-    'max_enhancement',
-    'wash_in_rate',
-    'wash_out_rate',
-    'time_to_max',
-    'time_to_end',
+    "min_enhancement",
+    "max_enhancement",
+    "wash_in_rate",
+    "wash_out_rate",
+    "time_to_max",
+    "time_to_end",
 ]
 
 _UNITS = {
-    'min_enhancement': '%',
-    'max_enhancement': '%',
-    'wash_in_rate':    '% s^-1',
-    'wash_out_rate':   '% s^-1',
-    'time_to_max':     's',
-    'time_to_end':     's',
+    "min_enhancement": "%",
+    "max_enhancement": "%",
+    "wash_in_rate": "% s^-1",
+    "wash_out_rate": "% s^-1",
+    "time_to_max": "s",
+    "time_to_end": "s",
 }
 
 _DISPLAY = {
-    'min_enhancement': 'Minimum Enhancement (%)',
-    'max_enhancement': 'Maximum Enhancement (%)',
-    'wash_in_rate':    'Rate of Maximum Enhancement (Wash In, % s^-1)',
-    'wash_out_rate':   'Rate of Minimum Enhancement (Wash Out, % s^-1)',
-    'time_to_max':     'Time to Signal Max (s)',
-    'time_to_end':     'Time to Signal End (s)',
+    "min_enhancement": "Minimum Enhancement (%)",
+    "max_enhancement": "Maximum Enhancement (%)",
+    "wash_in_rate": "Rate of Maximum Enhancement (Wash In, % s^-1)",
+    "wash_out_rate": "Rate of Minimum Enhancement (Wash Out, % s^-1)",
+    "time_to_max": "Time to Signal Max (s)",
+    "time_to_end": "Time to Signal End (s)",
 }
 
 
 def semiquant_to_csv(
     metrics: dict,
     outfile: str | Path,
-    roi_label: str = 'ROI',
+    roi_label: str = "ROI",
     include_voxels: bool = True,
     decimal_places: int = 4,
 ) -> Path:
@@ -279,29 +280,27 @@ def semiquant_to_csv(
         valid &= np.isfinite(flat[col])
     n_valid = int(valid.sum())
 
-    fmt = f'{{:.{decimal_places}f}}'
+    fmt = f"{{:.{decimal_places}f}}"
 
-    with open(outfile, 'w', newline='') as fh:
+    with open(outfile, "w", newline="") as fh:
         writer = csv.writer(fh)
 
         # ── Header ──────────────────────────────────────────────────────────
-        col_headers = ['voxel_index'] + [_DISPLAY[c] for c in _METRIC_COLS]
+        col_headers = ["voxel_index"] + [_DISPLAY[c] for c in _METRIC_COLS]
         writer.writerow(col_headers)
 
         # ── Per-voxel rows ───────────────────────────────────────────────────
         if include_voxels:
             vox_indices = np.where(valid)[0]
             for vi in vox_indices:
-                row = [int(vi)] + [
-                    fmt.format(flat[c][vi]) for c in _METRIC_COLS
-                ]
+                row = [int(vi)] + [fmt.format(flat[c][vi]) for c in _METRIC_COLS]
                 writer.writerow(row)
 
         # ── Separator ────────────────────────────────────────────────────────
         writer.writerow([])
 
         # ── Summary statistics ───────────────────────────────────────────────
-        writer.writerow([''] + [_DISPLAY[c] for c in _METRIC_COLS])
+        writer.writerow([""] + [_DISPLAY[c] for c in _METRIC_COLS])
 
         def _safe_stat(fn, a):
             """Apply fn; return nan string when array is empty or all-NaN."""
@@ -310,21 +309,19 @@ def semiquant_to_csv(
             return fmt.format(fn(a))
 
         stats = [
-            ('Mean',        lambda a: np.nanmean(a)),
-            ('Median',      lambda a: np.nanmedian(a)),
-            ('Std Dev',     lambda a: np.nanstd(a)),
-            ('5th Pctile',  lambda a: np.nanpercentile(a, 5)),
-            ('95th Pctile', lambda a: np.nanpercentile(a, 95)),
+            ("Mean", lambda a: np.nanmean(a)),
+            ("Median", lambda a: np.nanmedian(a)),
+            ("Std Dev", lambda a: np.nanstd(a)),
+            ("5th Pctile", lambda a: np.nanpercentile(a, 5)),
+            ("95th Pctile", lambda a: np.nanpercentile(a, 95)),
         ]
 
         # ROI label + N row first
-        writer.writerow(['ROI label'] + [roi_label] * len(_METRIC_COLS))
-        writer.writerow(['N valid voxels'] + [str(n_valid)] * len(_METRIC_COLS))
+        writer.writerow(["ROI label"] + [roi_label] * len(_METRIC_COLS))
+        writer.writerow(["N valid voxels"] + [str(n_valid)] * len(_METRIC_COLS))
 
         for stat_name, stat_fn in stats:
-            row = [stat_name] + [
-                _safe_stat(stat_fn, flat[c][valid]) for c in _METRIC_COLS
-            ]
+            row = [stat_name] + [_safe_stat(stat_fn, flat[c][valid]) for c in _METRIC_COLS]
             writer.writerow(row)
 
     return outfile
@@ -336,18 +333,20 @@ def semiquant_to_csv(
 # Imported and applied in classes.py — see bottom of that file — but also
 # available as a standalone function so callers don't need the full DCE object.
 
+
 def add_semiquant_to_result(result_cls):
     """
     Monkey-patch compute_semiquant onto a DCEResult class.
     Called once at import time from classes.py.
     """
+
     def compute_semiquant_method(
         self,
         signal_4d: np.ndarray,
         contrast_index: int | None = None,
         roi_mask: np.ndarray | None = None,
         outfile: str | Path | None = None,
-        roi_label: str = 'ROI',
+        roi_label: str = "ROI",
     ) -> dict:
         """
         Compute semi-quantitative enhancement metrics and optionally write CSV.
@@ -372,13 +371,14 @@ def add_semiquant_to_result(result_cls):
         """
         if contrast_index is None:
             from .dce import determine_contrast_index
+
             contrast_index = int(determine_contrast_index(self.inputs.Cp))
 
         metrics = compute_semiquant(
             self.inputs.t,
             signal_4d,
-            contrast_index = contrast_index,
-            roi_mask       = roi_mask,
+            contrast_index=contrast_index,
+            roi_mask=roi_mask,
         )
 
         if outfile is not None:

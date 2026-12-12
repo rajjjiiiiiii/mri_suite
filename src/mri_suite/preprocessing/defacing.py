@@ -59,7 +59,7 @@ def _shear_line(points_as: np.ndarray) -> tuple[np.ndarray, float]:
     if len(pts) < 3:
         raise ValueError("The brain mask is too small to define a defacing plane.")
     hull = ConvexHull(pts)
-    v = pts[hull.vertices]                    # counter-clockwise in 2-D
+    v = pts[hull.vertices]  # counter-clockwise in 2-D
     nxt = np.roll(v, -1, axis=0)
     edge = nxt - v
     normals = np.stack([edge[:, 1], -edge[:, 0]], axis=1)
@@ -106,13 +106,21 @@ def deface_image(
     img = ants.image_read(str(image))
     data = img.numpy()
     shape3 = data.shape[:3]
-    ref3 = img if img.dimension == 3 else ants.from_numpy(
-        data[..., 0].astype(np.float32), spacing=img.spacing[:3], origin=img.origin[:3],
-        direction=np.asarray(img.direction, dtype=float)[:3, :3])
+    ref3 = (
+        img
+        if img.dimension == 3
+        else ants.from_numpy(
+            data[..., 0].astype(np.float32),
+            spacing=img.spacing[:3],
+            origin=img.origin[:3],
+            direction=np.asarray(img.direction, dtype=float)[:3, :3],
+        )
+    )
 
     if brain_mask is None:
         try:
             from mri_suite.segmentation.segmentation_ml import segment_brain_mask
+
             mask = np.asarray(segment_brain_mask(str(image)), dtype=bool)
         except ImportError as exc:
             raise ImportError(
@@ -125,9 +133,12 @@ def deface_image(
         m_img = ants.image_read(str(brain_mask))
         if m_img.dimension > 3:
             raise ValueError("brain_mask must be 3-D.")
-        if (m_img.shape != shape3 or not np.allclose(m_img.spacing, ref3.spacing)
-                or not np.allclose(m_img.origin, ref3.origin)
-                or not np.allclose(m_img.direction, ref3.direction)):
+        if (
+            m_img.shape != shape3
+            or not np.allclose(m_img.spacing, ref3.spacing)
+            or not np.allclose(m_img.origin, ref3.origin)
+            or not np.allclose(m_img.direction, ref3.direction)
+        ):
             m_img = ants.resample_image_to_target(m_img, ref3, interp_type="nearestNeighbor")
         mask = m_img.numpy() > 0.5
     if mask.shape != shape3:
@@ -144,10 +155,11 @@ def deface_image(
         warnings.warn(
             "The defacing plane does not face anterior-inferior "
             f"(alignment {facing:.2f}); check the image orientation and the brain mask.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
     removed = (a_s @ n) > offset + float(buffer_mm)
-    if (removed & mask).any():          # cannot happen for a convex-hull tangent
+    if (removed & mask).any():  # cannot happen for a convex-hull tangent
         raise RuntimeError("Defacing plane intersects the brain mask.")
 
     defaced = data.copy()
@@ -174,12 +186,26 @@ def deface_image(
             "PlaneOffsetMM": round(offset + float(buffer_mm), 4),
             "RemovedFraction": round(frac, 6),
         }
-        save_nifti(defaced, defaced_path, reference=image, sidecar=meta,
-                   dtype=data.dtype if np.issubdtype(data.dtype, np.floating) else np.float32)
-        save_nifti(removed.astype(np.uint8), mask_path,
-                   geometry=ImageGeometry.from_ants(ref3),
-                   sidecar={"Description": "Voxels removed by defacing"}, dtype=np.uint8)
+        save_nifti(
+            defaced,
+            defaced_path,
+            reference=image,
+            sidecar=meta,
+            dtype=data.dtype if np.issubdtype(data.dtype, np.floating) else np.float32,
+        )
+        save_nifti(
+            removed.astype(np.uint8),
+            mask_path,
+            geometry=ImageGeometry.from_ants(ref3),
+            sidecar={"Description": "Voxels removed by defacing"},
+            dtype=np.uint8,
+        )
     logger.info(f"[deface] removed {frac:.1%} of non-zero voxels (buffer {buffer_mm} mm)")
-    return {"defaced": defaced, "removed": removed, "removed_fraction": frac,
-            "plane_normal": normal_lps, "plane_offset_mm": offset + float(buffer_mm),
-            **paths}
+    return {
+        "defaced": defaced,
+        "removed": removed,
+        "removed_fraction": frac,
+        "plane_normal": normal_lps,
+        "plane_offset_mm": offset + float(buffer_mm),
+        **paths,
+    }

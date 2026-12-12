@@ -18,12 +18,13 @@ logger = logging.getLogger(__name__)
 # 2. Gibbs ringing correction
 # ============================================================================
 
+
 def correct_gibbs_ringing(
-    image:      str,
-    outdir:     str  = "./",
-    n_points:   int  = 3,
+    image: str,
+    outdir: str = "./",
+    n_points: int = 3,
     min_weight: float = 0.1,
-    use_mrtrix: bool  = False,
+    use_mrtrix: bool = False,
 ) -> dict:
     """
     Remove Gibbs ringing (truncation artefact) using local sub-voxel shifts.
@@ -92,20 +93,19 @@ def correct_gibbs_ringing(
         ny, nx = sl.shape
         # Candidate fractional shifts in [-1, +1]
         shifts = np.linspace(-1.0, 1.0, 2 * n_points + 1)
-        best   = sl.copy()
+        best = sl.copy()
         min_tv = np.inf
 
         for sh in shifts:
             # Sub-voxel shift via Fourier phase ramp
-            kx     = np.fft.fftfreq(nx)
-            ramp   = np.exp(-2j * np.pi * sh * kx)
-            sl_sh  = np.fft.ifft(np.fft.fft(sl, axis=1) * ramp[None, :],
-                                  axis=1).real
+            kx = np.fft.fftfreq(nx)
+            ramp = np.exp(-2j * np.pi * sh * kx)
+            sl_sh = np.fft.ifft(np.fft.fft(sl, axis=1) * ramp[None, :], axis=1).real
             # Total variation in x
             tv = float(np.abs(np.diff(sl_sh, axis=1)).sum())
             if tv < min_tv:
                 min_tv = tv
-                best   = sl_sh
+                best = sl_sh
 
         return best
 
@@ -121,19 +121,26 @@ def correct_gibbs_ringing(
     else:
         raise ValueError(f"Expected 3-D or 4-D image, got {arr.ndim}-D.")
 
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "GibbsCorrection": "LocalSubvoxelShifts", "NPoints": n_points})
+    _save(
+        corrected,
+        sp,
+        or_,
+        out_corr,
+        {**meta, "GibbsCorrection": "LocalSubvoxelShifts", "NPoints": n_points},
+    )
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return {"corrected_image": out_corr, "method": "LocalSubvoxelShifts"}
+
 
 # ============================================================================
 # 7. Nyquist ghost correction (N/2 ghost)
 # ============================================================================
 
+
 def correct_nyquist_ghost(
-    image:       str,
-    outdir:      str   = "./",
-    n_ref_lines: int   = 3,
+    image: str,
+    outdir: str = "./",
+    n_ref_lines: int = 3,
 ) -> dict:
     """
     Correct the N/2 Nyquist ghost in EPI images.
@@ -186,29 +193,29 @@ def correct_nyquist_ghost(
         Returns (corrected_volume, mean_phase_offset_rad).
         """
         corrected = vol.copy()
-        offsets   = []
+        offsets = []
 
         for z in range(vol.shape[2]):
-            sl      = vol[:, :, z].astype(complex)
-            kspace  = np.fft.ifftshift(np.fft.fft2(np.fft.fftshift(sl)))
+            sl = vol[:, :, z].astype(complex)
+            kspace = np.fft.ifftshift(np.fft.fft2(np.fft.fftshift(sl)))
 
             # Separate odd and even lines
-            odd_k  = kspace[0::2, :]
+            odd_k = kspace[0::2, :]
             even_k = kspace[1::2, :]
 
             # Estimate phase difference from n_ref_lines central lines
             ny_half = kspace.shape[0] // 2
-            n_ref   = min(n_ref_lines, ny_half)
-            odd_ref  = np.fft.ifft(odd_k [ny_half//2:ny_half//2+n_ref, :], axis=1)
-            even_ref = np.fft.ifft(even_k[ny_half//2:ny_half//2+n_ref, :], axis=1)
+            n_ref = min(n_ref_lines, ny_half)
+            odd_ref = np.fft.ifft(odd_k[ny_half // 2 : ny_half // 2 + n_ref, :], axis=1)
+            even_ref = np.fft.ifft(even_k[ny_half // 2 : ny_half // 2 + n_ref, :], axis=1)
 
             # Phase difference (scalar: linear component only)
             cross_corr = np.sum(odd_ref * np.conj(even_ref))
-            phase_off  = float(np.angle(cross_corr))
+            phase_off = float(np.angle(cross_corr))
             offsets.append(phase_off)
 
             # Apply correction: multiply even lines by exp(iΔΦ)
-            kspace_corr         = kspace.copy()
+            kspace_corr = kspace.copy()
             kspace_corr[1::2, :] *= np.exp(1j * phase_off)
 
             sl_corr = np.fft.ifftshift(np.fft.ifft2(np.fft.fftshift(kspace_corr)))
@@ -219,7 +226,7 @@ def correct_nyquist_ghost(
     if arr.ndim == 3:
         corrected, mean_offset = _correct_volume(arr)
     elif arr.ndim == 4:
-        corrected   = np.zeros_like(arr)
+        corrected = np.zeros_like(arr)
         all_offsets = []
         for v in range(arr.shape[3]):
             corrected[..., v], off = _correct_volume(arr[..., v])
@@ -229,23 +236,31 @@ def correct_nyquist_ghost(
         raise ValueError(f"Expected 3-D or 4-D, got {arr.ndim}-D.")
 
     out_corr = _out(outdir, image, "NyquistCorr")
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "NyquistGhostCorrection": "SelfNavigation",
-           "PhaseOffsetRad": mean_offset})
+    _save(
+        corrected,
+        sp,
+        or_,
+        out_corr,
+        {**meta, "NyquistGhostCorrection": "SelfNavigation", "PhaseOffsetRad": mean_offset},
+    )
     logger.info(f"  Mean phase offset: {np.degrees(mean_offset):.2f}°")
     logger.info(f"  Corrected image → {Path(out_corr).name}")
-    return {"corrected_image": out_corr,
-            "phase_offset_rad": mean_offset,
-            "method": "NyquistGhost-selfnav"}
+    return {
+        "corrected_image": out_corr,
+        "phase_offset_rad": mean_offset,
+        "method": "NyquistGhost-selfnav",
+    }
+
 
 # ============================================================================
 # 8. bSSFP banding correction
 # ============================================================================
 
+
 def correct_bssfp_banding(
-    images:   list[str],
-    outdir:   str  = "./",
-    method:   str  = "max_intensity",
+    images: list[str],
+    outdir: str = "./",
+    method: str = "max_intensity",
 ) -> dict:
     """
     Combine phase-cycled bSSFP acquisitions to suppress dark banding artefacts.
@@ -315,7 +330,7 @@ def correct_bssfp_banding(
         combined = stack.max(axis=-1)
 
     elif method == "sum_of_squares":
-        combined = np.sqrt((stack ** 2).sum(axis=-1))
+        combined = np.sqrt((stack**2).sum(axis=-1))
 
     elif method == "elliptical_signal_model":
         if len(images) < 4:
@@ -332,7 +347,12 @@ def correct_bssfp_banding(
         )
 
     out_path = _out(outdir, images[0], "bSSFP_combined")
-    _save(combined, sp, or_, out_path,
-          {**meta, "bSSFPBandingCorrection": method, "NPhases": len(images)})
+    _save(
+        combined,
+        sp,
+        or_,
+        out_path,
+        {**meta, "bSSFPBandingCorrection": method, "NPhases": len(images)},
+    )
     logger.info(f"  Combined image → {Path(out_path).name}")
     return {"combined_image": out_path, "n_phases": len(images), "method": method}

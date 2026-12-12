@@ -117,12 +117,12 @@ __all__ = [
 
 #: Default ppm integration windows for common brain metabolites.
 DEFAULT_PPM_WINDOWS: dict[str, tuple[float, float]] = {
-    "water":   (4.5, 5.0),
-    "NAA":     (1.8, 2.2),
-    "Cr":      (2.9, 3.1),
-    "Cho":     (3.1, 3.3),
-    "mI":      (3.5, 3.6),
-    "Glx":     (2.1, 2.5),
+    "water": (4.5, 5.0),
+    "NAA": (1.8, 2.2),
+    "Cr": (2.9, 3.1),
+    "Cho": (3.1, 3.3),
+    "mI": (3.5, 3.6),
+    "Glx": (2.1, 2.5),
     "lactate": (1.2, 1.4),
 }
 
@@ -131,9 +131,11 @@ DEFAULT_PPM_WINDOWS: dict[str, tuple[float, float]] = {
 # I/O helpers
 # ============================================================================
 
+
 def _load_image(path: str) -> np.ndarray:
     """Load a NIfTI via ANTs and return a float32 numpy array."""
     import ants  # lazy import — antspyx not required for pure-numpy usage
+
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
@@ -159,6 +161,7 @@ def _save_nifti(
 # Dataclass
 # ============================================================================
 
+
 @dataclass
 class MRSIResult:
     """Container for a complete MRSI pipeline result.
@@ -175,15 +178,16 @@ class MRSIResult:
         Chemical shift axis in ppm (n_freq,).
     """
 
-    naa_cr_ratio:    np.ndarray
-    cho_cr_ratio:    np.ndarray
+    naa_cr_ratio: np.ndarray
+    cho_cr_ratio: np.ndarray
     metabolite_maps: dict
-    ppm_axis:        np.ndarray
+    ppm_axis: np.ndarray
 
 
 # ============================================================================
 # Apodisation
 # ============================================================================
+
 
 def apodise_fid(
     fid: np.ndarray,
@@ -227,6 +231,7 @@ def apodise_fid(
 # ============================================================================
 # FID → spectrum
 # ============================================================================
+
 
 def fid_to_spectrum(
     fid: np.ndarray,
@@ -272,7 +277,7 @@ def fid_to_spectrum(
     n_fft = n_orig
     if n_zerofill > 0:
         # Determine target length: next power of 2 at least 2^n_zerofill × n_orig
-        target = n_orig * (2 ** n_zerofill)
+        target = n_orig * (2**n_zerofill)
         n_fft = int(2 ** np.ceil(np.log2(target)))
 
     # Zero-pad if needed
@@ -286,7 +291,9 @@ def fid_to_spectrum(
 
     logger.debug(
         "fid_to_spectrum: n_orig=%d, n_fft=%d, sw=%.1f Hz",
-        n_orig, n_fft, sw_hz,
+        n_orig,
+        n_fft,
+        sw_hz,
     )
     return spectrum, freq_hz
 
@@ -294,6 +301,7 @@ def fid_to_spectrum(
 # ============================================================================
 # Hz → ppm conversion
 # ============================================================================
+
 
 def hz_to_ppm(
     freq_hz: np.ndarray,
@@ -333,6 +341,7 @@ def hz_to_ppm(
 # ============================================================================
 # Frequency referencing
 # ============================================================================
+
 
 def correct_frequency_reference(
     spectrum: np.ndarray,
@@ -397,7 +406,8 @@ def correct_frequency_reference(
         logger.warning(
             "No ppm axis points fall within water window (%.2f, %.2f). "
             "Frequency referencing skipped.",
-            ppm_lo, ppm_hi,
+            ppm_lo,
+            ppm_hi,
         )
         return spectrum, ppm_axis
 
@@ -424,7 +434,9 @@ def correct_frequency_reference(
 
     logger.debug(
         "Frequency reference correction: water %.4f -> %.4f ppm (shift=%+d bins).",
-        ppm_axis[peak_idx], ppm_axis[target_idx], shift,
+        ppm_axis[peak_idx],
+        ppm_axis[target_idx],
+        shift,
     )
     return shifted_spectrum, ppm_axis
 
@@ -432,6 +444,7 @@ def correct_frequency_reference(
 # ============================================================================
 # Peak integration
 # ============================================================================
+
 
 def integrate_peak(
     spectrum: np.ndarray,
@@ -476,7 +489,8 @@ def integrate_peak(
     if not np.any(mask):
         logger.warning(
             "integrate_peak: no points in window [%.2f, %.2f] ppm.",
-            ppm_min, ppm_max,
+            ppm_min,
+            ppm_max,
         )
         return np.zeros(spectrum.shape[:-1], dtype=np.float64)
 
@@ -493,6 +507,7 @@ def integrate_peak(
 # ============================================================================
 # Metabolite maps
 # ============================================================================
+
 
 def compute_metabolite_maps(
     spectrum_4d: np.ndarray,
@@ -557,18 +572,12 @@ def compute_metabolite_maps(
     ppm_axis = np.asarray(ppm_axis, dtype=np.float64)
 
     if spectrum_4d.ndim != 4:
-        raise ValueError(
-            f"spectrum_4d must be 4-D (x, y, z, n_freq); got {spectrum_4d.shape}"
-        )
+        raise ValueError(f"spectrum_4d must be 4-D (x, y, z, n_freq); got {spectrum_4d.shape}")
 
     nx, ny, nz, n_freq = spectrum_4d.shape
 
     if metabolites is None:
-        metabolites = {
-            k: v
-            for k, v in DEFAULT_PPM_WINDOWS.items()
-            if k != "water"
-        }
+        metabolites = {k: v for k, v in DEFAULT_PPM_WINDOWS.items() if k != "water"}
 
     if reference not in metabolites:
         raise ValueError(
@@ -591,7 +600,10 @@ def compute_metabolite_maps(
         result[f"{name}_map"] = integral
         logger.debug(
             "Integrated %s [%.2f–%.2f ppm]; mean(mask)=%.4f",
-            name, ppm_lo, ppm_hi, float(integral[mask].mean()) if mask.any() else 0.0,
+            name,
+            ppm_lo,
+            ppm_hi,
+            float(integral[mask].mean()) if mask.any() else 0.0,
         )
         _save_nifti(integral, outdir, f"{name}_map.nii.gz", geometry=_geom)
 
@@ -612,7 +624,8 @@ def compute_metabolite_maps(
             result[ratio_key] = ratio
             logger.debug(
                 "Ratio %s/%s: mean(mask)=%.4f",
-                name, reference,
+                name,
+                reference,
                 float(ratio[mask].mean()) if mask.any() else 0.0,
             )
             _save_nifti(ratio, outdir, f"{ratio_key}.nii.gz", geometry=_geom)
@@ -621,6 +634,7 @@ def compute_metabolite_maps(
 
     logger.info(
         "compute_metabolite_maps complete: %d metabolites, reference=%s.",
-        len(metabolites), reference,
+        len(metabolites),
+        reference,
     )
     return result

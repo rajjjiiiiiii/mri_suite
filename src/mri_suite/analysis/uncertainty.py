@@ -73,6 +73,7 @@ __all__ = [
 # Dataclass
 # ============================================================================
 
+
 @dataclass
 class UncertaintyResult:
     """Container for an uncertainty-quantification result.
@@ -105,6 +106,7 @@ class UncertaintyResult:
 # ============================================================================
 # Bootstrap confidence intervals — single voxel
 # ============================================================================
+
 
 def bootstrap_parameter_ci(
     fit_fn: Callable[[np.ndarray, np.ndarray], float],
@@ -149,9 +151,9 @@ def bootstrap_parameter_ci(
         ``bootstrap_distribution`` — np.ndarray (n_bootstrap,).
         ``ci_level``              — float, echo of the input parameter.
     """
-    signal   = np.asarray(signal,   dtype=np.float64)
+    signal = np.asarray(signal, dtype=np.float64)
     x_values = np.asarray(x_values, dtype=np.float64)
-    n        = signal.size
+    n = signal.size
 
     if x_values.shape != signal.shape:
         raise ValueError(
@@ -161,34 +163,38 @@ def bootstrap_parameter_ci(
 
     estimate = float(fit_fn(x_values, signal))
 
-    rng      = np.random.default_rng(seed)
+    rng = np.random.default_rng(seed)
     boot_dist = np.empty(n_bootstrap, dtype=np.float64)
 
     for i in range(n_bootstrap):
-        idx      = rng.integers(0, n, size=n)
+        idx = rng.integers(0, n, size=n)
         boot_dist[i] = float(fit_fn(x_values[idx], signal[idx]))
 
-    alpha    = 1.0 - ci_level
+    alpha = 1.0 - ci_level
     ci_lower = float(np.percentile(boot_dist, 100 * alpha / 2.0))
     ci_upper = float(np.percentile(boot_dist, 100 * (1.0 - alpha / 2.0)))
 
     logger.debug(
         "Bootstrap CI (n=%d): estimate=%.4f  [%.4f, %.4f]",
-        n_bootstrap, estimate, ci_lower, ci_upper,
+        n_bootstrap,
+        estimate,
+        ci_lower,
+        ci_upper,
     )
 
     return {
-        "estimate":               estimate,
-        "ci_lower":               ci_lower,
-        "ci_upper":               ci_upper,
+        "estimate": estimate,
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
         "bootstrap_distribution": boot_dist,
-        "ci_level":               ci_level,
+        "ci_level": ci_level,
     }
 
 
 # ============================================================================
 # Monte Carlo confidence intervals — single voxel
 # ============================================================================
+
 
 def monte_carlo_parameter_ci(
     fit_fn: Callable[[np.ndarray, np.ndarray], float],
@@ -230,7 +236,7 @@ def monte_carlo_parameter_ci(
         ``mc_distribution``  — np.ndarray (n_mc,).
         ``ci_level``         — float.
     """
-    signal   = np.asarray(signal,   dtype=np.float64)
+    signal = np.asarray(signal, dtype=np.float64)
     x_values = np.asarray(x_values, dtype=np.float64)
 
     if x_values.shape != signal.shape:
@@ -243,34 +249,39 @@ def monte_carlo_parameter_ci(
 
     estimate = float(fit_fn(x_values, signal))
 
-    rng     = np.random.default_rng(seed)
+    rng = np.random.default_rng(seed)
     mc_dist = np.empty(n_mc, dtype=np.float64)
 
     for i in range(n_mc):
-        noisy       = signal + rng.normal(0.0, noise_std, size=signal.size)
-        mc_dist[i]  = float(fit_fn(x_values, noisy))
+        noisy = signal + rng.normal(0.0, noise_std, size=signal.size)
+        mc_dist[i] = float(fit_fn(x_values, noisy))
 
-    alpha    = 1.0 - ci_level
+    alpha = 1.0 - ci_level
     ci_lower = float(np.percentile(mc_dist, 100 * alpha / 2.0))
     ci_upper = float(np.percentile(mc_dist, 100 * (1.0 - alpha / 2.0)))
 
     logger.debug(
         "Monte Carlo CI (n=%d, noise_std=%.4f): estimate=%.4f  [%.4f, %.4f]",
-        n_mc, noise_std, estimate, ci_lower, ci_upper,
+        n_mc,
+        noise_std,
+        estimate,
+        ci_lower,
+        ci_upper,
     )
 
     return {
-        "estimate":        estimate,
-        "ci_lower":        ci_lower,
-        "ci_upper":        ci_upper,
+        "estimate": estimate,
+        "ci_lower": ci_lower,
+        "ci_upper": ci_upper,
         "mc_distribution": mc_dist,
-        "ci_level":        ci_level,
+        "ci_level": ci_level,
     }
 
 
 # ============================================================================
 # Voxelwise bootstrap CI — 3-D image
 # ============================================================================
+
 
 def voxelwise_bootstrap_ci(
     fit_fn: Callable[[np.ndarray, np.ndarray], float],
@@ -317,48 +328,45 @@ def voxelwise_bootstrap_ci(
         ``estimate_map``  — np.ndarray (x, y, z).
     """
     image_series = np.asarray(image_series, dtype=np.float64)
-    x_values     = np.asarray(x_values,     dtype=np.float64)
-    mask         = np.asarray(mask,          dtype=bool)
+    x_values = np.asarray(x_values, dtype=np.float64)
+    mask = np.asarray(mask, dtype=bool)
 
     if image_series.ndim != 4:
         raise ValueError(
-            f"image_series must be 4-D (x, y, z, n_samples); "
-            f"got shape {image_series.shape}."
+            f"image_series must be 4-D (x, y, z, n_samples); got shape {image_series.shape}."
         )
 
     nx, ny, nz, _ = image_series.shape
 
     if mask.shape != (nx, ny, nz):
-        raise ValueError(
-            f"mask shape {mask.shape} must match spatial dims "
-            f"{(nx, ny, nz)}."
-        )
+        raise ValueError(f"mask shape {mask.shape} must match spatial dims {(nx, ny, nz)}.")
 
-    estimate_map  = np.zeros((nx, ny, nz), dtype=np.float64)
-    ci_lower_map  = np.zeros((nx, ny, nz), dtype=np.float64)
-    ci_upper_map  = np.zeros((nx, ny, nz), dtype=np.float64)
+    estimate_map = np.zeros((nx, ny, nz), dtype=np.float64)
+    ci_lower_map = np.zeros((nx, ny, nz), dtype=np.float64)
+    ci_upper_map = np.zeros((nx, ny, nz), dtype=np.float64)
 
     voxel_indices = list(zip(*np.where(mask)))
 
     def _process_voxel(idx_tuple):
         ix, iy, iz = idx_tuple
-        vox_seed   = seed + ix * ny * nz + iy * nz + iz
-        result     = bootstrap_parameter_ci(
-            fit_fn, image_series[ix, iy, iz, :], x_values,
-            n_bootstrap=n_bootstrap, ci_level=ci_level, seed=vox_seed,
+        vox_seed = seed + ix * ny * nz + iy * nz + iz
+        result = bootstrap_parameter_ci(
+            fit_fn,
+            image_series[ix, iy, iz, :],
+            x_values,
+            n_bootstrap=n_bootstrap,
+            ci_level=ci_level,
+            seed=vox_seed,
         )
         return ix, iy, iz, result["estimate"], result["ci_lower"], result["ci_upper"]
 
     if n_jobs != 1:
         try:
             from joblib import Parallel, delayed
-            results = Parallel(n_jobs=n_jobs)(
-                delayed(_process_voxel)(idx) for idx in voxel_indices
-            )
+
+            results = Parallel(n_jobs=n_jobs)(delayed(_process_voxel)(idx) for idx in voxel_indices)
         except ImportError:
-            logger.warning(
-                "joblib not available; falling back to serial execution."
-            )
+            logger.warning("joblib not available; falling back to serial execution.")
             results = [_process_voxel(idx) for idx in voxel_indices]
     else:
         results = [_process_voxel(idx) for idx in voxel_indices]
@@ -376,16 +384,17 @@ def voxelwise_bootstrap_ci(
     )
 
     return {
-        "ci_lower_map":  ci_lower_map,
-        "ci_upper_map":  ci_upper_map,
-        "ci_width_map":  ci_width_map,
-        "estimate_map":  estimate_map,
+        "ci_lower_map": ci_lower_map,
+        "ci_upper_map": ci_upper_map,
+        "ci_width_map": ci_width_map,
+        "estimate_map": estimate_map,
     }
 
 
 # ============================================================================
 # Gaussian error propagation
 # ============================================================================
+
 
 def propagate_uncertainty(
     param_maps: dict[str, np.ndarray],
@@ -446,7 +455,7 @@ def propagate_uncertainty(
 
     # Evaluate formula at nominal values
     nominal_output = formula_fn(**param_maps)
-    variance_sum   = np.zeros_like(nominal_output, dtype=np.float64)
+    variance_sum = np.zeros_like(nominal_output, dtype=np.float64)
 
     for key in param_maps:
         p_nom = param_maps[key].astype(np.float64)
@@ -455,12 +464,12 @@ def propagate_uncertainty(
         step = n_sigma * sigma
 
         # Build perturbed dictionaries (copy all other params at nominal value)
-        params_plus  = {k: param_maps[k].copy() for k in param_maps}
+        params_plus = {k: param_maps[k].copy() for k in param_maps}
         params_minus = {k: param_maps[k].copy() for k in param_maps}
-        params_plus[key]  = p_nom + step
+        params_plus[key] = p_nom + step
         params_minus[key] = p_nom - step
 
-        f_plus  = formula_fn(**params_plus).astype(np.float64)
+        f_plus = formula_fn(**params_plus).astype(np.float64)
         f_minus = formula_fn(**params_minus).astype(np.float64)
 
         # Avoid division by zero where sigma == 0
@@ -476,15 +485,16 @@ def propagate_uncertainty(
     output_std = np.sqrt(variance_sum)
 
     # Zero outside mask
-    output     = np.where(mask, nominal_output, 0.0)
-    output_std = np.where(mask, output_std,     0.0)
+    output = np.where(mask, nominal_output, 0.0)
+    output_std = np.where(mask, output_std, 0.0)
 
     logger.info(
         "Gaussian error propagation complete; %d params, mean σ_out = %.4f.",
-        len(param_maps), float(np.nanmean(output_std[mask])),
+        len(param_maps),
+        float(np.nanmean(output_std[mask])),
     )
 
     return {
-        "output":     output,
+        "output": output,
         "output_std": output_std,
     }

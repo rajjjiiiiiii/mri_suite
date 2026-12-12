@@ -33,16 +33,16 @@ import pydicom
 # Path helpers (previously from invi_imaging.util)
 # ============================================================================
 
-_NIFTI_EXTENSIONS = {'.nii', '.nii.gz', '.nii.GZ'}
+_NIFTI_EXTENSIONS = {".nii", ".nii.gz", ".nii.GZ"}
 
 
 def has_nifti_ext(filepath: str) -> bool:
     """Return True if filepath ends with a recognised NIfTI extension."""
     p = Path(filepath)
     # Handle double-extension (.nii.gz)
-    if p.suffix.lower() == '.gz' and Path(p.stem).suffix.lower() == '.nii':
+    if p.suffix.lower() == ".gz" and Path(p.stem).suffix.lower() == ".nii":
         return True
-    return p.suffix.lower() == '.nii'
+    return p.suffix.lower() == ".nii"
 
 
 def get_json_filename(nifti_path: str) -> str:
@@ -51,16 +51,17 @@ def get_json_filename(nifti_path: str) -> str:
     Strips both .nii.gz and .nii extensions and appends .json.
     """
     p = Path(nifti_path)
-    if p.suffix.lower() == '.gz':
-        stem = Path(p.stem).stem   # strip .nii from .nii.gz
+    if p.suffix.lower() == ".gz":
+        stem = Path(p.stem).stem  # strip .nii from .nii.gz
     else:
         stem = p.stem
-    return str(p.parent / f'{stem}.json')
+    return str(p.parent / f"{stem}.json")
 
 
 # ============================================================================
 # NIfTI reading
 # ============================================================================
+
 
 def _read_json_sidecar(nifti_path: str) -> dict:
     """Load a JSON sidecar if it exists, otherwise return empty dict."""
@@ -78,11 +79,11 @@ def _ants_to_header(img: ants.ANTsImage, json_meta: dict) -> dict:
     """
     ndim = img.dimension
     header = {
-        'Spacing':   list(img.spacing),
-        'Origin':    list(img.origin),
-        'Direction': list(img.direction.flatten()),
-        'PixelSpacing':   list(img.spacing[:2]),
-        'SliceThickness': float(img.spacing[2]) if ndim >= 3 else 1.0,
+        "Spacing": list(img.spacing),
+        "Origin": list(img.origin),
+        "Direction": list(img.direction.flatten()),
+        "PixelSpacing": list(img.spacing[:2]),
+        "SliceThickness": float(img.spacing[2]) if ndim >= 3 else 1.0,
     }
     header.update(json_meta)
     return header
@@ -90,7 +91,7 @@ def _ants_to_header(img: ants.ANTsImage, json_meta: dict) -> dict:
 
 def nifti_read(
     infile: str,
-    orient: str = 'LPS',
+    orient: str = "LPS",
     return_all_headers: bool = False,
 ) -> tuple[np.ndarray, dict]:
     """
@@ -114,16 +115,16 @@ def nifti_read(
     header : dict
         Flat dict of spatial metadata + JSON sidecar fields.
     """
-    img    = ants.image_read(infile)
-    array  = img.numpy()                     # (x, y, z) or (x, y, z, t)
+    img = ants.image_read(infile)
+    array = img.numpy()  # (x, y, z) or (x, y, z, t)
     json_meta = _read_json_sidecar(infile)
-    header    = _ants_to_header(img, json_meta)
+    header = _ants_to_header(img, json_meta)
     return array, header
 
 
 def nifti_read_series(
     infiles: list[str],
-    sort_by: str = 'AcquisitionTime',
+    sort_by: str = "AcquisitionTime",
     return_all_headers: bool = False,
 ) -> tuple[np.ndarray, dict | list]:
     """
@@ -151,8 +152,8 @@ def nifti_read_series(
 
     # Sort by sidecar field when available
     if sort_by and all(sort_by in h for h in headers):
-        idx     = np.argsort([h[sort_by] for h in headers])
-        arrays  = [arrays[i]  for i in idx]
+        idx = np.argsort([h[sort_by] for h in headers])
+        arrays = [arrays[i] for i in idx]
         headers = [headers[i] for i in idx]
 
     array = np.stack(arrays, axis=-1)
@@ -162,6 +163,7 @@ def nifti_read_series(
 # ============================================================================
 # NIfTI writing
 # ============================================================================
+
 
 def nifti_write(
     outfile: str,
@@ -186,17 +188,17 @@ def nifti_write(
     if image_info is None:
         image_info = {}
 
-    spacing   = list(image_info.get('Spacing',   [1.0, 1.0, 1.0]))
-    origin    = list(image_info.get('Origin',    [0.0, 0.0, 0.0]))
-    direction = image_info.get('Direction', None)
+    spacing = list(image_info.get("Spacing", [1.0, 1.0, 1.0]))
+    origin = list(image_info.get("Origin", [0.0, 0.0, 0.0]))
+    direction = image_info.get("Direction", None)
 
     # Match the array's dimensionality.  ANTs wants spacing/origin/direction
     # with one entry per image dimension, so a 4-D array (e.g. IAUGCBN bins)
     # gets a unit 4th spacing, zero 4th origin and an identity 4th axis.
     ndim = array.ndim
-    nsp  = min(ndim, 3)
+    nsp = min(ndim, 3)
     spacing = [float(x) for x in spacing[:nsp]] + [1.0] * (ndim - nsp)
-    origin  = [float(x) for x in origin[:nsp]]  + [0.0] * (ndim - nsp)
+    origin = [float(x) for x in origin[:nsp]] + [0.0] * (ndim - nsp)
 
     kwargs: dict[str, Any] = dict(spacing=spacing, origin=origin)
     if direction is not None:
@@ -205,16 +207,16 @@ def nifti_write(
         d = d.reshape(n, n)[:nsp, :nsp]
         direction_arr = np.eye(ndim)
         direction_arr[:nsp, :nsp] = d
-        kwargs['direction'] = direction_arr
+        kwargs["direction"] = direction_arr
 
     img = ants.from_numpy(array.astype(np.float32), **kwargs)
     img.to_file(outfile)
 
     # Write JSON sidecar (everything except large binary-unfriendly entries)
-    _skip_keys = {'PixelData', ''}
+    _skip_keys = {"PixelData", ""}
     sidecar = {k: v for k, v in image_info.items() if k not in _skip_keys}
     json_path = get_json_filename(outfile)
-    with open(json_path, 'w') as fh:
+    with open(json_path, "w") as fh:
         json.dump(sidecar, fh, indent=2, default=str)
 
 
@@ -222,9 +224,10 @@ def nifti_write(
 # DICOM reading  (unchanged from original — pydicom only)
 # ============================================================================
 
+
 def dicom_read(
     infile: str | list,
-    sort_by: str = 'SliceLocation',
+    sort_by: str = "SliceLocation",
     return_all_headers: bool = False,
 ) -> tuple[np.ndarray, pydicom.Dataset | list]:
     """
@@ -270,9 +273,10 @@ def dicom_read(
 # Unified dispatcher
 # ============================================================================
 
+
 def read_image(
     infile: str | list,
-    sort_by: str = 'AcquisitionTime',
+    sort_by: str = "AcquisitionTime",
     return_all_headers: bool = False,
 ) -> tuple[np.ndarray, dict | list | pydicom.Dataset]:
     """
@@ -294,23 +298,17 @@ def read_image(
     """
     if isinstance(infile, str):
         if os.path.isdir(infile):
-            dcm_files = sorted(glob(os.path.join(infile, '*.dcm')))
-            return dicom_read(dcm_files, sort_by=sort_by,
-                              return_all_headers=return_all_headers)
+            dcm_files = sorted(glob(os.path.join(infile, "*.dcm")))
+            return dicom_read(dcm_files, sort_by=sort_by, return_all_headers=return_all_headers)
         if has_nifti_ext(infile):
             return nifti_read(infile, return_all_headers=return_all_headers)
-        return dicom_read(infile, sort_by=sort_by,
-                          return_all_headers=return_all_headers)
+        return dicom_read(infile, sort_by=sort_by, return_all_headers=return_all_headers)
 
     if isinstance(infile, list):
         if not infile:
-            raise ValueError('infile list is empty')
+            raise ValueError("infile list is empty")
         if has_nifti_ext(infile[0]):
-            return nifti_read_series(infile, sort_by=sort_by,
-                                     return_all_headers=return_all_headers)
-        return dicom_read(infile, sort_by=sort_by,
-                          return_all_headers=return_all_headers)
+            return nifti_read_series(infile, sort_by=sort_by, return_all_headers=return_all_headers)
+        return dicom_read(infile, sort_by=sort_by, return_all_headers=return_all_headers)
 
-    raise TypeError(
-        f'infile must be a str or list, got {type(infile).__name__}'
-    )
+    raise TypeError(f"infile must be a str or list, got {type(infile).__name__}")

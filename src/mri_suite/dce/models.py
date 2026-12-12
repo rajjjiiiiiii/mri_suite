@@ -7,6 +7,7 @@ All models use **time in minutes** and concentration in mM.
 lmfit Model objects (MODEL_TOFTS, MODEL_TOFTS_EXTENDED, MODEL_AIF) are
 module-level singletons constructed once and reused across all fits.
 """
+
 __all__ = [
     "tofts",
     "tofts_extended",
@@ -40,6 +41,7 @@ except ImportError:
 # Private convolution kernel
 # ============================================================================
 
+
 def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
     """
     Convolution of Cp with an exponential decay kernel exp(-K*t).
@@ -57,13 +59,13 @@ def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
     Cp : (N,) plasma concentration (mM)
     K  : float  decay rate
     """
-    t  = np.asarray(t, dtype=float)
+    t = np.asarray(t, dtype=float)
     Cp = np.asarray(Cp, dtype=float)
-    N  = len(t)
+    N = len(t)
     out = np.zeros(N)
     if N < 2:
         return out
-    dt = np.diff(t)                      # (N-1,)
+    dt = np.diff(t)  # (N-1,)
     c0, c1 = Cp[:-1], Cp[1:]
     x = K * dt
     with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
@@ -72,9 +74,9 @@ def _convolve_decay(t: np.ndarray, Cp: np.ndarray, K: float) -> np.ndarray:
         small = np.abs(x) < 1e-6
         g = np.where(
             small,
-            dt * (c0 + c1) / 2.0,        # K → 0 limit (plain trapezoid)
-            (c1 - (c1 - c0) * (1.0 - E) / np.where(small, 1.0, x)
-             - c0 * E) / np.where(small, 1.0, K),
+            dt * (c0 + c1) / 2.0,  # K → 0 limit (plain trapezoid)
+            (c1 - (c1 - c0) * (1.0 - E) / np.where(small, 1.0, x) - c0 * E)
+            / np.where(small, 1.0, K),
         )
     # out[i+1] = Σ_{j≤i} exp(-K (t_{i+1} - t_{j+1})) · g_j   (g_j ends at t_{j+1}),
     # computed by the recursion out[i+1] = E_i · out[i] + g_i: O(N) instead of
@@ -112,6 +114,7 @@ def _convolve_tofts(t, Cp, Kt, ve):
 # ============================================================================
 # Tissue signal models
 # ============================================================================
+
 
 def tofts(t, Cp, Kt=0.1, ve=0.2):
     """
@@ -196,6 +199,7 @@ def tofts_extended(t, Cp, Kt=0.1, ve=0.2, vp=0.1):
 # Bi-exponential AIF model (used for fitting a measured IDIF curve)
 # ============================================================================
 
+
 def aif(t, t0, d, a1, m1, a2, m2):
     """
     Bi-exponential AIF model for fitting a measured plasma curve.
@@ -227,9 +231,7 @@ def aif(t, t0, d, a1, m1, a2, m2):
     """
     t = np.asarray(t, dtype=float)
     dt = np.maximum(t - t0, 0.0)
-    return np.where(t >= t0,
-                    d * (a1 * np.exp(-m1 * dt) + a2 * np.exp(-m2 * dt)),
-                    0.0)
+    return np.where(t >= t0, d * (a1 * np.exp(-m1 * dt) + a2 * np.exp(-m2 * dt)), 0.0)
 
 
 # ============================================================================
@@ -243,26 +245,27 @@ def aif(t, t0, d, a1, m1, a2, m2):
 # Standard Tofts: free params = {Kt, ve}
 MODEL_TOFTS = Model(
     tofts,
-    independent_vars=['t', 'Cp'],
+    independent_vars=["t", "Cp"],
 )
 
 # Extended Tofts: free params = {Kt, ve, vp}
 MODEL_TOFTS_EXTENDED = Model(
     tofts_extended,
-    independent_vars=['t', 'Cp'],
+    independent_vars=["t", "Cp"],
 )
 
 # Bi-exponential AIF: free params = {t0, d, a1, m1, a2, m2}
 # Used by aif_fitting.fit_aif() — not used in the main Tofts fitting loop.
 MODEL_AIF = Model(
     aif,
-    independent_vars=['t'],
+    independent_vars=["t"],
 )
 
 
 # ============================================================================
 # Patlak model (linearised, flow-limited / high-permeability regime)
 # ============================================================================
+
 
 def patlak_transform(t: np.ndarray, cp: np.ndarray, contrast_index: int = 0):
     """
@@ -292,15 +295,16 @@ def patlak_transform(t: np.ndarray, cp: np.ndarray, contrast_index: int = 0):
     # Cumulative integral of Cp from contrast arrival
     cp_integral = np.zeros(len(t))
     for i in range(int(contrast_index), len(t)):
-        cp_integral[i] = _trapz(cp[int(contrast_index):i+1], t[int(contrast_index):i+1])
+        cp_integral[i] = _trapz(cp[int(contrast_index) : i + 1], t[int(contrast_index) : i + 1])
 
     with np.errstate(divide="ignore", invalid="ignore"):
         x = np.where(cp > 0, cp_integral / cp, 0.0)
     return x
 
 
-def patlak(t: np.ndarray, Cp: np.ndarray, Ki: float = 0.1, Vp: float = 0.05,
-           contrast_index: int = 0) -> np.ndarray:
+def patlak(
+    t: np.ndarray, Cp: np.ndarray, Ki: float = 0.1, Vp: float = 0.05, contrast_index: int = 0
+) -> np.ndarray:
     """
     Patlak model tissue concentration (linearised Tofts for unidirectional transfer).
 
@@ -321,7 +325,7 @@ def patlak(t: np.ndarray, Cp: np.ndarray, Ki: float = 0.1, Vp: float = 0.05,
     cp_integral = np.zeros(len(t))
     ci = int(contrast_index)
     for i in range(ci, len(t)):
-        cp_integral[i] = _trapz(Cp[ci:i+1], t[ci:i+1])
+        cp_integral[i] = _trapz(Cp[ci : i + 1], t[ci : i + 1])
 
     return Ki * cp_integral + Vp * Cp
 
@@ -345,9 +349,15 @@ MODEL_PATLAK = _PatlakModel(patlak, independent_vars=["t", "Cp", "contrast_index
 # Two-Compartment Exchange Model (2CXM)
 # ============================================================================
 
-def twocompartment(t: np.ndarray, Cp: np.ndarray,
-                   F: float = 0.5, PS: float = 0.2,
-                   ve: float = 0.2, vp: float = 0.05) -> np.ndarray:
+
+def twocompartment(
+    t: np.ndarray,
+    Cp: np.ndarray,
+    F: float = 0.5,
+    PS: float = 0.2,
+    ve: float = 0.2,
+    vp: float = 0.05,
+) -> np.ndarray:
     """
     Two-Compartment Exchange Model (2CXM).
 
@@ -388,7 +398,7 @@ def twocompartment(t: np.ndarray, Cp: np.ndarray,
     a = (Fp + PS) / vp
     b = PS / ve
     disc = np.sqrt(max((a + b) ** 2 - 4.0 * Fp * PS / (vp * ve), 0.0))
-    K_plus  = 0.5 * (a + b + disc)
+    K_plus = 0.5 * (a + b + disc)
     K_minus = 0.5 * (a + b - disc)
 
     if K_plus - K_minus < 1e-12:
@@ -397,11 +407,10 @@ def twocompartment(t: np.ndarray, Cp: np.ndarray,
 
     # Impulse response h(t) = A+ e^{-K+ t} + A- e^{-K- t}, with h(0) = Fp and
     # h'(0) = −Fp²/vp:  A± = Fp (±(Fp/vp − K∓)) / (K+ − K−)
-    A_plus  = Fp * (Fp / vp - K_minus) / (K_plus - K_minus)
+    A_plus = Fp * (Fp / vp - K_minus) / (K_plus - K_minus)
     A_minus = Fp * (K_plus - Fp / vp) / (K_plus - K_minus)
 
-    return (A_plus  * _convolve_decay(t, Cp, K_plus)
-          + A_minus * _convolve_decay(t, Cp, K_minus))
+    return A_plus * _convolve_decay(t, Cp, K_plus) + A_minus * _convolve_decay(t, Cp, K_minus)
 
 
 MODEL_2CXM = Model(twocompartment, independent_vars=["t", "Cp"])

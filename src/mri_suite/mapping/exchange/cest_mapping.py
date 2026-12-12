@@ -55,7 +55,6 @@ Quick start
     print(apt["apt_map"].shape)
 """
 
-
 from __future__ import annotations
 
 import logging
@@ -90,15 +89,18 @@ _GAMMA_H_HZ_T = 42.577e6
 # I/O helpers
 # ============================================================================
 
+
 def _load(path: str) -> np.ndarray:
     """Load a NIfTI via ANTs and return a float32 numpy array."""
     import ants
+
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
 # ============================================================================
 # Dataclass
 # ============================================================================
+
 
 @dataclass
 class CESTResult:
@@ -121,11 +123,11 @@ class CESTResult:
         z_fit, fit_residual).
     """
 
-    z_spectrum:     np.ndarray
-    z_corrected:    np.ndarray
-    b0_shift_ppm:   np.ndarray
-    mtr_asym_map:   np.ndarray
-    apt_map:        np.ndarray
+    z_spectrum: np.ndarray
+    z_corrected: np.ndarray
+    b0_shift_ppm: np.ndarray
+    mtr_asym_map: np.ndarray
+    apt_map: np.ndarray
     lorentzian_fits: dict = field(default_factory=dict)
 
 
@@ -133,12 +135,13 @@ class CESTResult:
 # Z-spectrum computation
 # ============================================================================
 
+
 def compute_zspectrum(
-    cest_series:  str | np.ndarray,
-    s0_image:     str | np.ndarray | None,
-    offsets_ppm:  np.ndarray,
-    mask:         np.ndarray | None = None,
-    outdir:       str = "./",
+    cest_series: str | np.ndarray,
+    s0_image: str | np.ndarray | None,
+    offsets_ppm: np.ndarray,
+    mask: np.ndarray | None = None,
+    outdir: str = "./",
 ) -> dict:
     """
     Compute the Z-spectrum from a 4-D CEST acquisition.
@@ -187,9 +190,7 @@ def compute_zspectrum(
         data = np.asarray(cest_series, dtype=np.float32)
 
     if data.ndim != 4:
-        raise ValueError(
-            f"cest_series must be 4-D (x, y, z, n_offsets); got shape {data.shape}"
-        )
+        raise ValueError(f"cest_series must be 4-D (x, y, z, n_offsets); got shape {data.shape}")
 
     offsets_ppm = np.asarray(offsets_ppm, dtype=np.float64)
     if data.shape[3] != offsets_ppm.size:
@@ -210,9 +211,7 @@ def compute_zspectrum(
         s0 = np.asarray(s0_image, dtype=np.float32)
 
     if s0.shape != data.shape[:3]:
-        raise ValueError(
-            f"s0 shape {s0.shape} does not match spatial dims {data.shape[:3]}."
-        )
+        raise ValueError(f"s0 shape {s0.shape} does not match spatial dims {data.shape[:3]}.")
 
     # ------------------------------------------------------------------
     # Mask
@@ -233,8 +232,8 @@ def compute_zspectrum(
 
     logger.info("Z-spectrum computed; shape %s.", z.shape)
     return {
-        "z_spectrum":  z,
-        "s0":          s0,
+        "z_spectrum": z,
+        "s0": s0,
         "offsets_ppm": offsets_ppm,
     }
 
@@ -243,11 +242,12 @@ def compute_zspectrum(
 # B0 correction — WASSR
 # ============================================================================
 
+
 def correct_b0_wassr(
-    z_spectrum:  np.ndarray,
+    z_spectrum: np.ndarray,
     offsets_ppm: np.ndarray,
-    mask:        np.ndarray | None = None,
-    B0_T:        float = 3.0,
+    mask: np.ndarray | None = None,
+    B0_T: float = 3.0,
 ) -> dict:
     """
     B0-correct a Z-spectrum using the WASSR method.
@@ -277,7 +277,7 @@ def correct_b0_wassr(
                             Positive = scanner higher than nominal.
         ``b0_shift_hz``   — (x, y, z) shift in Hz.
     """
-    z_spectrum  = np.asarray(z_spectrum,  dtype=np.float64)
+    z_spectrum = np.asarray(z_spectrum, dtype=np.float64)
     offsets_ppm = np.asarray(offsets_ppm, dtype=np.float64)
 
     nx, ny, nz, noff = z_spectrum.shape
@@ -288,11 +288,11 @@ def correct_b0_wassr(
         mask = np.ones((nx, ny, nz), dtype=bool)
 
     # Sort offsets so the spline is monotone in x
-    sort_idx    = np.argsort(offsets_ppm)
-    off_sorted  = offsets_ppm[sort_idx]
+    sort_idx = np.argsort(offsets_ppm)
+    off_sorted = offsets_ppm[sort_idx]
 
     b0_shift_ppm = np.zeros((nx, ny, nz), dtype=np.float32)
-    z_corrected  = np.zeros_like(z_spectrum, dtype=np.float32)
+    z_corrected = np.zeros_like(z_spectrum, dtype=np.float32)
 
     # Dense evaluation grid for sub-ppm spline minimum search
     off_dense = np.linspace(off_sorted[0], off_sorted[-1], 10 * noff)
@@ -309,15 +309,15 @@ def correct_b0_wassr(
                 cs = CubicSpline(off_sorted, z_vox)
 
                 # Find minimum on dense grid
-                z_dense   = cs(off_dense)
+                z_dense = cs(off_dense)
                 shift_ppm = float(off_dense[np.argmin(z_dense)])
                 b0_shift_ppm[ix, iy, iz] = shift_ppm
 
                 # Re-interpolate: Z_corr(ω) = Z_orig(ω + shift_ppm) so that
                 # the minimum, originally at shift_ppm, is translated to 0 ppm.
-                z_corrected[ix, iy, iz, :] = np.clip(
-                    cs(offsets_ppm + shift_ppm), 0.0, 1.0
-                ).astype(np.float32)
+                z_corrected[ix, iy, iz, :] = np.clip(cs(offsets_ppm + shift_ppm), 0.0, 1.0).astype(
+                    np.float32
+                )
 
     b0_shift_hz = (b0_shift_ppm * B0_T * _GAMMA_H_HZ_T * 1e-6).astype(np.float32)
 
@@ -326,9 +326,9 @@ def correct_b0_wassr(
         float(np.nanmean(b0_shift_ppm[mask])),
     )
     return {
-        "z_corrected":  z_corrected,
+        "z_corrected": z_corrected,
         "b0_shift_ppm": b0_shift_ppm,
-        "b0_shift_hz":  b0_shift_hz,
+        "b0_shift_hz": b0_shift_hz,
     }
 
 
@@ -336,11 +336,12 @@ def correct_b0_wassr(
 # MTR_asym / APT*
 # ============================================================================
 
+
 def compute_mtr_asym(
-    z_corrected:  np.ndarray,
-    offsets_ppm:  np.ndarray,
-    target_ppm:   float = 3.5,
-    mask:         np.ndarray | None = None,
+    z_corrected: np.ndarray,
+    offsets_ppm: np.ndarray,
+    target_ppm: float = 3.5,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Compute MTR_asym and APT* from a B0-corrected Z-spectrum.
@@ -386,7 +387,7 @@ def compute_mtr_asym(
 
                 # Linear interpolation at ±target_ppm
                 z_neg = float(np.interp(-target_ppm, offsets_ppm, z_vox))
-                z_pos = float(np.interp( target_ppm, offsets_ppm, z_vox))
+                z_pos = float(np.interp(target_ppm, offsets_ppm, z_vox))
 
                 mtr_asym_map[ix, iy, iz] = z_neg - z_pos
 
@@ -397,7 +398,7 @@ def compute_mtr_asym(
     )
     return {
         "mtr_asym_map": mtr_asym_map,
-        "apt_map":      mtr_asym_map.copy(),   # same values, explicit label
+        "apt_map": mtr_asym_map.copy(),  # same values, explicit label
     }
 
 
@@ -405,18 +406,20 @@ def compute_mtr_asym(
 # Lorentzian pool fitting
 # ============================================================================
 
+
 def _make_lorentzian_model(centers: list[float]):
     """Return a model function with pool centres fixed."""
+
     def model(omega, *params):
         """
         params = [A_0, dw_0, A_1, dw_1, …] for len(centers) pools.
         """
         z = np.ones_like(omega, dtype=np.float64)
         for k, omega0 in enumerate(centers):
-            A_k  = params[2 * k]
+            A_k = params[2 * k]
             dw_k = params[2 * k + 1]
             half = (dw_k / 2.0) ** 2
-            z   -= A_k * half / ((omega - omega0) ** 2 + half)
+            z -= A_k * half / ((omega - omega0) ** 2 + half)
         return z
 
     return model
@@ -426,8 +429,11 @@ def _fit_lorentzian_voxel(centers, offsets_ppm, p0, lb, ub, z_vox):
     """Fit one Z-spectrum; returns the start values ``p0`` when the fit fails."""
     try:
         popt, _ = curve_fit(
-            _make_lorentzian_model(centers), offsets_ppm, z_vox,
-            p0=p0, bounds=(lb, ub),
+            _make_lorentzian_model(centers),
+            offsets_ppm,
+            z_vox,
+            p0=p0,
+            bounds=(lb, ub),
             maxfev=2000,
         )
     except (RuntimeError, ValueError):
@@ -436,11 +442,11 @@ def _fit_lorentzian_voxel(centers, offsets_ppm, p0, lb, ub, z_vox):
 
 
 def fit_lorentzian(
-    z_spectrum:        np.ndarray,
-    offsets_ppm:       np.ndarray,
-    pool_centers_ppm:  list[float] | None = None,
-    mask:              np.ndarray | None = None,
-    n_jobs:            int | None = None,
+    z_spectrum: np.ndarray,
+    offsets_ppm: np.ndarray,
+    pool_centers_ppm: list[float] | None = None,
+    mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Fit a multi-pool Lorentzian model to the Z-spectrum.
@@ -488,26 +494,25 @@ def fit_lorentzian(
 
     _POOL_NAMES = {0.0: "water", 3.5: "amide", -3.5: "noe"}
 
-    pool_labels = [
-        _POOL_NAMES.get(c, f"pool{k}")
-        for k, c in enumerate(pool_centers_ppm)
-    ]
+    pool_labels = [_POOL_NAMES.get(c, f"pool{k}") for k, c in enumerate(pool_centers_ppm)]
 
-    z_spectrum  = np.asarray(z_spectrum,  dtype=np.float64)
+    z_spectrum = np.asarray(z_spectrum, dtype=np.float64)
     offsets_ppm = np.asarray(offsets_ppm, dtype=np.float64)
 
     nx, ny, nz, noff = z_spectrum.shape
-    n_pools           = len(pool_centers_ppm)
+    n_pools = len(pool_centers_ppm)
 
     if mask is None:
         mask = np.ones((nx, ny, nz), dtype=bool)
 
     # Output arrays
-    amp_maps    = {f"amplitude_{lbl}": np.zeros((nx, ny, nz), np.float32) for lbl in pool_labels}
-    width_maps  = {f"width_{lbl}":     np.zeros((nx, ny, nz), np.float32) for lbl in pool_labels}
-    center_maps = {f"center_{lbl}":    np.full((nx, ny, nz), float("nan"), np.float32) for lbl in pool_labels}
-    z_fit       = np.zeros_like(z_spectrum, dtype=np.float32)
-    fit_residual= np.zeros((nx, ny, nz), dtype=np.float32)
+    amp_maps = {f"amplitude_{lbl}": np.zeros((nx, ny, nz), np.float32) for lbl in pool_labels}
+    width_maps = {f"width_{lbl}": np.zeros((nx, ny, nz), np.float32) for lbl in pool_labels}
+    center_maps = {
+        f"center_{lbl}": np.full((nx, ny, nz), float("nan"), np.float32) for lbl in pool_labels
+    }
+    z_fit = np.zeros_like(z_spectrum, dtype=np.float32)
+    fit_residual = np.zeros((nx, ny, nz), dtype=np.float32)
 
     model_fn = _make_lorentzian_model(pool_centers_ppm)
 
@@ -520,21 +525,23 @@ def fit_lorentzian(
     # A voxel whose fit fails (no convergence, or invalid values) keeps the
     # start values, as before.
     voxels = np.argwhere(mask)
-    fits = map_voxels(_fit_lorentzian_voxel, z_spectrum[mask],
-                      before=(list(pool_centers_ppm), offsets_ppm, p0, lb, ub),
-                      n_jobs=n_jobs, label="CEST Lorentzian")
+    fits = map_voxels(
+        _fit_lorentzian_voxel,
+        z_spectrum[mask],
+        before=(list(pool_centers_ppm), offsets_ppm, p0, lb, ub),
+        n_jobs=n_jobs,
+        label="CEST Lorentzian",
+    )
     for (ix, iy, iz), popt in zip(voxels, fits):
         for k, lbl in enumerate(pool_labels):
-            amp_maps[f"amplitude_{lbl}"][ix, iy, iz]  = popt[2 * k]
-            width_maps[f"width_{lbl}"][ix, iy, iz]    = popt[2 * k + 1]
-            center_maps[f"center_{lbl}"][ix, iy, iz]  = pool_centers_ppm[k]
+            amp_maps[f"amplitude_{lbl}"][ix, iy, iz] = popt[2 * k]
+            width_maps[f"width_{lbl}"][ix, iy, iz] = popt[2 * k + 1]
+            center_maps[f"center_{lbl}"][ix, iy, iz] = pool_centers_ppm[k]
 
-        z_vox                        = z_spectrum[ix, iy, iz, :]
-        z_hat                        = model_fn(offsets_ppm, *popt)
-        z_fit[ix, iy, iz, :]         = z_hat.astype(np.float32)
-        fit_residual[ix, iy, iz]     = float(
-            np.sqrt(np.mean((z_vox - z_hat) ** 2))
-        )
+        z_vox = z_spectrum[ix, iy, iz, :]
+        z_hat = model_fn(offsets_ppm, *popt)
+        z_fit[ix, iy, iz, :] = z_hat.astype(np.float32)
+        fit_residual[ix, iy, iz] = float(np.sqrt(np.mean((z_vox - z_hat) ** 2)))
 
     logger.info("Lorentzian fitting complete (%d pools).", n_pools)
 
@@ -542,7 +549,7 @@ def fit_lorentzian(
     result.update(amp_maps)
     result.update(width_maps)
     result.update(center_maps)
-    result["z_fit"]        = z_fit
+    result["z_fit"] = z_fit
     result["fit_residual"] = fit_residual
     return result
 
@@ -551,10 +558,11 @@ def fit_lorentzian(
 # APT weighted (APTw) — Zhou 2019
 # ============================================================================
 
+
 def compute_apt_weighted(
     z_corrected: np.ndarray,
     offsets_ppm: np.ndarray,
-    mask:        np.ndarray | None = None,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Compute the APT-weighted (APTw) map.
@@ -581,7 +589,8 @@ def compute_apt_weighted(
                                 to ``aptw_map``).
     """
     out = compute_mtr_asym(
-        z_corrected, offsets_ppm,
+        z_corrected,
+        offsets_ppm,
         target_ppm=3.5,
         mask=mask,
     )
@@ -589,6 +598,6 @@ def compute_apt_weighted(
 
     logger.info("APTw map computed; mean = %.4f.", float(np.nanmean(aptw)))
     return {
-        "aptw_map":        aptw,
+        "aptw_map": aptw,
         "mtr_asym_35_map": out["mtr_asym_map"],
     }

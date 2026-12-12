@@ -84,6 +84,7 @@ _DEFAULT_ANGLES = [0.0, np.pi / 4, np.pi / 2, 3 * np.pi / 4]
 # Helper — extract valid voxels
 # ============================================================================
 
+
 def _masked_values(arr: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
     """Return finite, non-zero values from *arr* within *mask*."""
     if mask is not None:
@@ -98,6 +99,7 @@ def _masked_values(arr: np.ndarray, mask: np.ndarray | None) -> np.ndarray:
 # ============================================================================
 # First-order features
 # ============================================================================
+
 
 def first_order_features(
     arr: np.ndarray,
@@ -129,7 +131,7 @@ def first_order_features(
     nz = probs[probs > 0]
 
     entropy = float(-np.sum(nz * np.log2(nz)))
-    uniformity = float(np.sum(probs ** 2))
+    uniformity = float(np.sum(probs**2))
 
     p10, p25, p75, p90 = np.percentile(values, [10, 25, 75, 90])
     mu = float(np.mean(values))
@@ -140,24 +142,24 @@ def first_order_features(
     robust_mad = float(np.mean(np.abs(values - median_val)))
 
     features = {
-        "mean":                        mu,
-        "std":                         float(np.std(values, ddof=1)),
-        "min":                         float(np.min(values)),
-        "max":                         float(np.max(values)),
-        "range":                       float(np.max(values) - np.min(values)),
-        "median":                      median_val,
-        "skewness":                    float(_scipy_skew(values, bias=False)),
-        "kurtosis":                    float(_scipy_kurtosis(values, bias=False)),
-        "energy":                      float(np.sum(values ** 2)),
-        "entropy":                     entropy,
-        "uniformity":                  uniformity,
-        "variance":                    float(np.var(values, ddof=1)),
-        "rms":                         float(np.sqrt(np.mean(values ** 2))),
-        "mean_absolute_deviation":     float(np.mean(deviation)),
+        "mean": mu,
+        "std": float(np.std(values, ddof=1)),
+        "min": float(np.min(values)),
+        "max": float(np.max(values)),
+        "range": float(np.max(values) - np.min(values)),
+        "median": median_val,
+        "skewness": float(_scipy_skew(values, bias=False)),
+        "kurtosis": float(_scipy_kurtosis(values, bias=False)),
+        "energy": float(np.sum(values**2)),
+        "entropy": entropy,
+        "uniformity": uniformity,
+        "variance": float(np.var(values, ddof=1)),
+        "rms": float(np.sqrt(np.mean(values**2))),
+        "mean_absolute_deviation": float(np.mean(deviation)),
         "robust_mean_absolute_deviation": robust_mad,
-        "p10":                         float(p10),
-        "p90":                         float(p90),
-        "interquartile_range":         float(p75 - p25),
+        "p10": float(p10),
+        "p90": float(p90),
+        "interquartile_range": float(p75 - p25),
     }
     return features
 
@@ -165,6 +167,7 @@ def first_order_features(
 # ============================================================================
 # GLCM features
 # ============================================================================
+
 
 def _build_glcm_2d(
     quantised: np.ndarray,
@@ -175,7 +178,7 @@ def _build_glcm_2d(
     """Build a single symmetrised, normalised GLCM for a 2-D image."""
     rows, cols = quantised.shape
     dr = int(round(-np.sin(angle) * distance))
-    dc = int(round( np.cos(angle) * distance))
+    dc = int(round(np.cos(angle) * distance))
 
     glcm = np.zeros((levels, levels), dtype=np.float64)
 
@@ -211,10 +214,10 @@ def _glcm_stats(glcm: np.ndarray) -> dict:
     )
 
     diff = i_idx - j_idx
-    contrast     = float(np.sum((diff ** 2) * glcm))
-    homogeneity  = float(np.sum(glcm / (1.0 + np.abs(diff))))
-    asm          = float(np.sum(glcm ** 2))
-    energy       = float(np.sqrt(asm))
+    contrast = float(np.sum((diff**2) * glcm))
+    homogeneity = float(np.sum(glcm / (1.0 + np.abs(diff))))
+    asm = float(np.sum(glcm**2))
+    energy = float(np.sqrt(asm))
     dissimilarity = float(np.sum(np.abs(diff) * glcm))
 
     # Correlation
@@ -224,19 +227,18 @@ def _glcm_stats(glcm: np.ndarray) -> dict:
     var_j = float(np.sum(((j_idx - mu_j) ** 2) * glcm))
     if var_i > 1e-10 and var_j > 1e-10:
         correlation = float(
-            np.sum((i_idx - mu_i) * (j_idx - mu_j) * glcm)
-            / (np.sqrt(var_i) * np.sqrt(var_j))
+            np.sum((i_idx - mu_i) * (j_idx - mu_j) * glcm) / (np.sqrt(var_i) * np.sqrt(var_j))
         )
     else:
         correlation = 0.0
 
     return {
-        "contrast":      contrast,
-        "correlation":   correlation,
-        "homogeneity":   homogeneity,
-        "energy":        energy,
+        "contrast": contrast,
+        "correlation": correlation,
+        "homogeneity": homogeneity,
+        "energy": energy,
         "dissimilarity": dissimilarity,
-        "asm":           asm,
+        "asm": asm,
     }
 
 
@@ -276,10 +278,10 @@ def glcm_features(
     if arr.ndim == 3:
         mid = arr.shape[2] // 2
         slice2d = arr[:, :, mid].copy()
-        mask2d  = mask[:, :, mid].astype(bool) if mask is not None else None
+        mask2d = mask[:, :, mid].astype(bool) if mask is not None else None
     else:
         slice2d = arr.copy()
-        mask2d  = mask.astype(bool) if mask is not None else None
+        mask2d = mask.astype(bool) if mask is not None else None
 
     # Quantise to [0, _GLCM_LEVELS-1]
     if mask2d is not None:
@@ -288,8 +290,10 @@ def glcm_features(
         valid_vals = slice2d[np.isfinite(slice2d)]
 
     if valid_vals.size == 0:
-        return {k: 0.0 for k in ("contrast", "correlation", "homogeneity",
-                                  "energy", "dissimilarity", "asm")}
+        return {
+            k: 0.0
+            for k in ("contrast", "correlation", "homogeneity", "energy", "dissimilarity", "asm")
+        }
 
     vmin, vmax = float(valid_vals.min()), float(valid_vals.max())
     if vmax == vmin:
@@ -298,7 +302,8 @@ def glcm_features(
         normed = (slice2d - vmin) / (vmax - vmin)
         quantised = np.clip(
             (normed * (_GLCM_LEVELS - 1)).astype(np.int32),
-            0, _GLCM_LEVELS - 1,
+            0,
+            _GLCM_LEVELS - 1,
         )
 
     # Apply mask: set background to -1 so they are skipped
@@ -324,6 +329,7 @@ def glcm_features(
 # ============================================================================
 # Shape features
 # ============================================================================
+
 
 def shape_features(
     mask: np.ndarray,
@@ -357,14 +363,14 @@ def shape_features(
     """
     mask = mask.astype(bool)
     zeros = {
-        "volume_mm3":       0.0,
+        "volume_mm3": 0.0,
         "surface_area_mm2": 0.0,
-        "sphericity":       float("nan"),
-        "elongation":       float("nan"),
-        "flatness":         float("nan"),
-        "max_diameter_mm":  0.0,
-        "minor_axis_mm":    0.0,
-        "least_axis_mm":    0.0,
+        "sphericity": float("nan"),
+        "elongation": float("nan"),
+        "flatness": float("nan"),
+        "max_diameter_mm": 0.0,
+        "minor_axis_mm": 0.0,
+        "least_axis_mm": 0.0,
     }
 
     n_voxels = int(mask.sum())
@@ -389,18 +395,11 @@ def shape_features(
     face_area_y = sx * sz
     face_area_z = sx * sy
 
-    exposed_x = np.sum(mask & ~padded[:-2, 1:-1, 1:-1]) + \
-                np.sum(mask & ~padded[2:,  1:-1, 1:-1])
-    exposed_y = np.sum(mask & ~padded[1:-1, :-2, 1:-1]) + \
-                np.sum(mask & ~padded[1:-1, 2:,  1:-1])
-    exposed_z = np.sum(mask & ~padded[1:-1, 1:-1, :-2]) + \
-                np.sum(mask & ~padded[1:-1, 1:-1, 2:])
+    exposed_x = np.sum(mask & ~padded[:-2, 1:-1, 1:-1]) + np.sum(mask & ~padded[2:, 1:-1, 1:-1])
+    exposed_y = np.sum(mask & ~padded[1:-1, :-2, 1:-1]) + np.sum(mask & ~padded[1:-1, 2:, 1:-1])
+    exposed_z = np.sum(mask & ~padded[1:-1, 1:-1, :-2]) + np.sum(mask & ~padded[1:-1, 1:-1, 2:])
 
-    surface_area = (
-        exposed_x * face_area_x +
-        exposed_y * face_area_y +
-        exposed_z * face_area_z
-    )
+    surface_area = exposed_x * face_area_x + exposed_y * face_area_y + exposed_z * face_area_z
 
     # --- Sphericity ---
     if surface_area > 0:
@@ -435,9 +434,12 @@ def shape_features(
     # Surface voxels: mask voxels that have at least one background neighbour
     padded_f = np.pad(mask.astype(np.float32), 1, constant_values=0)
     neighbour_sum = (
-        padded_f[:-2, 1:-1, 1:-1] + padded_f[2:,  1:-1, 1:-1] +
-        padded_f[1:-1, :-2, 1:-1] + padded_f[1:-1, 2:,  1:-1] +
-        padded_f[1:-1, 1:-1, :-2] + padded_f[1:-1, 1:-1, 2:]
+        padded_f[:-2, 1:-1, 1:-1]
+        + padded_f[2:, 1:-1, 1:-1]
+        + padded_f[1:-1, :-2, 1:-1]
+        + padded_f[1:-1, 2:, 1:-1]
+        + padded_f[1:-1, 1:-1, :-2]
+        + padded_f[1:-1, 1:-1, 2:]
     )
     surface_mask = mask & (neighbour_sum < 6)
     surface_coords = np.argwhere(surface_mask).astype(np.float64)
@@ -455,8 +457,8 @@ def shape_features(
         chunk = 50
         max_d = 0.0
         for start in range(0, n_sample, chunk):
-            diff = sampled[start:start + chunk, np.newaxis, :] - sampled[np.newaxis, :, :]
-            dists = np.sqrt((diff ** 2).sum(axis=-1))
+            diff = sampled[start : start + chunk, np.newaxis, :] - sampled[np.newaxis, :, :]
+            dists = np.sqrt((diff**2).sum(axis=-1))
             max_d = max(max_d, float(dists.max()))
         max_diameter = max_d
     else:
@@ -482,14 +484,14 @@ def shape_features(
         least_axis = 0.0
 
     return {
-        "volume_mm3":       float(volume),
+        "volume_mm3": float(volume),
         "surface_area_mm2": float(surface_area),
-        "sphericity":       float(sphericity),
-        "elongation":       float(elongation),
-        "flatness":         float(flatness),
-        "max_diameter_mm":  float(max_diameter),
-        "minor_axis_mm":    float(minor_axis),
-        "least_axis_mm":    float(least_axis),
+        "sphericity": float(sphericity),
+        "elongation": float(elongation),
+        "flatness": float(flatness),
+        "max_diameter_mm": float(max_diameter),
+        "minor_axis_mm": float(minor_axis),
+        "least_axis_mm": float(least_axis),
     }
 
 
@@ -575,9 +577,7 @@ def wavelet_features(
     mask_bool = mask.astype(bool) if mask is not None else None
     features: dict = {}
     for lvl, sname, subband in sorted(subbands, key=lambda t: (t[0], t[1])):
-        sub_mask = (
-            _downsample_mask(mask_bool, subband.shape) if mask_bool is not None else None
-        )
+        sub_mask = _downsample_mask(mask_bool, subband.shape) if mask_bool is not None else None
         for stat, val in first_order_features(subband, sub_mask).items():
             features[f"wavelet_L{lvl}_{sname}_{stat}"] = val
 
@@ -601,6 +601,7 @@ def _downsample_mask(mask: np.ndarray, target_shape: tuple) -> np.ndarray:
 # ============================================================================
 # RoiRadiomics — convenience wrapper
 # ============================================================================
+
 
 class RoiRadiomics:
     """Compute and export radiomics features for a single ROI.
@@ -630,10 +631,10 @@ class RoiRadiomics:
         spacing: tuple = (1.0, 1.0, 1.0),
         label: str = "ROI",
     ) -> None:
-        self.arr     = arr
-        self.mask    = mask.astype(bool)
+        self.arr = arr
+        self.mask = mask.astype(bool)
         self.spacing = tuple(spacing)
-        self.label   = label
+        self.label = label
         self._cache: dict | None = None
 
     # ------------------------------------------------------------------
@@ -689,8 +690,7 @@ class RoiRadiomics:
             import pandas as pd
         except ImportError as exc:
             raise ImportError(
-                "pandas is required for to_dataframe(); "
-                "install with: pip install pandas"
+                "pandas is required for to_dataframe(); install with: pip install pandas"
             ) from exc
 
         feats = self._cache if self._cache is not None else self.compute()

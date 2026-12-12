@@ -23,11 +23,12 @@ logger = logging.getLogger(__name__)
 # 4. Gradient nonlinearity correction
 # ============================================================================
 
+
 def correct_gradient_nonlinearity(
-    image:      str,
-    grad_file:  str | None = None,
-    outdir:     str        = "./",
-    method:     str        = "warp",
+    image: str,
+    grad_file: str | None = None,
+    outdir: str = "./",
+    method: str = "warp",
 ) -> dict:
     """
     Correct geometric distortion from gradient field nonlinearity.
@@ -86,7 +87,8 @@ def correct_gradient_nonlinearity(
             "file provided.  Geometric accuracy may be reduced at the image "
             "periphery (>10 cm from isocentre).  Obtain the gradient warp "
             "coefficients from your scanner vendor.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
         shutil.copy(image, out_corr)
         return {"corrected_image": out_corr, "method": "none", "applied": False}
@@ -94,17 +96,21 @@ def correct_gradient_nonlinearity(
     if method == "warp":
         # Apply a pre-computed displacement field via ANTs
         logger.info(f"[GradCorr] Applying displacement field: {Path(grad_file).name} …")
-        fixed   = ants.image_read(image)
-        warped  = ants.apply_transforms(
-            fixed         = fixed,
-            moving        = fixed,
-            transformlist = [grad_file],
-            interpolator  = "linear",
+        fixed = ants.image_read(image)
+        warped = ants.apply_transforms(
+            fixed=fixed,
+            moving=fixed,
+            transformlist=[grad_file],
+            interpolator="linear",
         )
         arr, sp, or_, meta = _load(image)
-        _save(warped.numpy(), sp, or_, out_corr,
-              {**meta, "GradientNonlinearityCorrection": "DisplacementField",
-               "WarpFile": grad_file})
+        _save(
+            warped.numpy(),
+            sp,
+            or_,
+            out_corr,
+            {**meta, "GradientNonlinearityCorrection": "DisplacementField", "WarpFile": grad_file},
+        )
 
     elif method == "coefficients":
         # Full spherical-harmonic expansion — requires GradUnwarp (HCP tool)
@@ -118,8 +124,16 @@ def correct_gradient_nonlinearity(
         logger.info(f"[GradCorr] HCP gradient_unwarp.py: {Path(image).name} …")
         try:
             subprocess.run(
-                [gradunwarp, image, out_corr, "siemens", "--gradfile", grad_file,
-                 "--warpout", _out(outdir, image, "GradWarp")],
+                [
+                    gradunwarp,
+                    image,
+                    out_corr,
+                    "siemens",
+                    "--gradfile",
+                    grad_file,
+                    "--warpout",
+                    _out(outdir, image, "GradWarp"),
+                ],
                 check=True,
             )
         except subprocess.CalledProcessError as e:
@@ -131,23 +145,25 @@ def correct_gradient_nonlinearity(
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return {"corrected_image": out_corr, "method": method, "applied": True}
 
+
 # ============================================================================
 # 5. B0 distortion correction (EPI)
 # ============================================================================
 
+
 def correct_b0_distortion(
-    dwi_image:      str,
-    outdir:         str,
-    method:         str         = "topup",
-    fieldmap:       str | None  = None,
-    fieldmap_mag:   str | None  = None,
-    phase_encoding_dir: str     = "j",
-    total_readout_time: float   = 0.05,
-    blip_up:        str | None  = None,
-    blip_down:      str | None  = None,
-    brain_mask:     str | None  = None,
-    t1w:            str | None  = None,
-    t1w_mask:       str | None  = None,
+    dwi_image: str,
+    outdir: str,
+    method: str = "topup",
+    fieldmap: str | None = None,
+    fieldmap_mag: str | None = None,
+    phase_encoding_dir: str = "j",
+    total_readout_time: float = 0.05,
+    blip_up: str | None = None,
+    blip_down: str | None = None,
+    brain_mask: str | None = None,
+    t1w: str | None = None,
+    t1w_mask: str | None = None,
 ) -> dict:
     """
     Correct susceptibility-induced geometric distortion in EPI sequences.
@@ -240,9 +256,12 @@ def correct_b0_distortion(
 
         # Write acqparams.txt  (FSL topup format: [x y z readout_time])
         pe_vecs = {
-            "i":  [1, 0, 0], "i-": [-1, 0, 0],
-            "j":  [0, 1, 0], "j-": [0, -1, 0],
-            "k":  [0, 0, 1], "k-": [0, 0, -1],
+            "i": [1, 0, 0],
+            "i-": [-1, 0, 0],
+            "j": [0, 1, 0],
+            "j-": [0, -1, 0],
+            "k": [0, 0, 1],
+            "k-": [0, 0, -1],
         }
         if phase_encoding_dir not in pe_vecs:
             raise ValueError(
@@ -266,24 +285,29 @@ def correct_b0_distortion(
             logger.warning(f"External tool failed: {e.cmd[0]}: {e}")
 
         # Run topup
-        topup_base  = os.path.join(outdir, "topup")
+        topup_base = os.path.join(outdir, "topup")
         fieldmap_hz = os.path.join(outdir, "fieldmap_hz.nii.gz")
         try:
-            subprocess.run([
-                topup_exe,
-                f"--imain={merged_b0}",
-                f"--datain={acqparams}",
-                "--config=b02b0.cnf",
-                f"--out={topup_base}",
-                f"--fout={fieldmap_hz}",
-                "--verbose",
-            ], check=True)
+            subprocess.run(
+                [
+                    topup_exe,
+                    f"--imain={merged_b0}",
+                    f"--datain={acqparams}",
+                    "--config=b02b0.cnf",
+                    f"--out={topup_base}",
+                    f"--fout={fieldmap_hz}",
+                    "--verbose",
+                ],
+                check=True,
+            )
         except subprocess.CalledProcessError as e:
             logger.warning(f"External tool failed: {e.cmd[0]}: {e}")
 
         # Apply topup to the full DWI series
         index_file = os.path.join(outdir, "index.txt")
-        n_vols = ants.image_read(dwi_image).shape[3] if ants.image_read(dwi_image).dimension == 4 else 1
+        n_vols = (
+            ants.image_read(dwi_image).shape[3] if ants.image_read(dwi_image).dimension == 4 else 1
+        )
         with open(index_file, "w") as fh:
             fh.write(" ".join(["1"] * n_vols) + "\n")
 
@@ -303,27 +327,38 @@ def correct_b0_distortion(
         except subprocess.CalledProcessError as e:
             logger.warning(f"External tool failed: {e.cmd[0]}: {e}")
 
-        _save(ants.image_read(out_corr).numpy(), sp, or_, out_corr,
-              {**meta, "B0DistortionCorrection": "FSL-topup",
-               "PhaseEncodingDirection": phase_encoding_dir,
-               "TotalReadoutTime": trt})
+        _save(
+            ants.image_read(out_corr).numpy(),
+            sp,
+            or_,
+            out_corr,
+            {
+                **meta,
+                "B0DistortionCorrection": "FSL-topup",
+                "PhaseEncodingDirection": phase_encoding_dir,
+                "TotalReadoutTime": trt,
+            },
+        )
 
-        return {"corrected_image": out_corr, "fieldmap_hz": fieldmap_hz,
-                "method": "topup"}
+        return {"corrected_image": out_corr, "fieldmap_hz": fieldmap_hz, "method": "topup"}
 
     elif method in ("fieldmap", "syn"):
         from mri_suite.preprocessing.distortion import (
             correct_distortion_fieldmap,
             correct_distortion_syn,
         )
+
         pe = meta.get("PhaseEncodingDirection", phase_encoding_dir)
         if method == "fieldmap":
             if fieldmap is None:
                 raise ValueError("method='fieldmap' requires fieldmap path (rad/s).")
             logger.info("[B0corr] Fieldmap-based distortion correction …")
             res = correct_distortion_fieldmap(
-                dwi_image, fieldmap, phase_encoding_dir=pe,
-                total_readout_time=trt, fieldmap_units="rad/s",
+                dwi_image,
+                fieldmap,
+                phase_encoding_dir=pe,
+                total_readout_time=trt,
+                fieldmap_units="rad/s",
             )
             label = "Fieldmap"
         else:
@@ -331,33 +366,43 @@ def correct_b0_distortion(
                 raise ValueError("method='syn' requires the subject's T1w image (t1w=).")
             logger.info("[B0corr] Fieldmap-less SyN distortion correction …")
             res = correct_distortion_syn(
-                dwi_image, t1w, phase_encoding_dir=pe, t1w_mask=t1w_mask,
+                dwi_image,
+                t1w,
+                phase_encoding_dir=pe,
+                t1w_mask=t1w_mask,
                 total_readout_time=trt,
             )
             label = "SyN-SDC (fieldmap-less)"
-        save_nifti(res["corrected"], out_corr, reference=dwi_image,
-                   sidecar={**meta, "B0DistortionCorrection": label,
-                            "PhaseEncodingDirection": pe, "TotalReadoutTime": trt})
-        out = {"corrected_image": out_corr, "method": method,
-               "shift_vox": res["shift_vox"]}
+        save_nifti(
+            res["corrected"],
+            out_corr,
+            reference=dwi_image,
+            sidecar={
+                **meta,
+                "B0DistortionCorrection": label,
+                "PhaseEncodingDirection": pe,
+                "TotalReadoutTime": trt,
+            },
+        )
+        out = {"corrected_image": out_corr, "method": method, "shift_vox": res["shift_vox"]}
         if method == "syn":
             out["fieldmap_hz"] = res["fieldmap_hz"]
         return out
 
     else:
-        raise ValueError(
-            f"Unknown method '{method}'. Choose 'topup', 'fieldmap', or 'syn'."
-        )
+        raise ValueError(f"Unknown method '{method}'. Choose 'topup', 'fieldmap', or 'syn'.")
+
 
 # ============================================================================
 # 10. B0 thermal drift correction
 # ============================================================================
 
+
 def correct_b0_drift(
-    image:       str,
-    outdir:      str   = "./",
+    image: str,
+    outdir: str = "./",
     navigator_indices: list[int] | None = None,
-    method:      str   = "navigator",
+    method: str = "navigator",
 ) -> dict:
     """
     Correct scanner centre-frequency drift during long acquisitions.
@@ -423,20 +468,20 @@ def correct_b0_drift(
         corrected[..., 0] = arr[..., 0]
         for v in range(1, nt):
             moving = to_ants(arr[..., v].astype(np.float32), sp, or_)
-            reg    = ants.registration(fixed=fixed, moving=moving,
-                                        type_of_transform="Translation",
-                                        verbose=False)
+            reg = ants.registration(
+                fixed=fixed, moving=moving, type_of_transform="Translation", verbose=False
+            )
             corrected[..., v] = reg["warpedmovout"].numpy()
             # Extract translation from the ITK transform file when available
             try:
                 import itk
-                tfm      = itk.transformread(reg["fwdtransforms"][0])[0]
-                params   = list(tfm.GetParameters())
+
+                tfm = itk.transformread(reg["fwdtransforms"][0])[0]
+                params = list(tfm.GetParameters())
                 # ITK Translation transform: params are [tx, ty, tz] in mm
-                shift_mm  = float(params[0])          # frequency-encode axis
-                shift_vox = shift_mm / sp[0]          # mm → voxels
-                drift_hz[v] = (shift_vox * bw_hz_per_vox
-                               if bw_hz_per_vox else float("nan"))
+                shift_mm = float(params[0])  # frequency-encode axis
+                shift_vox = shift_mm / sp[0]  # mm → voxels
+                drift_hz[v] = shift_vox * bw_hz_per_vox if bw_hz_per_vox else float("nan")
             except (ImportError, RuntimeError, ValueError, IndexError, AttributeError):
                 # itk unavailable or transform not readable
                 # Store nan to make clear this was not measured (not 0)
@@ -447,13 +492,18 @@ def correct_b0_drift(
             "Navigator-based drift correction requires interleaved navigator "
             "echoes that are typically not stored in standard NIfTI exports.  "
             "Falling back to registration-based correction.",
-            UserWarning, stacklevel=2,
+            UserWarning,
+            stacklevel=2,
         )
-        return correct_b0_drift(image, outdir, navigator_indices=None,
-                                 method="registration")
+        return correct_b0_drift(image, outdir, navigator_indices=None, method="registration")
 
     out_corr = _out(outdir, image, "DriftCorr")
-    _save(corrected, sp, or_, out_corr,
-          {**meta, "B0DriftCorrection": method, "EstimatedDriftHz": drift_hz})
+    _save(
+        corrected,
+        sp,
+        or_,
+        out_corr,
+        {**meta, "B0DriftCorrection": method, "EstimatedDriftHz": drift_hz},
+    )
     logger.info(f"  Corrected image → {Path(out_corr).name}")
     return {"corrected_image": out_corr, "drift_hz": drift_hz, "method": method}

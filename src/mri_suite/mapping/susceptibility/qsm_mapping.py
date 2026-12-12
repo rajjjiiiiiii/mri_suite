@@ -64,10 +64,11 @@ __all__ = [
 # I/O helpers
 # ============================================================================
 
+
 def _load(path: str):
     """Load NIfTI; return (image, array_float32, spacing, origin, json_meta)."""
     im, arr, sp, or_ = load_ants(path)
-    jp   = Path(path).with_suffix("").with_suffix(".json")
+    jp = Path(path).with_suffix("").with_suffix(".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return im, arr, sp, or_, meta
 
@@ -79,9 +80,9 @@ def _save(arr, sp, or_, path, meta=None):
 
 
 def _out(outdir, src, tag):
-    p    = Path(src)
+    p = Path(src)
     stem = p.name.split(".")[0]
-    ext  = "." + ".".join(p.name.split(".")[1:])
+    ext = "." + ".".join(p.name.split(".")[1:])
     return str(Path(outdir) / f"{stem}_{tag}{ext}")
 
 
@@ -89,9 +90,10 @@ def _out(outdir, src, tag):
 # 1. Phase unwrapping (Laplacian method)
 # ============================================================================
 
+
 def unwrap_phase(
-    phase:      np.ndarray,
-    mask:       np.ndarray | None = None,
+    phase: np.ndarray,
+    mask: np.ndarray | None = None,
     voxel_size: tuple = (1.0, 1.0, 1.0),
 ) -> np.ndarray:
     """
@@ -124,11 +126,12 @@ def unwrap_phase(
 # 2. Background field removal (PDF-lite)
 # ============================================================================
 
+
 def remove_background(
     phase_unwrapped: np.ndarray,
-    mask:            np.ndarray,
-    voxel_size:      tuple = (1.0, 1.0, 1.0),
-    iterations:      int   = 50,
+    mask: np.ndarray,
+    voxel_size: tuple = (1.0, 1.0, 1.0),
+    iterations: int = 50,
 ) -> np.ndarray:
     """
     Remove background magnetic field contributions via iterative smoothing.
@@ -156,13 +159,13 @@ def remove_background(
         Background-removed phase (rad) — local susceptibility field only.
     """
     # Estimate background as a heavily smoothed version of the unwrapped phase
-    sigma_vox  = 10.0 / np.mean(voxel_size)   # ~10 mm smoothing
+    sigma_vox = 10.0 / np.mean(voxel_size)  # ~10 mm smoothing
     background = ndimage.gaussian_filter(phase_unwrapped * mask, sigma=sigma_vox)
     # Iteratively refine by re-smoothing residual inside mask
     local = (phase_unwrapped - background) * mask
     for _ in range(max(1, iterations // 10)):
         bg_update = ndimage.gaussian_filter(local * mask, sigma=sigma_vox / 2.0)
-        local     = (local - bg_update) * mask
+        local = (local - bg_update) * mask
 
     return local.astype(np.float32)
 
@@ -171,13 +174,14 @@ def remove_background(
 # 3. Dipole inversion — TKD
 # ============================================================================
 
+
 def dipole_inversion(
-    local_phase:  np.ndarray,
-    mask:         np.ndarray,
-    b0_direction: tuple       = (0.0, 0.0, 1.0),
-    voxel_size:   tuple       = (1.0, 1.0, 1.0),
-    larmor_hz:    float       = 127.74e6,
-    tkd_threshold: float      = 0.15,
+    local_phase: np.ndarray,
+    mask: np.ndarray,
+    b0_direction: tuple = (0.0, 0.0, 1.0),
+    voxel_size: tuple = (1.0, 1.0, 1.0),
+    larmor_hz: float = 127.74e6,
+    tkd_threshold: float = 0.15,
 ) -> np.ndarray:
     """
     Invert the dipole kernel to obtain susceptibility (χ) in ppm.
@@ -213,21 +217,21 @@ def dipole_inversion(
     chi_ppm : np.ndarray (x, y, z)   Susceptibility map (ppm).
     """
     shape = local_phase.shape
-    vox   = np.asarray(voxel_size, dtype=float)
-    bhat  = np.asarray(b0_direction, dtype=float)
-    bhat  = bhat / np.linalg.norm(bhat)
+    vox = np.asarray(voxel_size, dtype=float)
+    bhat = np.asarray(b0_direction, dtype=float)
+    bhat = bhat / np.linalg.norm(bhat)
 
     # k-space coordinates
     kx = fftfreq(shape[0], d=vox[0])
     ky = fftfreq(shape[1], d=vox[1])
     kz = fftfreq(shape[2], d=vox[2])
-    KX, KY, KZ = np.meshgrid(kx, ky, kz, indexing='ij')
+    KX, KY, KZ = np.meshgrid(kx, ky, kz, indexing="ij")
     K2 = KX**2 + KY**2 + KZ**2
-    K2[0, 0, 0] = 1.0   # avoid DC divide
+    K2[0, 0, 0] = 1.0  # avoid DC divide
 
     # Projection along B0 direction
     KB = KX * bhat[0] + KY * bhat[1] + KZ * bhat[2]
-    D  = 1.0 / 3.0 - (KB ** 2) / K2
+    D = 1.0 / 3.0 - (KB**2) / K2
     D[0, 0, 0] = 1.0 / 3.0
 
     # TKD: threshold the kernel
@@ -249,8 +253,10 @@ def dipole_inversion(
     # We accept phase in rad and return susceptibility in ppm (1e6 · rad/rad)
     chi_ppm = chi * mask
 
-    logger.info(f"[QSM] TKD threshold={tkd_threshold}  "
-                f"χ range [{chi_ppm[mask].min():.3f}, {chi_ppm[mask].max():.3f}] ppm")
+    logger.info(
+        f"[QSM] TKD threshold={tkd_threshold}  "
+        f"χ range [{chi_ppm[mask].min():.3f}, {chi_ppm[mask].max():.3f}] ppm"
+    )
 
     return chi_ppm.astype(np.float32)
 
@@ -259,16 +265,17 @@ def dipole_inversion(
 # 4. Complete pipeline
 # ============================================================================
 
+
 def calculate_qsm(
-    phase_image:   str,
-    echo_time_ms:  float,
-    field_T:       float    = 3.0,
-    mask:          str | None = None,
-    mag_image:     str | None = None,
-    b0_direction:  tuple     = (0.0, 0.0, 1.0),
-    tkd_threshold: float     = 0.15,
-    smooth_mm:     float     = 0.0,
-    outdir:        str       = "./",
+    phase_image: str,
+    echo_time_ms: float,
+    field_T: float = 3.0,
+    mask: str | None = None,
+    mag_image: str | None = None,
+    b0_direction: tuple = (0.0, 0.0, 1.0),
+    tkd_threshold: float = 0.15,
+    smooth_mm: float = 0.0,
+    outdir: str = "./",
 ) -> dict:
     """
     Full QSM pipeline: unwrap → background removal → dipole inversion.
@@ -307,11 +314,12 @@ def calculate_qsm(
     elif mag_image is not None:
         _, mag_arr, _, _, _ = _load(mag_image)
         from mri_suite.mapping.fieldmaps.b0_mapping import _make_mask as _b0_mask
+
         brain = _b0_mask(mag_arr)
     else:
         brain = ph_arr != 0
 
-    larmor_hz = field_T * 42.577e6   # ¹H gyromagnetic ratio 42.577 MHz/T
+    larmor_hz = field_T * 42.577e6  # ¹H gyromagnetic ratio 42.577 MHz/T
 
     logger.info("[QSM] Phase unwrapping …")
     ph_unwrapped = unwrap_phase(ph_arr, mask=brain, voxel_size=sp)
@@ -321,34 +329,46 @@ def calculate_qsm(
 
     logger.info(f"[QSM] Dipole inversion (TKD threshold={tkd_threshold}) …")
     chi = dipole_inversion(
-        local_ph, brain,
-        b0_direction  = b0_direction,
-        voxel_size    = sp,
-        larmor_hz     = larmor_hz,
-        tkd_threshold = tkd_threshold,
+        local_ph,
+        brain,
+        b0_direction=b0_direction,
+        voxel_size=sp,
+        larmor_hz=larmor_hz,
+        tkd_threshold=tkd_threshold,
     )
 
     if smooth_mm > 0:
         sigma = smooth_mm / (2.355 * np.mean(sp))
-        chi   = ndimage.gaussian_filter(chi, sigma=sigma) * brain
+        chi = ndimage.gaussian_filter(chi, sigma=sigma) * brain
 
-    out_chi  = _out(outdir, phase_image, "QSM_ppm")
-    out_unw  = _out(outdir, phase_image, "phase_unwrapped")
-    out_loc  = _out(outdir, phase_image, "phase_local")
+    out_chi = _out(outdir, phase_image, "QSM_ppm")
+    out_unw = _out(outdir, phase_image, "phase_unwrapped")
+    out_loc = _out(outdir, phase_image, "phase_local")
 
-    _save(chi,          sp, or_, out_chi,
-          {**meta, "QSMMethod": "TKD", "TKD_threshold": tkd_threshold,
-           "EchoTime_ms": echo_time_ms, "FieldStrength_T": field_T, "Units": "ppm"})
-    _save(ph_unwrapped, sp, or_, out_unw,  {**meta, "ProcessingStep": "phase_unwrap"})
-    _save(local_ph,     sp, or_, out_loc,  {**meta, "ProcessingStep": "background_removal"})
+    _save(
+        chi,
+        sp,
+        or_,
+        out_chi,
+        {
+            **meta,
+            "QSMMethod": "TKD",
+            "TKD_threshold": tkd_threshold,
+            "EchoTime_ms": echo_time_ms,
+            "FieldStrength_T": field_T,
+            "Units": "ppm",
+        },
+    )
+    _save(ph_unwrapped, sp, or_, out_unw, {**meta, "ProcessingStep": "phase_unwrap"})
+    _save(local_ph, sp, or_, out_loc, {**meta, "ProcessingStep": "background_removal"})
 
     logger.info(f"[QSM] Done.  χ range [{chi[brain].min():.3f}, {chi[brain].max():.3f}] ppm")
 
     return {
-        "chi_ppm":         chi,
+        "chi_ppm": chi,
         "phase_unwrapped": ph_unwrapped,
-        "local_phase":     local_ph,
-        "chi_path":        out_chi,
+        "local_phase": local_ph,
+        "chi_path": out_chi,
     }
 
 
@@ -356,9 +376,10 @@ def calculate_qsm(
 # 5. ROI statistics
 # ============================================================================
 
+
 def qsm_stats(
     chi_ppm: np.ndarray,
-    rois:    dict,
+    rois: dict,
 ) -> dict:
     """
     Compute mean susceptibility per ROI.
@@ -389,8 +410,8 @@ def qsm_stats(
             results[roi_name] = {"mean_ppm": float("nan"), "std_ppm": float("nan"), "n_voxels": 0}
         else:
             results[roi_name] = {
-                "mean_ppm":  float(np.mean(vals)),
-                "std_ppm":   float(np.std(vals)),
-                "n_voxels":  int(vals.size),
+                "mean_ppm": float(np.mean(vals)),
+                "std_ppm": float(np.std(vals)),
+                "n_voxels": int(vals.size),
             }
     return results

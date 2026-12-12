@@ -178,7 +178,9 @@ def resample_image(
         out = [
             ants.resample_image_to_target(v, ref, interp_type=_INTERP[interpolation]) for v in vols
         ]
-        target: dict[str, Any] = {"Reference": str(reference) if isinstance(reference, (str, Path)) else "image"}
+        target: dict[str, Any] = {
+            "Reference": str(reference) if isinstance(reference, (str, Path)) else "image"
+        }
     else:
         # The check above guarantees voxel_size is set when reference is None.
         vs = (

@@ -127,25 +127,25 @@ __all__ = [
 
 # Fat–water chemical shift (fat resonates *below* water; negative Hz)
 FAT_WATER_SHIFT_HZ: dict[float, float] = {
-    1.5: -210.0,   # 1.5 T
-    3.0: -440.0,   # 3.0 T
+    1.5: -210.0,  # 1.5 T
+    3.0: -440.0,  # 3.0 T
 }
 
 # Steatosis grading by PDFF (%) — Kleiner 2005
 # Key = grade, value = (lo_inclusive, hi_exclusive) percent
 STEATOSIS_GRADES: dict[int, tuple[float, float]] = {
-    0: (0,   5),
-    1: (5,   33),
-    2: (33,  66),
-    3: (66,  100),
+    0: (0, 5),
+    1: (5, 33),
+    2: (33, 66),
+    3: (66, 100),
 }
 
 # Iron grading by LIC (mg Fe / g dry weight)
 IRON_GRADES_LIC: dict[int, tuple[float, float]] = {
-    0: (0,    1.8),
-    1: (1.8,  3.2),
-    2: (3.2,  7.0),
-    3: (7.0,  15.0),
+    0: (0, 1.8),
+    1: (1.8, 3.2),
+    2: (3.2, 7.0),
+    3: (7.0, 15.0),
     4: (15.0, np.inf),
 }
 
@@ -205,21 +205,23 @@ def _st_pierre2005_lic_from_r2(r2: np.ndarray) -> np.ndarray:
 # LiverResult dataclass
 # ============================================================================
 
+
 @dataclass
 class LiverResult:
     """Container for combined liver quantitative MRI outputs."""
 
-    r2star_map:      np.ndarray          # R2* (s⁻¹),  shape (x, y, z)
-    t2star_map:      np.ndarray          # T2* (ms),    shape (x, y, z)
-    lic_map:         np.ndarray          # LIC (mg/g),  shape (x, y, z)
-    pdff_map:        np.ndarray          # PDFF [0–1],  shape (x, y, z)
-    steatosis_grade: int                 # 0–3
-    iron_grade:      int                 # 0–4
+    r2star_map: np.ndarray  # R2* (s⁻¹),  shape (x, y, z)
+    t2star_map: np.ndarray  # T2* (ms),    shape (x, y, z)
+    lic_map: np.ndarray  # LIC (mg/g),  shape (x, y, z)
+    pdff_map: np.ndarray  # PDFF [0–1],  shape (x, y, z)
+    steatosis_grade: int  # 0–3
+    iron_grade: int  # 0–4
 
 
 # ============================================================================
 # Internal helpers
 # ============================================================================
+
 
 def _load_image(image: str | np.ndarray, keep_complex: bool = False) -> np.ndarray:
     """
@@ -232,6 +234,7 @@ def _load_image(image: str | np.ndarray, keep_complex: bool = False) -> np.ndarr
             return image.astype(np.complex64) if keep_complex else np.abs(image).astype(np.float32)
         return image.astype(np.float32)
     import ants
+
     return ants.image_read(str(image)).numpy().astype(np.float32)
 
 
@@ -246,8 +249,7 @@ def _save_nifti(arr: np.ndarray, outdir: str, fname: str, geometry=None) -> None
         logger.warning("Could not save %s: %s", fname, exc)
 
 
-def _assign_grade(value: float,
-                  grade_table: dict[int, tuple[float, float]]) -> int:
+def _assign_grade(value: float, grade_table: dict[int, tuple[float, float]]) -> int:
     """Return the integer grade whose interval contains *value*."""
     for grade, (lo, hi) in grade_table.items():
         if lo <= value < hi:
@@ -259,6 +261,7 @@ def _assign_grade(value: float,
 # ============================================================================
 # fit_r2star
 # ============================================================================
+
 
 def fit_r2star(
     multi_echo_image: str | np.ndarray,
@@ -298,7 +301,7 @@ def fit_r2star(
     Only voxels inside *mask* with all-finite, all-positive signal are
     fitted; all others are set to zero.
     """
-    data = _load_image(multi_echo_image)           # (x, y, z, n_echoes)
+    data = _load_image(multi_echo_image)  # (x, y, z, n_echoes)
     _geom = image_geometry(multi_echo_image)
     te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0  # ms → s
     n_echoes = te_s.size
@@ -312,9 +315,9 @@ def fit_r2star(
         )
 
     x, y, z = data.shape[:3]
-    r2star_map    = np.zeros((x, y, z), dtype=np.float32)
-    t2star_map    = np.zeros((x, y, z), dtype=np.float32)
-    s0_map        = np.zeros((x, y, z), dtype=np.float32)
+    r2star_map = np.zeros((x, y, z), dtype=np.float32)
+    t2star_map = np.zeros((x, y, z), dtype=np.float32)
+    s0_map = np.zeros((x, y, z), dtype=np.float32)
     r2star_std_map = np.zeros((x, y, z), dtype=np.float32)
 
     if mask is None:
@@ -322,24 +325,24 @@ def fit_r2star(
     else:
         mask = mask.astype(bool)
 
-    fit = loglinear_r2star(data, te_s, mask)   # shared vectorised OLS on log S
+    fit = loglinear_r2star(data, te_s, mask)  # shared vectorised OLS on log S
     r2s = np.clip(fit.r2star, _R2STAR_MIN, _R2STAR_MAX)
     with np.errstate(divide="ignore"):
         t2s = np.where(r2s > 0, 1000.0 / r2s, 0.0)
-    r2star_map.flat[fit.index]     = r2s
-    t2star_map.flat[fit.index]     = t2s
-    s0_map.flat[fit.index]         = np.exp(fit.log_s0)
+    r2star_map.flat[fit.index] = r2s
+    t2star_map.flat[fit.index] = t2s
+    s0_map.flat[fit.index] = np.exp(fit.log_s0)
     r2star_std_map.flat[fit.index] = fit.resid_std
 
-    _save_nifti(r2star_map,     outdir, "r2star_map.nii.gz", geometry=_geom)
-    _save_nifti(t2star_map,     outdir, "t2star_map.nii.gz", geometry=_geom)
-    _save_nifti(s0_map,         outdir, "s0_map.nii.gz", geometry=_geom)
+    _save_nifti(r2star_map, outdir, "r2star_map.nii.gz", geometry=_geom)
+    _save_nifti(t2star_map, outdir, "t2star_map.nii.gz", geometry=_geom)
+    _save_nifti(s0_map, outdir, "s0_map.nii.gz", geometry=_geom)
     _save_nifti(r2star_std_map, outdir, "r2star_std_map.nii.gz", geometry=_geom)
 
     return {
-        "r2star_map":     r2star_map,
-        "t2star_map":     t2star_map,
-        "s0_map":         s0_map,
+        "r2star_map": r2star_map,
+        "t2star_map": t2star_map,
+        "s0_map": s0_map,
         "r2star_std_map": r2star_std_map,
     }
 
@@ -347,6 +350,7 @@ def fit_r2star(
 # ============================================================================
 # estimate_lic
 # ============================================================================
+
 
 def estimate_lic(
     r2star_map: np.ndarray,
@@ -416,7 +420,9 @@ def estimate_lic(
         logger.warning(
             "LIC model %r is calibrated at %.1f T but field_T=%.2f T; relaxation "
             "rates scale with field strength, so the LIC will be biased.",
-            model, calib_T, field_T,
+            model,
+            calib_T,
+            field_T,
         )
 
     if model == "wood2005":
@@ -445,16 +451,17 @@ def estimate_lic(
         grade_map[in_grade] = grade
 
     return {
-        "lic_map":    lic,
-        "grade_map":  grade_map,
+        "lic_map": lic,
+        "grade_map": grade_map,
         "model_used": model,
-        "field_T":    field_T,
+        "field_T": field_T,
     }
 
 
 # ============================================================================
 # compute_pdff_dixon
 # ============================================================================
+
 
 def compute_pdff_dixon(
     multi_echo_image: str | np.ndarray,
@@ -554,8 +561,7 @@ def compute_pdff_dixon(
     n_echoes = te_s.size
     if data.shape[-1] != n_echoes:
         raise ValueError(
-            f"te_ms length ({n_echoes}) does not match image echoes "
-            f"({data.shape[-1]})."
+            f"te_ms length ({n_echoes}) does not match image echoes ({data.shape[-1]})."
         )
 
     x, y, z = data.shape[:3]
@@ -571,26 +577,44 @@ def compute_pdff_dixon(
         delta_f = -210.0 * (b0_T / 1.5)
         logger.warning(
             "b0_T=%.2f T not in FAT_WATER_SHIFT_HZ; using Δf=%.1f Hz.",
-            b0_T, delta_f,
+            b0_T,
+            delta_f,
         )
 
-    pdff_map    = np.zeros((x, y, z), dtype=np.float32)
-    water_map   = np.zeros((x, y, z), dtype=np.float32)
-    fat_map     = np.zeros((x, y, z), dtype=np.float32)
-    r2star_map  = np.zeros((x, y, z), dtype=np.float32)
-    field_map   = np.zeros((x, y, z), dtype=np.float32)
+    pdff_map = np.zeros((x, y, z), dtype=np.float32)
+    water_map = np.zeros((x, y, z), dtype=np.float32)
+    fat_map = np.zeros((x, y, z), dtype=np.float32)
+    r2star_map = np.zeros((x, y, z), dtype=np.float32)
+    field_map = np.zeros((x, y, z), dtype=np.float32)
 
     is_complex = np.iscomplexobj(data)
 
     if fat_peaks is not None:
         _fill_pdff_multipeak(
-            data, te_ms, b0_T, fat_peaks, mask, is_complex,
-            pdff_map, water_map, fat_map, r2star_map, field_map,
+            data,
+            te_ms,
+            b0_T,
+            fat_peaks,
+            mask,
+            is_complex,
+            pdff_map,
+            water_map,
+            fat_map,
+            r2star_map,
+            field_map,
         )
     elif is_complex:
         _fill_pdff_complex(
-            data, np.asarray(te_ms), b0_T, delta_f, mask,
-            pdff_map, water_map, fat_map, r2star_map, field_map,
+            data,
+            np.asarray(te_ms),
+            b0_T,
+            delta_f,
+            mask,
+            pdff_map,
+            water_map,
+            fat_map,
+            r2star_map,
+            field_map,
         )
     else:
         # Closed-form magnitude Dixon assumes IP, OP, IP, ... echoes; with b0_T
@@ -598,21 +622,26 @@ def compute_pdff_dixon(
         # which would otherwise give PDFF = 0 everywhere).
         check_dixon_echo_timing(te_s, b0_T)
         _fill_pdff_magnitude(
-            data, te_s, mask,
-            pdff_map, water_map, fat_map, r2star_map,
+            data,
+            te_s,
+            mask,
+            pdff_map,
+            water_map,
+            fat_map,
+            r2star_map,
         )
 
-    _save_nifti(pdff_map,   outdir, "pdff_map.nii.gz", geometry=_geom)
-    _save_nifti(water_map,  outdir, "water_map.nii.gz", geometry=_geom)
-    _save_nifti(fat_map,    outdir, "fat_map.nii.gz", geometry=_geom)
+    _save_nifti(pdff_map, outdir, "pdff_map.nii.gz", geometry=_geom)
+    _save_nifti(water_map, outdir, "water_map.nii.gz", geometry=_geom)
+    _save_nifti(fat_map, outdir, "fat_map.nii.gz", geometry=_geom)
     _save_nifti(r2star_map, outdir, "r2star_map_dixon.nii.gz", geometry=_geom)
-    _save_nifti(field_map,  outdir, "field_map_hz.nii.gz", geometry=_geom)
+    _save_nifti(field_map, outdir, "field_map_hz.nii.gz", geometry=_geom)
 
     return {
-        "pdff_map":     pdff_map,
-        "water_map":    water_map,
-        "fat_map":      fat_map,
-        "r2star_map":   r2star_map,
+        "pdff_map": pdff_map,
+        "water_map": water_map,
+        "fat_map": fat_map,
+        "r2star_map": r2star_map,
         "field_map_hz": field_map,
     }
 
@@ -620,6 +649,7 @@ def compute_pdff_dixon(
 # ----------------------------------------------------------------------------
 # Internal Dixon fitters
 # ----------------------------------------------------------------------------
+
 
 def _resolve_fat_model(fat_model) -> list[tuple[float, float]] | None:
     """None for the single-peak paths, else the fat spectrum to fit."""
@@ -706,9 +736,7 @@ def _fill_pdff_magnitude(
         fit = dixon_magnitude(data, te_s, mask)
         r2s = np.clip(fit.r2star, _R2STAR_MIN, _R2STAR_MAX)
         idx = fit.index
-        echoes = np.column_stack(
-            [fit.in_phase, fit.opposed_phase * np.exp(r2s * fit.te_opposed_s)]
-        )
+        echoes = np.column_stack([fit.in_phase, fit.opposed_phase * np.exp(r2s * fit.te_opposed_s)])
         r2star_map.flat[idx] = r2s
 
     ip, op = echoes[:, 0], echoes[:, 1]
@@ -716,9 +744,9 @@ def _fill_pdff_magnitude(
     idx, ip, op = idx[keep], ip[keep], op[keep]
     pdff = np.clip(np.maximum(0.0, (ip - op) / (2.0 * ip)), 0.0, 1.0)
     fat = pdff * ip
-    pdff_map.flat[idx]  = pdff
+    pdff_map.flat[idx] = pdff
     water_map.flat[idx] = np.maximum(0.0, ip - fat)
-    fat_map.flat[idx]   = np.maximum(0.0, fat)
+    fat_map.flat[idx] = np.maximum(0.0, fat)
 
 
 def _fill_pdff_complex(
@@ -756,6 +784,7 @@ def _fill_pdff_complex(
 # grade_hepatic_steatosis
 # ============================================================================
 
+
 def grade_hepatic_steatosis(
     pdff_map: np.ndarray,
     mask: np.ndarray,
@@ -778,7 +807,7 @@ def grade_hepatic_steatosis(
                             ``"Moderate"`` / ``"Severe"``).
         ``grade_map``     — Per-voxel integer grade map, same shape as input.
     """
-    pdff  = np.asarray(pdff_map, dtype=np.float64)
+    pdff = np.asarray(pdff_map, dtype=np.float64)
     bmask = mask.astype(bool)
 
     roi_vals = pdff[bmask]
@@ -798,15 +827,16 @@ def grade_hepatic_steatosis(
 
     return {
         "mean_pdff_pct": mean_pdff_pct,
-        "grade":         grade,
-        "grade_str":     grade_str,
-        "grade_map":     grade_map,
+        "grade": grade,
+        "grade_str": grade_str,
+        "grade_map": grade_map,
     }
 
 
 # ============================================================================
 # grade_iron_overload
 # ============================================================================
+
 
 def grade_iron_overload(
     lic_map: np.ndarray,
@@ -829,7 +859,7 @@ def grade_iron_overload(
         ``grade_str`` — Human-readable label.
         ``grade_map`` — Per-voxel integer grade map.
     """
-    lic   = np.asarray(lic_map, dtype=np.float64)
+    lic = np.asarray(lic_map, dtype=np.float64)
     bmask = mask.astype(bool)
 
     roi_vals = lic[bmask]
@@ -847,8 +877,8 @@ def grade_iron_overload(
     grade_map[~bmask] = 0
 
     return {
-        "mean_lic":  mean_lic,
-        "grade":     grade,
+        "mean_lic": mean_lic,
+        "grade": grade,
         "grade_str": grade_str,
         "grade_map": grade_map,
     }

@@ -11,12 +11,14 @@ from mri_suite.core.io import load_ants, save_nifti
 # I/O helpers (private)
 # ============================================================================
 
+
 def _load(path: str) -> tuple[ants.ANTsImage, np.ndarray, tuple, tuple]:
     return load_ants(path, dtype=None)
 
-def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str,
-          meta: dict | None = None) -> None:
+
+def _save(arr: np.ndarray, sp: tuple, or_: tuple, path: str, meta: dict | None = None) -> None:
     save_nifti(arr, path, spacing=sp, origin=or_, sidecar=meta or {})
+
 
 def _voxel_volume_mm3(spacing: tuple) -> float:
     """Voxel volume in mm³ from a 3-element spacing tuple."""

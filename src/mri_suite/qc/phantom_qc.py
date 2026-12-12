@@ -97,22 +97,46 @@ __all__ = [
 # ============================================================================
 
 NIST_T1_REFERENCE_3T_MS: dict[int, float] = {
-    1: 1989, 2: 1454, 3: 984,  4: 706,  5: 496,  6: 351,  7: 247,
-    8: 175,  9: 124, 10:  88, 11:  63, 12:  45, 13:  31, 14:  22,
+    1: 1989,
+    2: 1454,
+    3: 984,
+    4: 706,
+    5: 496,
+    6: 351,
+    7: 247,
+    8: 175,
+    9: 124,
+    10: 88,
+    11: 63,
+    12: 45,
+    13: 31,
+    14: 22,
 }
 
 NIST_T2_REFERENCE_3T_MS: dict[int, float] = {
-    1: 581,  2: 403,  3: 278,  4: 191,  5: 133,  6:  97,  7:  69,
-    8:  49,  9:  35, 10:  24, 11:  17, 12:  12, 13:   9, 14:   6,
+    1: 581,
+    2: 403,
+    3: 278,
+    4: 191,
+    5: 133,
+    6: 97,
+    7: 69,
+    8: 49,
+    9: 35,
+    10: 24,
+    11: 17,
+    12: 12,
+    13: 9,
+    14: 6,
 }
 
 # ACR thresholds
-_ACR_SNR_THRESHOLD_15T: float  = 116.0
-_ACR_SNR_THRESHOLD_3T: float   = 197.0
-_ACR_PIU_THRESHOLD_PCT: float  = 82.0
+_ACR_SNR_THRESHOLD_15T: float = 116.0
+_ACR_SNR_THRESHOLD_3T: float = 197.0
+_ACR_PIU_THRESHOLD_PCT: float = 82.0
 _ACR_GHOST_THRESHOLD_PCT: float = 2.5
-_ACR_GEOM_NOMINAL_MM: float    = 190.0
-_ACR_GEOM_TOLERANCE_MM: float  = 1.0
+_ACR_GEOM_NOMINAL_MM: float = 190.0
+_ACR_GEOM_TOLERANCE_MM: float = 1.0
 _ACR_SLICE_TOLERANCE_MM: float = 0.5
 _NIST_ERROR_THRESHOLD_PCT: float = 5.0
 
@@ -125,6 +149,7 @@ _RAYLEIGH_SD_FACTOR: float = float(np.sqrt(2.0 - np.pi / 2.0))
 # I/O helpers (NIfTI via ANTsPy; pure-NumPy core does NOT require it)
 # ============================================================================
 
+
 def _load_image(path: str):
     """Load a NIfTI file via ANTsPy.
 
@@ -134,6 +159,7 @@ def _load_image(path: str):
         The ANTs image object, its numpy array, voxel spacing, and origin.
     """
     import ants  # lazy import — not required for core calculations
+
     im = ants.image_read(path)
     return im, im.numpy(), tuple(im.spacing[:3]), tuple(im.origin[:3])
 
@@ -141,6 +167,7 @@ def _load_image(path: str):
 # ============================================================================
 # Internal helpers
 # ============================================================================
+
 
 def _largest_connected_component(binary_mask: np.ndarray) -> np.ndarray:
     """Return a boolean array retaining only the largest connected component."""
@@ -183,7 +210,7 @@ def _auto_noise_roi(image: np.ndarray, patch: int = 20) -> np.ndarray:
     rows, cols = image.shape[:2]
     r0 = max(0, rows - patch)
     c0 = 0
-    return image[r0: r0 + patch, c0: c0 + patch]
+    return image[r0 : r0 + patch, c0 : c0 + patch]
 
 
 def _place_circular_roi(
@@ -195,13 +222,14 @@ def _place_circular_roi(
     r_c, c_c = centre_rc
     rows, cols = image.shape[:2]
     rr, cc = np.ogrid[:rows, :cols]
-    mask = (rr - r_c) ** 2 + (cc - c_c) ** 2 <= radius_px ** 2
+    mask = (rr - r_c) ** 2 + (cc - c_c) ** 2 <= radius_px**2
     return image[mask]
 
 
 # ============================================================================
 # ACR — SNR
 # ============================================================================
+
 
 def measure_snr(
     image: np.ndarray,
@@ -299,7 +327,10 @@ def measure_snr(
 
     logger.debug(
         "[SNR] method=%s  mean_signal=%.2f  std_noise=%.4f  SNR=%.2f",
-        method, mean_signal, std_noise, snr,
+        method,
+        mean_signal,
+        std_noise,
+        snr,
     )
     return {
         "snr": snr,
@@ -318,10 +349,10 @@ def measure_snr(
 #: vector in physical (mm) space.  ACR measures the axial diameter on slice 5
 #: top-to-bottom, left-to-right and along both diagonals.
 _GEOM_DIRECTIONS: dict[str, tuple[float, float]] = {
-    "horizontal":   (0.0, 1.0),
-    "vertical":     (1.0, 0.0),
-    "diagonal_45":  (-np.sqrt(0.5), np.sqrt(0.5)),   # lower-left -> upper-right
-    "diagonal_135": (np.sqrt(0.5), np.sqrt(0.5)),    # upper-left -> lower-right
+    "horizontal": (0.0, 1.0),
+    "vertical": (1.0, 0.0),
+    "diagonal_45": (-np.sqrt(0.5), np.sqrt(0.5)),  # lower-left -> upper-right
+    "diagonal_135": (np.sqrt(0.5), np.sqrt(0.5)),  # upper-left -> lower-right
 }
 
 
@@ -463,8 +494,10 @@ def measure_geometric_accuracy(
 
     logger.debug(
         "[GeomAccuracy] diameters=%s  mean=%.2f mm  expected=%.2f mm  passed=%s",
-        {k: round(v, 2) for k, v in diameters.items()}, measured_mm,
-        expected_diameter_mm, passed,
+        {k: round(v, 2) for k, v in diameters.items()},
+        measured_mm,
+        expected_diameter_mm,
+        passed,
     )
     return {
         "measured_diameter_mm": measured_mm,
@@ -480,6 +513,7 @@ def measure_geometric_accuracy(
 # ============================================================================
 # ACR — Image Uniformity (PIU)
 # ============================================================================
+
 
 def measure_image_uniformity(
     image: np.ndarray,
@@ -554,11 +588,11 @@ def measure_image_uniformity(
     offset_px = max(1, phantom_radius_px // 2)
 
     centres = [
-        (r_centre, c_centre),                      # Centre
-        (r_centre - offset_px, c_centre),           # North
-        (r_centre + offset_px, c_centre),           # South
-        (r_centre, c_centre + offset_px),           # East
-        (r_centre, c_centre - offset_px),           # West
+        (r_centre, c_centre),  # Centre
+        (r_centre - offset_px, c_centre),  # North
+        (r_centre + offset_px, c_centre),  # South
+        (r_centre, c_centre + offset_px),  # East
+        (r_centre, c_centre - offset_px),  # West
     ]
 
     roi_means: list[float] = []
@@ -580,7 +614,10 @@ def measure_image_uniformity(
 
     logger.debug(
         "[PIU] max_roi=%.2f  min_roi=%.2f  PIU=%.2f%%  passed=%s",
-        max_mean, min_mean, piu, passed,
+        max_mean,
+        min_mean,
+        piu,
+        passed,
     )
     return {
         "piu_percent": piu,
@@ -593,6 +630,7 @@ def measure_image_uniformity(
 # ============================================================================
 # ACR — Ghosting
 # ============================================================================
+
 
 def _ghost_roi_bounds(
     side: str,
@@ -614,7 +652,7 @@ def _ghost_roi_bounds(
     axis perpendicular to this edge; *n_across* is the image size on that axis.
     Raises ValueError if no voxel of the ROI fits inside the image.
     """
-    if side == "before":                         # top / left: indices < edge_lo
+    if side == "before":  # top / left: indices < edge_lo
         gap = edge_lo
         if offset is None:
             hi_lim, lo_lim = edge_lo - margin, 1
@@ -626,7 +664,7 @@ def _ghost_roi_bounds(
             hi = edge_lo - offset
             lo = hi - thickness
             lo, hi = max(0, lo), min(hi, edge_lo)
-    else:                                        # bottom / right: indices > edge_hi
+    else:  # bottom / right: indices > edge_hi
         gap = n_across - 1 - edge_hi
         if offset is None:
             lo_lim, hi_lim = edge_hi + 1 + margin, n_across - 1
@@ -733,31 +771,39 @@ def measure_ghosting(
         raise ValueError("ghost_roi_offset_vox must be >= 0.")
 
     def _sizes(extent_across: int, extent_along: int) -> tuple[int, int]:
-        return (max(1, int(round(0.094 * extent_across))),
-                max(1, int(round(0.375 * extent_along))))
+        return (max(1, int(round(0.094 * extent_across))), max(1, int(round(0.375 * extent_along))))
 
     th_tb, len_tb = _sizes(height, width)
     th_lr, len_lr = _sizes(width, height)
 
     rois: dict[str, tuple[int, int, int, int]] = {}
-    lo, hi, a0, a1 = _ghost_roi_bounds("before", r_top, r_bottom, rows, c_mid, cols,
-                                       th_tb, len_tb, ghost_roi_offset_vox, margin)
+    lo, hi, a0, a1 = _ghost_roi_bounds(
+        "before", r_top, r_bottom, rows, c_mid, cols, th_tb, len_tb, ghost_roi_offset_vox, margin
+    )
     rois["top"] = (lo, hi, a0, a1)
-    lo, hi, a0, a1 = _ghost_roi_bounds("after", r_top, r_bottom, rows, c_mid, cols,
-                                       th_tb, len_tb, ghost_roi_offset_vox, margin)
+    lo, hi, a0, a1 = _ghost_roi_bounds(
+        "after", r_top, r_bottom, rows, c_mid, cols, th_tb, len_tb, ghost_roi_offset_vox, margin
+    )
     rois["bottom"] = (lo, hi, a0, a1)
-    lo, hi, a0, a1 = _ghost_roi_bounds("before", c_left, c_right, cols, r_mid, rows,
-                                       th_lr, len_lr, ghost_roi_offset_vox, margin)
+    lo, hi, a0, a1 = _ghost_roi_bounds(
+        "before", c_left, c_right, cols, r_mid, rows, th_lr, len_lr, ghost_roi_offset_vox, margin
+    )
     rois["left"] = (a0, a1, lo, hi)
-    lo, hi, a0, a1 = _ghost_roi_bounds("after", c_left, c_right, cols, r_mid, rows,
-                                       th_lr, len_lr, ghost_roi_offset_vox, margin)
+    lo, hi, a0, a1 = _ghost_roi_bounds(
+        "after", c_left, c_right, cols, r_mid, rows, th_lr, len_lr, ghost_roi_offset_vox, margin
+    )
     rois["right"] = (a0, a1, lo, hi)
 
     means = {name: float(image[r0:r1, c0:c1].mean()) for name, (r0, r1, c0, c1) in rois.items()}
 
     ghost_pct = (
-        float(abs(((means["top"] + means["bottom"]) - (means["left"] + means["right"]))
-                  / (2.0 * mean_signal)) * 100.0)
+        float(
+            abs(
+                ((means["top"] + means["bottom"]) - (means["left"] + means["right"]))
+                / (2.0 * mean_signal)
+            )
+            * 100.0
+        )
         if mean_signal > 0.0
         else float("nan")
     )
@@ -765,8 +811,13 @@ def measure_ghosting(
 
     logger.debug(
         "[Ghosting] T=%.2f B=%.2f L=%.2f R=%.2f  signal=%.2f  ghost%%=%.4f  passed=%s",
-        means["top"], means["bottom"], means["left"], means["right"],
-        mean_signal, ghost_pct, passed,
+        means["top"],
+        means["bottom"],
+        means["left"],
+        means["right"],
+        mean_signal,
+        ghost_pct,
+        passed,
     )
     return {
         "ghost_percent": ghost_pct,
@@ -783,6 +834,7 @@ def measure_ghosting(
 # ============================================================================
 # ACR — Slice Thickness Accuracy
 # ============================================================================
+
 
 def measure_slice_thickness(
     image: np.ndarray,
@@ -844,8 +896,7 @@ def measure_slice_thickness(
         raise ValueError(f"image must be 2-D, got shape {image.shape}.")
 
     if ramp_rois is None:
-        note = ("slice thickness not measured: pass ramp_rois locating the two "
-                "ACR slice-1 ramps")
+        note = "slice thickness not measured: pass ramp_rois locating the two ACR slice-1 ramps"
         logger.info("[SliceThickness] %s", note)
         return {
             "measured_thickness_mm": float("nan"),
@@ -871,7 +922,11 @@ def measure_slice_thickness(
 
     logger.debug(
         "[SliceThickness] ramps=%.2f/%.2f mm  measured=%.2f mm  nominal=%.2f mm  passed=%s",
-        a, b, measured_mm, nominal_thickness_mm, passed,
+        a,
+        b,
+        measured_mm,
+        nominal_thickness_mm,
+        passed,
     )
     return {
         "measured_thickness_mm": measured_mm,
@@ -884,6 +939,7 @@ def measure_slice_thickness(
 # ============================================================================
 # NIST / CaliberMRI — sphere comparison
 # ============================================================================
+
 
 def compare_nist_spheres(
     measured_t1_ms: dict[int, float] | np.ndarray,
@@ -928,8 +984,8 @@ def compare_nist_spheres(
 
     if field_T != 3.0:
         logger.warning(
-            "[NIST] Built-in reference values are for 3 T only; "
-            "field_T=%.1f T was requested.", field_T
+            "[NIST] Built-in reference values are for 3 T only; field_T=%.1f T was requested.",
+            field_T,
         )
 
     if isinstance(measured_t1_ms, dict):
@@ -968,7 +1024,10 @@ def compare_nist_spheres(
 
     logger.debug(
         "[NIST] modality=%s  n_spheres=%d  mean_abs_err=%.2f%%  passed=%s",
-        modality, len(pct_error), mean_abs_err, passed,
+        modality,
+        len(pct_error),
+        mean_abs_err,
+        passed,
     )
     return {
         "pct_error_per_sphere": pct_error,
@@ -982,11 +1041,11 @@ def compare_nist_spheres(
 # Composite ACR Report
 # ============================================================================
 
+
 def _format_report(report: dict) -> str:
     """Render an ACR report dict as a human-readable text log."""
     lines = ["ACR phantom QC report", "=" * 21]
-    for section in ("snr", "geometric_accuracy", "image_uniformity", "ghosting",
-                    "slice_thickness"):
+    for section in ("snr", "geometric_accuracy", "image_uniformity", "ghosting", "slice_thickness"):
         lines.append(f"[{section}]")
         for key, value in report[section].items():
             if isinstance(value, float):
@@ -1040,11 +1099,11 @@ def acr_phantom_report(
     signal_mask = image > 0.5 * max_val if max_val > 0 else np.zeros(image.shape, bool)
     signal_mask = _largest_connected_component(signal_mask)
 
-    snr_result  = measure_snr(image, signal_mask)
+    snr_result = measure_snr(image, signal_mask)
     geom_result = measure_geometric_accuracy(
         image, expected_diameter_mm=_ACR_GEOM_NOMINAL_MM, voxel_size_mm=voxel_size_mm
     )
-    piu_result   = measure_image_uniformity(image, voxel_size_mm=voxel_size_mm)
+    piu_result = measure_image_uniformity(image, voxel_size_mm=voxel_size_mm)
     try:
         ghost_result = measure_ghosting(image, signal_mask)
     except ValueError as exc:
@@ -1052,19 +1111,21 @@ def acr_phantom_report(
         ghost_result = {"ghost_percent": float("nan"), "passed": False, "error": str(exc)}
     thick_result = measure_slice_thickness(image, voxel_size_mm=voxel_size_mm)
 
-    overall_passed = all([
-        geom_result["passed"],
-        piu_result["passed"],
-        ghost_result["passed"],
-    ])
+    overall_passed = all(
+        [
+            geom_result["passed"],
+            piu_result["passed"],
+            ghost_result["passed"],
+        ]
+    )
 
     report = {
-        "snr":                snr_result,
+        "snr": snr_result,
         "geometric_accuracy": geom_result,
-        "image_uniformity":   piu_result,
-        "ghosting":           ghost_result,
-        "slice_thickness":    thick_result,
-        "overall_passed":     overall_passed,
+        "image_uniformity": piu_result,
+        "ghosting": ghost_result,
+        "slice_thickness": thick_result,
+        "overall_passed": overall_passed,
     }
 
     if outdir:
@@ -1075,8 +1136,7 @@ def acr_phantom_report(
         report["log_path"] = log_path
 
     logger.info(
-        "[ACR Report] SNR=%.1f  PIU=%.1f%%  Ghost=%.3f%%  "
-        "Geom_ratio=%.4f  Overall passed=%s",
+        "[ACR Report] SNR=%.1f  PIU=%.1f%%  Ghost=%.3f%%  Geom_ratio=%.4f  Overall passed=%s",
         snr_result["snr"],
         piu_result["piu_percent"],
         ghost_result["ghost_percent"],
@@ -1089,6 +1149,7 @@ def acr_phantom_report(
 # ============================================================================
 # PhantomQCResult dataclass
 # ============================================================================
+
 
 @dataclass
 class PhantomQCResult:
@@ -1109,6 +1170,7 @@ class PhantomQCResult:
         True if all pass/fail criteria are met (PIU > 82 %, Ghost < 2.5 %,
         Geometric accuracy within 1 mm).
     """
+
     snr: float = 0.0
     piu_percent: float = 0.0
     geometric_accuracy_ratio: float = 0.0

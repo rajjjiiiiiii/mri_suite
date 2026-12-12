@@ -85,6 +85,7 @@ from mri_suite.core.io import image_geometry, save_nifti
 
 # ── Internal helpers ─────────────────────────────────────────────────────────
 
+
 def _pooled_std(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     """
     Compute the pooled standard deviation for Cohen's d along the last axis.
@@ -97,10 +98,11 @@ def _pooled_std(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     var_a = np.var(a, axis=-1, ddof=1)
     var_b = np.var(b, axis=-1, ddof=1)
     pooled = np.sqrt(((na - 1) * var_a + (nb - 1) * var_b) / (na + nb - 2))
-    return np.where(pooled == 0.0, 1.0, pooled)   # avoid 0/0 → d=0 is fine
+    return np.where(pooled == 0.0, 1.0, pooled)  # avoid 0/0 → d=0 is fine
 
 
 # ── Voxelwise t-test ─────────────────────────────────────────────────────────
+
 
 def voxelwise_ttest(
     group_a: np.ndarray,
@@ -149,8 +151,8 @@ def voxelwise_ttest(
 
     # Flatten spatial dims for efficiency
     n_vox = int(np.prod(spatial))
-    a_flat = group_a.reshape(n_vox, -1)   # (n_vox, N_a)
-    b_flat = group_b.reshape(n_vox, -1)   # (n_vox, N_b)
+    a_flat = group_a.reshape(n_vox, -1)  # (n_vox, N_a)
+    b_flat = group_b.reshape(n_vox, -1)  # (n_vox, N_b)
     mask_flat = mask.ravel()
 
     in_idx = np.where(mask_flat)[0]
@@ -159,16 +161,13 @@ def voxelwise_ttest(
         na = group_a.shape[-1]
         nb = group_b.shape[-1]
         df = float(na + nb - 2) if not paired else float(na - 1)
-        return {"t_map": t_map, "p_map": p_map, "df": df,
-                "cohen_d_map": cohen_d_map}
+        return {"t_map": t_map, "p_map": p_map, "df": df, "cohen_d_map": cohen_d_map}
 
-    a_in = a_flat[in_idx]   # (k, N_a)
-    b_in = b_flat[in_idx]   # (k, N_b)
+    a_in = a_flat[in_idx]  # (k, N_a)
+    b_in = b_flat[in_idx]  # (k, N_b)
 
     if paired:
-        t_vals, p_vals = scipy_stats.ttest_rel(
-            a_in, b_in, axis=1, alternative=alternative
-        )
+        t_vals, p_vals = scipy_stats.ttest_rel(a_in, b_in, axis=1, alternative=alternative)
         na = group_a.shape[-1]
         df = float(na - 1)
         diff = a_in - b_in
@@ -185,8 +184,8 @@ def voxelwise_ttest(
         mean_a = np.mean(a_in, axis=1)
         mean_b = np.mean(b_in, axis=1)
         pooled = np.sqrt(
-            ((na - 1) * np.var(a_in, axis=1, ddof=1) +
-             (nb - 1) * np.var(b_in, axis=1, ddof=1)) / (na + nb - 2)
+            ((na - 1) * np.var(a_in, axis=1, ddof=1) + (nb - 1) * np.var(b_in, axis=1, ddof=1))
+            / (na + nb - 2)
         )
         pooled = np.where(pooled == 0.0, 1.0, pooled)
         d_vals = (mean_a - mean_b) / pooled
@@ -195,11 +194,11 @@ def voxelwise_ttest(
     p_map.ravel()[in_idx] = p_vals
     cohen_d_map.ravel()[in_idx] = d_vals
 
-    return {"t_map": t_map, "p_map": p_map, "df": df,
-            "cohen_d_map": cohen_d_map}
+    return {"t_map": t_map, "p_map": p_map, "df": df, "cohen_d_map": cohen_d_map}
 
 
 # ── Permutation test ──────────────────────────────────────────────────────────
+
 
 def permutation_test(
     group_a: np.ndarray,
@@ -266,8 +265,7 @@ def permutation_test(
     """
     if alternative not in ("two-sided", "greater", "less"):
         raise ValueError(
-            "alternative must be 'two-sided', 'greater' or 'less'; "
-            f"got {alternative!r}"
+            f"alternative must be 'two-sided', 'greater' or 'less'; got {alternative!r}"
         )
     group_a = np.asarray(group_a, dtype=float)
     group_b = np.asarray(group_b, dtype=float)
@@ -298,9 +296,9 @@ def permutation_test(
             "max_null_distribution": max_null,
         }
 
-    a_in = a_flat[in_idx]   # (k, N_a)
-    b_in = b_flat[in_idx]   # (k, N_b)
-    combined = np.concatenate([a_in, b_in], axis=1)   # (k, N_a+N_b)
+    a_in = a_flat[in_idx]  # (k, N_a)
+    b_in = b_flat[in_idx]  # (k, N_b)
+    combined = np.concatenate([a_in, b_in], axis=1)  # (k, N_a+N_b)
     n_total = na + nb
 
     def _stat_from_split(x_a: np.ndarray, x_b: np.ndarray) -> np.ndarray:
@@ -313,8 +311,7 @@ def permutation_test(
         var_a = np.var(x_a, axis=1, ddof=1)
         var_b = np.var(x_b, axis=1, ddof=1)
         pooled_se = np.sqrt(
-            (((na - 1) * var_a + (nb - 1) * var_b) / (na + nb - 2)) *
-            (1.0 / na + 1.0 / nb)
+            (((na - 1) * var_a + (nb - 1) * var_b) / (na + nb - 2)) * (1.0 / na + 1.0 / nb)
         )
         pooled_se = np.where(pooled_se == 0.0, 1.0, pooled_se)
         return (ma - mb) / pooled_se
@@ -362,6 +359,7 @@ def permutation_test(
 
 # ── FDR correction ────────────────────────────────────────────────────────────
 
+
 def fdr_correction(
     p_map: np.ndarray,
     mask: np.ndarray,
@@ -406,8 +404,7 @@ def fdr_correction(
     threshold = 0.0
 
     if m == 0:
-        return {"p_corrected": p_corr_map, "significant_mask": sig_mask,
-                "threshold": threshold}
+        return {"p_corrected": p_corr_map, "significant_mask": sig_mask, "threshold": threshold}
 
     p_in = p_map.ravel()[in_idx]
 
@@ -417,7 +414,7 @@ def fdr_correction(
         p_corr_map.ravel()[in_idx] = p_corr
         sig_mask.ravel()[in_idx] = p_corr <= alpha
 
-    else:   # Benjamini-Hochberg
+    else:  # Benjamini-Hochberg
         sort_order = np.argsort(p_in)
         ranks = np.arange(1, m + 1, dtype=float)
         sorted_p = p_in[sort_order]
@@ -433,9 +430,7 @@ def fdr_correction(
             threshold = 0.0
 
         # Adjusted BH p-values: p_adj[i] = min_{j>=i} (p(j) * m/j)
-        p_adj_sorted = np.minimum.accumulate(
-            (sorted_p * m / ranks)[::-1]
-        )[::-1]
+        p_adj_sorted = np.minimum.accumulate((sorted_p * m / ranks)[::-1])[::-1]
         p_adj_sorted = np.minimum(p_adj_sorted, 1.0)
 
         # Unsort
@@ -444,11 +439,11 @@ def fdr_correction(
         p_corr_map.ravel()[in_idx] = p_adj
         sig_mask.ravel()[in_idx] = p_adj <= alpha
 
-    return {"p_corrected": p_corr_map, "significant_mask": sig_mask,
-            "threshold": float(threshold)}
+    return {"p_corrected": p_corr_map, "significant_mask": sig_mask, "threshold": float(threshold)}
 
 
 # ── TFCE ──────────────────────────────────────────────────────────────────────
+
 
 def tfce(
     t_map: np.ndarray,
@@ -504,19 +499,19 @@ def tfce(
         labeled, n_clusters = ndimage.label(binary)
         if n_clusters == 0:
             continue
-        cluster_sizes = ndimage.sum(binary, labeled,
-                                    range(1, n_clusters + 1))
+        cluster_sizes = ndimage.sum(binary, labeled, range(1, n_clusters + 1))
         # Map each voxel to its cluster size
         extent_map = np.zeros_like(t_map)
         for ci, sz in enumerate(cluster_sizes, start=1):
             extent_map[labeled == ci] = sz
 
-        tfce_map += (extent_map ** E) * (h ** H) * dh
+        tfce_map += (extent_map**E) * (h**H) * dh
 
     return tfce_map
 
 
 # ── Effect-size interpretation ────────────────────────────────────────────────
+
 
 def effect_size_interpretation(d: float) -> str:
     """
@@ -543,6 +538,7 @@ def effect_size_interpretation(d: float) -> str:
 
 
 # ── ROI mixed-effects analysis ────────────────────────────────────────────────
+
 
 def roi_mixed_effects(
     rows: list[dict],
@@ -601,9 +597,8 @@ def roi_mixed_effects(
 
     # Collect per-subject values grouped by group label
     from collections import defaultdict
-    subj_vals: dict[Any, dict[str, list[float]]] = defaultdict(
-        lambda: defaultdict(list)
-    )
+
+    subj_vals: dict[Any, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for row in rows:
         grp = row.get(group_col)
         subj = row.get(subject_col)
@@ -617,31 +612,33 @@ def roi_mixed_effects(
 
     group_labels = sorted(subj_vals.keys())
     if len(group_labels) < 2:
-        raise ValueError(
-            f"roi_mixed_effects requires exactly 2 groups; "
-            f"found: {group_labels}"
-        )
+        raise ValueError(f"roi_mixed_effects requires exactly 2 groups; found: {group_labels}")
     g0, g1 = group_labels[0], group_labels[1]
 
     means_g0 = np.array([np.mean(v) for v in subj_vals[g0].values()])
     means_g1 = np.array([np.mean(v) for v in subj_vals[g1].values()])
 
-    t_stat, p_val = scipy_stats.ttest_ind(means_g1, means_g0,
-                                           equal_var=False)
+    t_stat, p_val = scipy_stats.ttest_ind(means_g1, means_g0, equal_var=False)
 
     beta = float(np.mean(means_g1) - np.mean(means_g0))
     n0, n1 = len(means_g0), len(means_g1)
 
     # SE of the difference (Welch)
-    se = float(np.sqrt(
-        np.var(means_g1, ddof=1) / n1 + np.var(means_g0, ddof=1) / n0
-    )) if n0 > 1 and n1 > 1 else float("nan")
+    se = (
+        float(np.sqrt(np.var(means_g1, ddof=1) / n1 + np.var(means_g0, ddof=1) / n0))
+        if n0 > 1 and n1 > 1
+        else float("nan")
+    )
 
     # Cohen's d (pooled SD)
-    pooled = np.sqrt(
-        ((n1 - 1) * np.var(means_g1, ddof=1) +
-         (n0 - 1) * np.var(means_g0, ddof=1)) / (n0 + n1 - 2)
-    ) if (n0 + n1) > 2 else 1.0
+    pooled = (
+        np.sqrt(
+            ((n1 - 1) * np.var(means_g1, ddof=1) + (n0 - 1) * np.var(means_g0, ddof=1))
+            / (n0 + n1 - 2)
+        )
+        if (n0 + n1) > 2
+        else 1.0
+    )
     cohen_d = beta / (pooled if pooled != 0 else 1.0)
 
     return {
@@ -657,6 +654,7 @@ def roi_mixed_effects(
 
 
 # ── Voxelwise paired change ───────────────────────────────────────────────────
+
 
 def voxelwise_paired_change(
     baseline: np.ndarray,
@@ -714,15 +712,13 @@ def voxelwise_paired_change(
             "significant_mask": np.zeros(spatial, dtype=bool),
         }
 
-    bl_flat = baseline.reshape(n_vox, -1)[in_idx]   # (k, N)
-    fu_flat = followup.reshape(n_vox, -1)[in_idx]   # (k, N)
+    bl_flat = baseline.reshape(n_vox, -1)[in_idx]  # (k, N)
+    fu_flat = followup.reshape(n_vox, -1)[in_idx]  # (k, N)
 
-    diff = fu_flat - bl_flat   # (k, N)
+    diff = fu_flat - bl_flat  # (k, N)
     mean_change = np.mean(diff, axis=1)
     mean_bl = np.mean(bl_flat, axis=1)
-    pct_change = np.where(
-        mean_bl != 0.0, 100.0 * mean_change / mean_bl, 0.0
-    )
+    pct_change = np.where(mean_bl != 0.0, 100.0 * mean_change / mean_bl, 0.0)
 
     t_vals, p_vals = scipy_stats.ttest_rel(fu_flat, bl_flat, axis=1)
 
@@ -743,6 +739,7 @@ def voxelwise_paired_change(
 
 
 # ── Object-oriented interface ─────────────────────────────────────────────────
+
 
 class GroupAnalysis:
     """
@@ -778,8 +775,9 @@ class GroupAnalysis:
 
     def __repr__(self) -> str:  # pragma: no cover
         groups = list(self._groups.keys())
-        return (f"GroupAnalysis(mask_shape={self.mask.shape}, "
-                f"n_perms={self.n_perms}, groups={groups})")
+        return (
+            f"GroupAnalysis(mask_shape={self.mask.shape}, n_perms={self.n_perms}, groups={groups})"
+        )
 
     def add_group(self, name: str, maps: np.ndarray) -> None:
         """
@@ -795,8 +793,7 @@ class GroupAnalysis:
         maps = np.asarray(maps, dtype=float)
         if maps.shape[:3] != self.mask.shape:
             raise ValueError(
-                f"maps spatial shape {maps.shape[:3]} does not match "
-                f"mask shape {self.mask.shape}"
+                f"maps spatial shape {maps.shape[:3]} does not match mask shape {self.mask.shape}"
             )
         self._groups[name] = maps
 
@@ -859,16 +856,14 @@ class GroupAnalysis:
             import ants  # noqa: F401  (availability check)
         except ImportError as exc:
             raise ImportError(
-                "antspyx is required for write_results(). "
-                "Install with: pip install antspyx"
+                "antspyx is required for write_results(). Install with: pip install antspyx"
             ) from exc
 
         if not hasattr(self, "_last_ttest"):
-            raise RuntimeError(
-                "No t-test result cached.  Call run_ttest() first."
-            )
+            raise RuntimeError("No t-test result cached.  Call run_ttest() first.")
 
         from pathlib import Path
+
         out = Path(outdir)
         out.mkdir(parents=True, exist_ok=True)
 

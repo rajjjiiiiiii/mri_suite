@@ -20,8 +20,8 @@ jobs:
       - uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
-      - run: uvx ruff check src tests
-      - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py src/mri_suite/qc/report.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py tests/test_qc_report.py tests/test_fit_speed.py tests/test_batch_fit.py tests/test_docs.py tests/test_examples.py tests/regression
+      - run: uvx ruff@0.17.7 check src tests
+      - run: uvx ruff@0.17.7 format --check src tests
       - run: uv sync --locked --extra dev --python 3.12
       - run: uv run mypy
 

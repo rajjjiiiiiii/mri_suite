@@ -67,8 +67,6 @@ Quick start
                                             subject_id="sub01")
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -105,28 +103,28 @@ __all__ = [
     "TISSUE_RELAXATION",
 ]
 TISSUE_RELAXATION = {
-    "CSF":           (4500.0, 2200.0),
-    "WhiteMatter":   (1000.0,   80.0),
-    "GrayMatter":    (1400.0,   80.0),
-    "Fat":           ( 400.0,  100.0),
-    "Muscle":        (1400.0,   50.0),
-    "BloodArterial": (1650.0,  250.0),
+    "CSF": (4500.0, 2200.0),
+    "WhiteMatter": (1000.0, 80.0),
+    "GrayMatter": (1400.0, 80.0),
+    "Fat": (400.0, 100.0),
+    "Muscle": (1400.0, 50.0),
+    "BloodArterial": (1650.0, 250.0),
 }
 
 # Internal map from SyntheticMRI tissue names to species_params keys
 _TISSUE_KEY_MAP = {
-    "CSF":           "CSF",
-    "WhiteMatter":   "WM",
-    "GrayMatter":    "GM",
-    "Fat":           "Fat",
-    "Muscle":        "GM",       # no muscle entry; GM is the closest proxy
+    "CSF": "CSF",
+    "WhiteMatter": "WM",
+    "GrayMatter": "GM",
+    "Fat": "Fat",
+    "Muscle": "GM",  # no muscle entry; GM is the closest proxy
     "BloodArterial": "Blood",
 }
 
 
 def _tissue_t1_ms(
-    tissue:  str,
-    species: str  = "human",
+    tissue: str,
+    species: str = "human",
     field_T: float = 3.0,
 ) -> float:
     # Return T1 in ms for a tissue/species/field combination.
@@ -149,6 +147,7 @@ def _tissue_t1_ms(
 # Signal models — each returns an array the same shape as T1/T2/PD
 # ============================================================================
 
+
 def _se_signal(
     PD: np.ndarray,
     T1: np.ndarray,
@@ -170,12 +169,12 @@ def _se_signal(
 
 
 def _ir_se_signal(
-    PD:  np.ndarray,
-    T1:  np.ndarray,
-    T2:  np.ndarray,
-    TR:  float,
-    TE:  float,
-    TI:  float,
+    PD: np.ndarray,
+    T1: np.ndarray,
+    T2: np.ndarray,
+    TR: float,
+    TE: float,
+    TI: float,
     magnitude: bool = True,
 ) -> np.ndarray:
     """
@@ -190,18 +189,18 @@ def _ir_se_signal(
     with np.errstate(divide="ignore", invalid="ignore"):
         E1_TI = np.where(T1 > 0, np.exp(-TI / T1), 0.0)
         E1_TR = np.where(T1 > 0, np.exp(-TR / T1), 0.0)
-        E2    = np.where(T2 > 0, np.exp(-TE / T2), 0.0)
+        E2 = np.where(T2 > 0, np.exp(-TE / T2), 0.0)
     sig = PD * E2 * (1.0 - 2.0 * E1_TI + E1_TR)
     return np.abs(sig) if magnitude else sig
 
 
 def _gre_signal(
-    PD:  np.ndarray,
-    T1:  np.ndarray,
+    PD: np.ndarray,
+    T1: np.ndarray,
     T2s: np.ndarray,
-    TR:  float,
-    TE:  float,
-    FA:  float,
+    TR: float,
+    TE: float,
+    FA: float,
 ) -> np.ndarray:
     """
     Spoiled Gradient Echo (GRE / FLASH) signal — Ernst equation:
@@ -212,21 +211,20 @@ def _gre_signal(
     """
     fa_rad = np.deg2rad(FA)
     with np.errstate(divide="ignore", invalid="ignore"):
-        E1  = np.where(T1  > 0, np.exp(-TR / T1),  0.0)
+        E1 = np.where(T1 > 0, np.exp(-TR / T1), 0.0)
         E2s = np.where(T2s > 0, np.exp(-TE / T2s), 0.0)
     cos_fa = np.cos(fa_rad)
     sin_fa = np.sin(fa_rad)
-    denom  = np.where(np.abs(1.0 - cos_fa * E1) > 1e-9,
-                      1.0 - cos_fa * E1, np.nan)
+    denom = np.where(np.abs(1.0 - cos_fa * E1) > 1e-9, 1.0 - cos_fa * E1, np.nan)
     return PD * sin_fa * (1.0 - E1) / denom * E2s
 
 
 def _bssfp_signal(
-    PD:  np.ndarray,
-    T1:  np.ndarray,
-    T2:  np.ndarray,
-    TR:  float,
-    FA:  float,
+    PD: np.ndarray,
+    T1: np.ndarray,
+    T2: np.ndarray,
+    TR: float,
+    FA: float,
 ) -> np.ndarray:
     """
     Balanced SSFP (bSSFP) signal — on-resonance steady state:
@@ -239,26 +237,24 @@ def _bssfp_signal(
     """
     fa_rad = np.deg2rad(FA)
     with np.errstate(divide="ignore", invalid="ignore"):
-        E1  = np.where(T1 > 0, np.exp(-TR / T1), 0.0)
-        E2  = np.where(T2 > 0, np.exp(-TR / T2), 0.0)
+        E1 = np.where(T1 > 0, np.exp(-TR / T1), 0.0)
+        E2 = np.where(T2 > 0, np.exp(-TR / T2), 0.0)
     cos_fa = np.cos(fa_rad)
     sin_fa = np.sin(fa_rad)
-    numer  = PD * sin_fa * (1.0 - E1)
-    denom  = np.sqrt(
-        (1.0 - E1 * cos_fa) ** 2 + (E2 * sin_fa) ** 2
-    )
-    denom  = np.where(denom > 1e-9, denom, np.nan)
+    numer = PD * sin_fa * (1.0 - E1)
+    denom = np.sqrt((1.0 - E1 * cos_fa) ** 2 + (E2 * sin_fa) ** 2)
+    denom = np.where(denom > 1e-9, denom, np.nan)
     return numer / denom
 
 
 def _dwi_signal(
-    PD:  np.ndarray,
-    T1:  np.ndarray,
-    T2:  np.ndarray,
+    PD: np.ndarray,
+    T1: np.ndarray,
+    T2: np.ndarray,
     ADC: np.ndarray,
-    TR:  float,
-    TE:  float,
-    b:   float,
+    TR: float,
+    TE: float,
+    b: float,
 ) -> np.ndarray:
     """
     Diffusion-Weighted SE signal:
@@ -266,7 +262,7 @@ def _dwi_signal(
 
     Requires an ADC map in mm²/s.
     """
-    se  = _se_signal(PD, T1, T2, TR, TE)
+    se = _se_signal(PD, T1, T2, TR, TE)
     dwi = se * np.exp(-b * ADC)
     return dwi
 
@@ -274,13 +270,13 @@ def _dwi_signal(
 # Registry of synthesis functions
 # Each entry: (function, required_maps, required_acq_params)
 _SYNTH_REGISTRY: dict[str, tuple[Callable | None, list[str], list[str]]] = {
-    "SE":    (_se_signal,    ["PD", "T1", "T2"],      ["TR", "TE"]),
-    "IR":    (_ir_se_signal, ["PD", "T1", "T2"],      ["TR", "TE", "TI"]),
-    "FLAIR": (None,          ["PD", "T1", "T2"],      ["TR", "TE"]),   # TI auto
-    "STIR":  (None,          ["PD", "T1", "T2"],      ["TR", "TE"]),   # TI auto
-    "GRE":   (_gre_signal,   ["PD", "T1", "T2s"],     ["TR", "TE", "FA"]),
-    "bSSFP": (_bssfp_signal, ["PD", "T1", "T2"],      ["TR", "FA"]),
-    "DWI":   (_dwi_signal,   ["PD", "T1", "T2", "ADC"], ["TR", "TE", "b"]),
+    "SE": (_se_signal, ["PD", "T1", "T2"], ["TR", "TE"]),
+    "IR": (_ir_se_signal, ["PD", "T1", "T2"], ["TR", "TE", "TI"]),
+    "FLAIR": (None, ["PD", "T1", "T2"], ["TR", "TE"]),  # TI auto
+    "STIR": (None, ["PD", "T1", "T2"], ["TR", "TE"]),  # TI auto
+    "GRE": (_gre_signal, ["PD", "T1", "T2s"], ["TR", "TE", "FA"]),
+    "bSSFP": (_bssfp_signal, ["PD", "T1", "T2"], ["TR", "FA"]),
+    "DWI": (_dwi_signal, ["PD", "T1", "T2", "ADC"], ["TR", "TE", "b"]),
 }
 
 
@@ -288,8 +284,9 @@ _SYNTH_REGISTRY: dict[str, tuple[Callable | None, list[str], list[str]]] = {
 # Fitting — recover T1, T2, PD from multi-contrast acquisition
 # ============================================================================
 
+
 def _fit_t1_t2_pd_pixel(
-    signals:    np.ndarray,
+    signals: np.ndarray,
     acq_params: list[dict],
 ) -> tuple[float, float, float]:
     """
@@ -313,7 +310,7 @@ def _fit_t1_t2_pd_pixel(
     unique_te = np.unique(te_vals)
     unique_ti = np.unique(ti_vals[ti_vals > 0])
 
-    T2_est = 80.0   # fallback
+    T2_est = 80.0  # fallback
     T1_est = 1000.0
     PD_est = float(np.max(signals))
 
@@ -321,12 +318,13 @@ def _fit_t1_t2_pd_pixel(
     se_mask = (ti_vals < 0) & (tr_vals == tr_vals.max())
     if se_mask.sum() >= 2 and unique_te.size >= 2:
         te_se = te_vals[se_mask]
-        s_se  = signals[se_mask]
-        s_se  = np.where(s_se > 0, s_se, 1e-9)
+        s_se = signals[se_mask]
+        s_se = np.where(s_se > 0, s_se, 1e-9)
         try:
             popt, _ = curve_fit(
                 lambda te, s0, t2: s0 * np.exp(-te / t2),
-                te_se, s_se,
+                te_se,
+                s_se,
                 p0=[float(s_se.max()), 80.0],
                 bounds=([0.0, 1.0], [np.inf, 2000.0]),
                 maxfev=2000,
@@ -338,18 +336,18 @@ def _fit_t1_t2_pd_pixel(
 
     # Stage 2: T1 from TI series (IR-SE, same TR/TE)
     if unique_ti.size >= 2:
-        ir_mask = (ti_vals > 0)
-        te_ir   = te_vals[ir_mask]
-        ti_ir   = ti_vals[ir_mask]
-        tr_ir   = tr_vals[ir_mask]
-        s_ir    = signals[ir_mask]
+        ir_mask = ti_vals > 0
+        te_ir = te_vals[ir_mask]
+        ti_ir = ti_vals[ir_mask]
+        tr_ir = tr_vals[ir_mask]
+        s_ir = signals[ir_mask]
         try:
             ref_te = float(te_ir.min())
-            s_adj  = s_ir * np.exp(te_ir / T2_est) * np.exp(-ref_te / T2_est)
+            s_adj = s_ir * np.exp(te_ir / T2_est) * np.exp(-ref_te / T2_est)
             popt, _ = curve_fit(
-                lambda ti, pd, t1: np.abs(pd * (1 - 2 * np.exp(-ti / t1) +
-                                                  np.exp(-tr_ir / t1))),
-                ti_ir, s_adj,
+                lambda ti, pd, t1: np.abs(pd * (1 - 2 * np.exp(-ti / t1) + np.exp(-tr_ir / t1))),
+                ti_ir,
+                s_adj,
                 p0=[PD_est, 1000.0],
                 bounds=([0.0, 100.0], [np.inf, 10000.0]),
                 maxfev=2000,
@@ -365,6 +363,7 @@ def _fit_t1_t2_pd_pixel(
 # ============================================================================
 # SyntheticMRI class
 # ============================================================================
+
 
 @dataclass
 class SyntheticMRI:
@@ -386,15 +385,16 @@ class SyntheticMRI:
     field_T : float              Scanner field strength in Tesla.
                                  Controls tissue T1 reference values.
     """
-    T1:      np.ndarray
-    T2:      np.ndarray
-    PD:      np.ndarray
-    T2s:     np.ndarray | None = None
-    ADC:     np.ndarray | None = None
+
+    T1: np.ndarray
+    T2: np.ndarray
+    PD: np.ndarray
+    T2s: np.ndarray | None = None
+    ADC: np.ndarray | None = None
     spacing: tuple = (1.0, 1.0, 1.0)
-    origin:  tuple = (0.0, 0.0, 0.0)
-    meta:    dict  = field(default_factory=dict)
-    species: str   = "human"
+    origin: tuple = (0.0, 0.0, 0.0)
+    meta: dict = field(default_factory=dict)
+    species: str = "human"
     field_T: float = 3.0
 
     # ------------------------------------------------------------------
@@ -404,9 +404,9 @@ class SyntheticMRI:
     @classmethod
     def from_maps(
         cls,
-        t1_map:  str,
-        t2_map:  str,
-        pd_map:  str | None = None,
+        t1_map: str,
+        t2_map: str,
+        pd_map: str | None = None,
         t2s_map: str | None = None,
         adc_map: str | None = None,
     ) -> SyntheticMRI:
@@ -427,12 +427,13 @@ class SyntheticMRI:
         -------
         SyntheticMRI
         """
+
         def _load(path):
             _, arr, sp, or_ = load_ants(path, dtype=None)
             return arr, sp, or_
 
         T1, sp, or_ = _load(t1_map)
-        T2, _, _    = _load(t2_map)
+        T2, _, _ = _load(t2_map)
 
         if pd_map is not None:
             PD, _, _ = _load(pd_map)
@@ -440,7 +441,8 @@ class SyntheticMRI:
             warnings.warn(
                 "No PD map provided.  Using uniform PD=1000.  "
                 "Synthesised images will have correct contrast but arbitrary scale.",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
             PD = np.ones_like(T1) * 1000.0
 
@@ -449,29 +451,40 @@ class SyntheticMRI:
 
         # Basic sanity check on loaded maps
         n_bad_t1 = int(((T1 < 100) | (T1 > 8000)).sum() - (T1 == 0).sum())
-        n_bad_t2 = int(((T2 < 5)   | (T2 > 3000)).sum() - (T2 == 0).sum())
+        n_bad_t2 = int(((T2 < 5) | (T2 > 3000)).sum() - (T2 == 0).sum())
         if n_bad_t1 > 0:
             warnings.warn(
                 f"{n_bad_t1} T1 voxels outside physiological range [100, 8000] ms. "
-                "Check map units (should be ms, stacklevel=2).", UserWarning, stacklevel=2,
+                "Check map units (should be ms, stacklevel=2).",
+                UserWarning,
+                stacklevel=2,
             )
         if n_bad_t2 > 0:
             warnings.warn(
                 f"{n_bad_t2} T2 voxels outside physiological range [5, 3000] ms. "
-                "Check map units (should be ms, stacklevel=2).", UserWarning, stacklevel=2,
+                "Check map units (should be ms, stacklevel=2).",
+                UserWarning,
+                stacklevel=2,
             )
 
-        return cls(T1=T1, T2=T2, PD=PD, T2s=T2s, ADC=ADC,
-                   spacing=sp, origin=or_,
-                   meta={"t1_source": t1_map, "t2_source": t2_map})
+        return cls(
+            T1=T1,
+            T2=T2,
+            PD=PD,
+            T2s=T2s,
+            ADC=ADC,
+            spacing=sp,
+            origin=or_,
+            meta={"t1_source": t1_map, "t2_source": t2_map},
+        )
 
     @classmethod
     def from_acquisition(
         cls,
-        images:     list[str],
+        images: list[str],
         acq_params: list[dict],
-        outdir:     str = "./qmaps/",
-        mask:       np.ndarray | None = None,
+        outdir: str = "./qmaps/",
+        mask: np.ndarray | None = None,
     ) -> SyntheticMRI:
         """
         Fit T1, T2, and PD from a set of multi-contrast images.
@@ -497,49 +510,50 @@ class SyntheticMRI:
         -------
         SyntheticMRI
         """
-        assert len(images) == len(acq_params), \
-            "len(images) must equal len(acq_params)"
+        assert len(images) == len(acq_params), "len(images) must equal len(acq_params)"
         assert len(images) >= 2, "At least 2 images required for fitting."
 
         os.makedirs(outdir, exist_ok=True)
 
         # Load all images
         stacks = []
-        im0    = ants.image_read(images[0])
-        sp     = tuple(im0.spacing[:3])
-        or_    = tuple(im0.origin[:3])
+        im0 = ants.image_read(images[0])
+        sp = tuple(im0.spacing[:3])
+        or_ = tuple(im0.origin[:3])
 
         for path in images:
             arr = ants.image_read(path).numpy()
             stacks.append(arr)
 
-        stacks = np.stack(stacks, axis=-1)   # (x, y, z, N_contrasts)
+        stacks = np.stack(stacks, axis=-1)  # (x, y, z, N_contrasts)
         nx, ny, nz, nc = stacks.shape
 
         # Standardise acq_params: ensure TI key is present
         params_std = []
         for p in acq_params:
-            entry = {"TE": float(p.get("TE", 10.0)),
-                     "TR": float(p.get("TR", 5000.0)),
-                     "TI": float(p["TI"]) if p.get("TI") else -1.0}
+            entry = {
+                "TE": float(p.get("TE", 10.0)),
+                "TR": float(p.get("TR", 5000.0)),
+                "TI": float(p["TI"]) if p.get("TI") else -1.0,
+            }
             params_std.append(entry)
 
         if mask is None:
             mask = stacks.max(axis=-1) > 0
 
-        N       = nx * ny * nz
+        N = nx * ny * nz
         T1_flat = np.zeros(N, dtype=np.float32)
         T2_flat = np.zeros(N, dtype=np.float32)
         PD_flat = np.zeros(N, dtype=np.float32)
 
-        voxels  = np.where(mask.ravel())[0]
-        s_flat  = stacks.reshape(N, nc)
+        voxels = np.where(mask.ravel())[0]
+        s_flat = stacks.reshape(N, nc)
 
         logger.info(f"[SyntheticMRI] Fitting T1/T2/PD for {len(voxels):,} voxels …")
         for idx in tqdm(voxels):
             T1, T2, PD = _fit_t1_t2_pd_pixel(s_flat[idx], params_std)
             T1_flat[idx] = np.clip(T1, 100.0, 8000.0)
-            T2_flat[idx] = np.clip(T2,   5.0, 3000.0)
+            T2_flat[idx] = np.clip(T2, 5.0, 3000.0)
             PD_flat[idx] = max(PD, 0.0)
 
         T1_map = T1_flat.reshape(nx, ny, nz)
@@ -559,9 +573,9 @@ class SyntheticMRI:
             )
 
         logger.info("[SyntheticMRI] Done.")
-        return cls(T1=T1_map, T2=T2_map, PD=PD_map,
-                   spacing=sp, origin=or_,
-                   meta={"fitted_from": images})
+        return cls(
+            T1=T1_map, T2=T2_map, PD=PD_map, spacing=sp, origin=or_, meta={"fitted_from": images}
+        )
 
     # ------------------------------------------------------------------
     # Synthesis
@@ -569,13 +583,13 @@ class SyntheticMRI:
 
     def synthesise(
         self,
-        contrast:   str,
-        TR:         float = 5000.0,
-        TE:         float = 10.0,
-        TI:         float | None = None,
-        FA:         float = 90.0,
-        b:          float = 1000.0,
-        normalise:  bool  = True,
+        contrast: str,
+        TR: float = 5000.0,
+        TE: float = 10.0,
+        TI: float | None = None,
+        FA: float = 90.0,
+        b: float = 1000.0,
+        normalise: bool = True,
     ) -> np.ndarray:
         """
         Synthesise a target MRI contrast from the stored parameter maps.
@@ -609,8 +623,8 @@ class SyntheticMRI:
         # (no decay), while inversion recovery exp(-TI/T1) → inf, producing
         # unphysical signal intensities.  Clamp to physiologically plausible
         # minimum values (1 ms T1, 0.5 ms T2) rather than silently returning nan/inf.
-        T1 = np.maximum(self.T1, 1.0)    # min 1 ms
-        T2 = np.maximum(self.T2, 0.5)    # min 0.5 ms
+        T1 = np.maximum(self.T1, 1.0)  # min 1 ms
+        T2 = np.maximum(self.T2, 0.5)  # min 0.5 ms
         PD = self.PD
 
         # ── Auto-compute TI for FLAIR and STIR ───────────────────────────────
@@ -619,12 +633,12 @@ class SyntheticMRI:
             # when self.species and self.field_T are set; otherwise falls back
             # to the human-3T value in TISSUE_RELAXATION.
             TI_use = self.null_ti("CSF", TR=TR) if TI is None else TI
-            sig    = _ir_se_signal(PD, T1, T2, TR, TE, TI_use)
+            sig = _ir_se_signal(PD, T1, T2, TR, TE, TI_use)
 
         elif contrast == "STIR":
             # TI that nulls fat.
             TI_use = self.null_ti("Fat", TR=TR) if TI is None else TI
-            sig    = _ir_se_signal(PD, T1, T2, TR, TE, TI_use)
+            sig = _ir_se_signal(PD, T1, T2, TR, TE, TI_use)
 
         elif contrast == "SE":
             sig = _se_signal(PD, T1, T2, TR, TE)
@@ -651,8 +665,7 @@ class SyntheticMRI:
 
         else:
             raise ValueError(
-                f"Unknown contrast '{contrast}'. "
-                f"Choose from: {list(_SYNTH_REGISTRY.keys())}"
+                f"Unknown contrast '{contrast}'. Choose from: {list(_SYNTH_REGISTRY.keys())}"
             )
 
         # Replace NaN/Inf with 0
@@ -671,21 +684,21 @@ class SyntheticMRI:
     # Clinically standard synthesis targets with typical parameters
     STANDARD_CONTRASTS: ClassVar[dict[str, tuple[str, dict[str, Any]]]] = {
         # Name         : (contrast, kwargs)
-        "T1w_SE":      ("SE",    {"TR":  600.0, "TE":  10.0}),
-        "T2w_SE":      ("SE",    {"TR": 5000.0, "TE":  90.0}),
-        "PDw_SE":      ("SE",    {"TR": 5000.0, "TE":  10.0}),
-        "FLAIR":       ("FLAIR", {"TR": 9000.0, "TE":  90.0}),
-        "STIR":        ("STIR",  {"TR": 4000.0, "TE":  60.0}),
-        "T2w_GRE":     ("GRE",   {"TR":  500.0, "TE":  20.0, "FA": 30.0}),
-        "T1w_GRE":     ("GRE",   {"TR":   50.0, "TE":   5.0, "FA": 70.0}),
-        "DWI_b1000":   ("DWI",   {"TR": 5000.0, "TE":  80.0, "b":  1000.0}),
+        "T1w_SE": ("SE", {"TR": 600.0, "TE": 10.0}),
+        "T2w_SE": ("SE", {"TR": 5000.0, "TE": 90.0}),
+        "PDw_SE": ("SE", {"TR": 5000.0, "TE": 10.0}),
+        "FLAIR": ("FLAIR", {"TR": 9000.0, "TE": 90.0}),
+        "STIR": ("STIR", {"TR": 4000.0, "TE": 60.0}),
+        "T2w_GRE": ("GRE", {"TR": 500.0, "TE": 20.0, "FA": 30.0}),
+        "T1w_GRE": ("GRE", {"TR": 50.0, "TE": 5.0, "FA": 70.0}),
+        "DWI_b1000": ("DWI", {"TR": 5000.0, "TE": 80.0, "b": 1000.0}),
     }
 
     def write_standard_contrasts(
         self,
-        outdir:     str,
+        outdir: str,
         subject_id: str = "sub",
-        prefix:     str = "",
+        prefix: str = "",
     ) -> dict[str, Path]:
         """
         Synthesise and write all standard clinical contrasts to disk.
@@ -712,7 +725,8 @@ class SyntheticMRI:
                 warnings.warn(
                     f"Skipping {name}: no ADC map available. "
                     "Provide adc_map in SyntheticMRI.from_maps(, stacklevel=2).",
-                    UserWarning, stacklevel=2,
+                    UserWarning,
+                    stacklevel=2,
                 )
                 continue
 
@@ -723,16 +737,16 @@ class SyntheticMRI:
                 continue
 
             fname = f"{prefix}sub-{subject_id}_desc-{name}_synthetic.nii.gz"
-            path  = Path(outdir) / fname
+            path = Path(outdir) / fname
             to_ants(img, self.spacing, self.origin).to_file(str(path))
 
             # JSON sidecar with synthesis provenance
             sidecar = {
                 "SeriesDescription": f"Synthetic {name}",
                 "SynthesisContrast": contrast,
-                "SynthesisParams":   kwargs,
-                "SourceMaps":        self.meta,
-                "SoftwareName":      "mri-suite SyntheticMRI",
+                "SynthesisParams": kwargs,
+                "SourceMaps": self.meta,
+                "SoftwareName": "mri-suite SyntheticMRI",
             }
             path.with_suffix("").with_suffix(".json").write_text(
                 json.dumps(sidecar, indent=2, default=str)
@@ -749,11 +763,11 @@ class SyntheticMRI:
 
     def null_ti(
         self,
-        tissue:      str   = "CSF",
-        TR:          float = 9000.0,
+        tissue: str = "CSF",
+        TR: float = 9000.0,
         T1_override: float | None = None,
-        species:     str | None   = None,
-        field_T:     float | None = None,
+        species: str | None = None,
+        field_T: float | None = None,
     ) -> float:
         """
         Compute the inversion time that nulls a target tissue.
@@ -779,7 +793,7 @@ class SyntheticMRI:
         -------
         TI_null : float  Inversion time in ms.
         """
-        sp  = species if species is not None else self.species
+        sp = species if species is not None else self.species
         fld = field_T if field_T is not None else self.field_T
 
         if T1_override is not None:
@@ -796,7 +810,6 @@ class SyntheticMRI:
 
     def __repr__(self) -> str:
         shape = self.T1.shape
-        has   = [k for k, v in [("T2s", self.T2s), ("ADC", self.ADC)]
-                 if v is not None]
+        has = [k for k, v in [("T2s", self.T2s), ("ADC", self.ADC)] if v is not None]
         extra = f", extra_maps={has}" if has else ""
         return f"SyntheticMRI(shape={shape}{extra})"

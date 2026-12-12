@@ -151,28 +151,28 @@ __all__ = [
 # Format: list of (relative_amplitude, frequency_offset_hz_at_3T)
 _HZ_PER_PPM_3T = 42.577 * 3.0
 FAT_PEAKS_LIVER: list[tuple[float, float]] = [
-    (0.088, -3.80 * _HZ_PER_PPM_3T),   # 0.90 ppm  CH3
-    (0.700, -3.40 * _HZ_PER_PPM_3T),   # 1.30 ppm  (CH2)n, main peak
-    (0.120, -2.60 * _HZ_PER_PPM_3T),   # 2.10 ppm  α-carboxyl / α-olefinic
-    (0.006, -1.95 * _HZ_PER_PPM_3T),   # 2.75 ppm  diacyl
-    (0.039, -0.50 * _HZ_PER_PPM_3T),   # 4.20 ppm  glycerol
-    (0.047,  0.60 * _HZ_PER_PPM_3T),   # 5.30 ppm  olefinic + glycerol
+    (0.088, -3.80 * _HZ_PER_PPM_3T),  # 0.90 ppm  CH3
+    (0.700, -3.40 * _HZ_PER_PPM_3T),  # 1.30 ppm  (CH2)n, main peak
+    (0.120, -2.60 * _HZ_PER_PPM_3T),  # 2.10 ppm  α-carboxyl / α-olefinic
+    (0.006, -1.95 * _HZ_PER_PPM_3T),  # 2.75 ppm  diacyl
+    (0.039, -0.50 * _HZ_PER_PPM_3T),  # 4.20 ppm  glycerol
+    (0.047, 0.60 * _HZ_PER_PPM_3T),  # 5.30 ppm  olefinic + glycerol
 ]
 
 # Bydder 2008 6-peak model (slightly simpler, also widely used)
 FAT_PEAKS_6: list[tuple[float, float]] = [
-    (0.089,  -3.80 * 128.0),
-    (0.598,  -3.40 * 128.0),
-    (0.047,  -2.60 * 128.0),
-    (0.210,  -1.94 * 128.0),
-    (0.040,  -0.49 * 128.0),
-    (0.016,   0.49 * 128.0),
+    (0.089, -3.80 * 128.0),
+    (0.598, -3.40 * 128.0),
+    (0.047, -2.60 * 128.0),
+    (0.210, -1.94 * 128.0),
+    (0.040, -0.49 * 128.0),
+    (0.016, 0.49 * 128.0),
 ]
 
 # Steatosis grading by mean PDFF (%) — Kleiner 2005 / NASH-CRN
 STEATOSIS_GRADES: dict[int, tuple[float, float]] = {
-    0: (0.0,  5.0),
-    1: (5.0,  33.0),
+    0: (0.0, 5.0),
+    1: (5.0, 33.0),
     2: (33.0, 66.0),
     3: (66.0, 100.0),
 }
@@ -188,16 +188,18 @@ _PDFF_MIN = 0.0
 _PDFF_MAX = 1.0
 
 # Default T1 values (ms) for T1-bias correction at 3 T
-_T1_FAT_MS   = 371.0   # fat T1 at 3 T (Hamilton 2011)
-_T1_WATER_MS = 809.0   # liver-water T1 at 3 T (typical)
+_T1_FAT_MS = 371.0  # fat T1 at 3 T (Hamilton 2011)
+_T1_WATER_MS = 809.0  # liver-water T1 at 3 T (typical)
 
 
 # ── Internal helpers ──────────────────────────────────────────────────────────
+
 
 def _load(image: str | np.ndarray) -> np.ndarray:
     if isinstance(image, np.ndarray):
         return image.astype(np.complex64 if np.iscomplexobj(image) else np.float32)
     import ants
+
     return ants.image_read(str(image)).numpy().astype(np.float32)
 
 
@@ -212,10 +214,11 @@ def _save(arr: np.ndarray, outdir: str, fname: str, geometry=None) -> None:
         logger.warning("Could not save %s: %s", fname, exc)
 
 
-def _fat_phasor(te_s: np.ndarray, peaks: list[tuple[float, float]],
-                b0_T: float = 3.0) -> np.ndarray:
+def _fat_phasor(
+    te_s: np.ndarray, peaks: list[tuple[float, float]], b0_T: float = 3.0
+) -> np.ndarray:
     """Complex fat phasor Ψ(TE) for multi-peak model, shape (n_echoes,)."""
-    scale = b0_T / 3.0          # scale Hz offsets to current field strength
+    scale = b0_T / 3.0  # scale Hz offsets to current field strength
     psi = np.zeros(len(te_s), dtype=np.complex128)
     for amp, f_hz in peaks:
         psi += amp * np.exp(1j * 2 * np.pi * f_hz * scale * te_s)
@@ -240,18 +243,21 @@ def _noise_meta(noise_sigma) -> dict:
     if noise_sigma is None:
         return {}
     s = np.asarray(noise_sigma, dtype=np.float64)
-    return {"noise_sigma": float(s) if s.ndim == 0 else float(np.median(s)),
-            "noise_correction": "echoes, Gudbjartsson"}
+    return {
+        "noise_sigma": float(s) if s.ndim == 0 else float(np.median(s)),
+        "noise_correction": "echoes, Gudbjartsson",
+    }
 
 
 def _ernst_signal(t1_ms: float, tr_ms: float, flip_deg: float) -> float:
     """Ernst equation: steady-state spoiled GRE signal weight."""
-    fa  = np.deg2rad(flip_deg)
-    E1  = np.exp(-tr_ms / t1_ms)
+    fa = np.deg2rad(flip_deg)
+    E1 = np.exp(-tr_ms / t1_ms)
     return (1.0 - E1) * np.sin(fa) / (1.0 - E1 * np.cos(fa))
 
 
 # ── Result container ──────────────────────────────────────────────────────────
+
 
 @dataclass
 class PDFFResult:
@@ -285,26 +291,27 @@ class PDFFResult:
     meta : dict
         Acquisition parameters and any extra metadata.
     """
-    pdff_map:       np.ndarray
-    water_map:      np.ndarray
-    fat_map:        np.ndarray
-    r2star_map:     np.ndarray
-    field_map_hz:   np.ndarray
-    pdff_ci_lower:  np.ndarray | None = None
-    pdff_ci_upper:  np.ndarray | None = None
-    pdff_crlb:      np.ndarray | None = None
-    t1_corrected:   bool                 = False
-    noise_corrected:bool                 = False
-    method:         str                  = ""
-    meta:           dict                 = field(default_factory=dict)
+
+    pdff_map: np.ndarray
+    water_map: np.ndarray
+    fat_map: np.ndarray
+    r2star_map: np.ndarray
+    field_map_hz: np.ndarray
+    pdff_ci_lower: np.ndarray | None = None
+    pdff_ci_upper: np.ndarray | None = None
+    pdff_crlb: np.ndarray | None = None
+    t1_corrected: bool = False
+    noise_corrected: bool = False
+    method: str = ""
+    meta: dict = field(default_factory=dict)
 
     def as_dict(self) -> dict:
         """Return all array maps as a plain dict for use with QuantSummary."""
         d: dict[str, np.ndarray] = {
-            "pdff_map":     self.pdff_map,
-            "water_map":    self.water_map,
-            "fat_map":      self.fat_map,
-            "r2star_map":   self.r2star_map,
+            "pdff_map": self.pdff_map,
+            "water_map": self.water_map,
+            "fat_map": self.fat_map,
+            "r2star_map": self.r2star_map,
             "field_map_hz": self.field_map_hz,
         }
         if self.pdff_ci_lower is not None:
@@ -318,10 +325,11 @@ class PDFFResult:
 
 # ── fit_pdff_3point ───────────────────────────────────────────────────────────
 
+
 def fit_pdff_3point(
     multi_echo_image: str | np.ndarray,
     te_ms: list[float] | np.ndarray,
-    mask:   np.ndarray | None = None,
+    mask: np.ndarray | None = None,
     outdir: str = "",
     noise_sigma: float | np.ndarray | None = None,
 ) -> PDFFResult:
@@ -382,30 +390,30 @@ def fit_pdff_3point(
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
     check_dixon_echo_order(data, te_s, mask_b)
 
-    pdff_map  = np.zeros((x, y, z), np.float32)
+    pdff_map = np.zeros((x, y, z), np.float32)
     water_map = np.zeros((x, y, z), np.float32)
-    fat_map   = np.zeros((x, y, z), np.float32)
+    fat_map = np.zeros((x, y, z), np.float32)
 
     ip = data[..., 0].astype(np.float64)
     op = data[..., 1].astype(np.float64)
 
     valid = mask_b & (ip > 0) & np.isfinite(ip) & np.isfinite(op)
-    pdff_v = np.where(valid, np.clip((ip - op) / (2.0 * np.maximum(ip, 1e-12)),
-                                     _PDFF_MIN, _PDFF_MAX), 0.0)
-    pdff_map[valid]  = pdff_v[valid].astype(np.float32)
-    fat_map[valid]   = (pdff_v[valid] * ip[valid]).astype(np.float32)
+    pdff_v = np.where(
+        valid, np.clip((ip - op) / (2.0 * np.maximum(ip, 1e-12)), _PDFF_MIN, _PDFF_MAX), 0.0
+    )
+    pdff_map[valid] = pdff_v[valid].astype(np.float32)
+    fat_map[valid] = (pdff_v[valid] * ip[valid]).astype(np.float32)
     water_map[valid] = np.maximum(0.0, ip[valid] - fat_map[valid]).astype(np.float32)
 
     result = PDFFResult(
-        pdff_map    = pdff_map,
-        water_map   = water_map,
-        fat_map     = fat_map,
-        r2star_map  = np.zeros((x, y, z), np.float32),
-        field_map_hz= np.zeros((x, y, z), np.float32),
-        method      = "3point_dixon",
-        noise_corrected = noise_sigma is not None,
-        meta        = {"te_ms": list(te_ms),
-                       **_noise_meta(noise_sigma)},
+        pdff_map=pdff_map,
+        water_map=water_map,
+        fat_map=fat_map,
+        r2star_map=np.zeros((x, y, z), np.float32),
+        field_map_hz=np.zeros((x, y, z), np.float32),
+        method="3point_dixon",
+        noise_corrected=noise_sigma is not None,
+        meta={"te_ms": list(te_ms), **_noise_meta(noise_sigma)},
     )
     _save(pdff_map, outdir, "pdff_3pt.nii.gz", geometry=_geom)
     return result
@@ -413,11 +421,12 @@ def fit_pdff_3point(
 
 # ── fit_pdff_multiecho ────────────────────────────────────────────────────────
 
+
 def fit_pdff_multiecho(
     multi_echo_image: str | np.ndarray,
-    te_ms:   list[float] | np.ndarray,
-    mask:    np.ndarray | None = None,
-    outdir:  str = "",
+    te_ms: list[float] | np.ndarray,
+    mask: np.ndarray | None = None,
+    outdir: str = "",
     noise_sigma: float | np.ndarray | None = None,
 ) -> PDFFResult:
     """
@@ -478,10 +487,10 @@ def fit_pdff_multiecho(
     x, y, z = data.shape[:3]
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
 
-    pdff_map  = np.zeros((x, y, z), np.float32)
+    pdff_map = np.zeros((x, y, z), np.float32)
     water_map = np.zeros((x, y, z), np.float32)
-    fat_map   = np.zeros((x, y, z), np.float32)
-    r2s_map   = np.zeros((x, y, z), np.float32)
+    fat_map = np.zeros((x, y, z), np.float32)
+    r2s_map = np.zeros((x, y, z), np.float32)
 
     check_dixon_echo_order(data, te_s, mask_b)
     fit = dixon_magnitude(data, te_s, mask_b)
@@ -491,29 +500,29 @@ def fit_pdff_multiecho(
     keep = ip > 0
     idx, ip, op, r2s = fit.index[keep], ip[keep], op[keep], r2s[keep]
     pdff = np.clip((ip - op) / (2.0 * ip), _PDFF_MIN, _PDFF_MAX)
-    pdff_map.flat[idx]  = pdff
-    fat_map.flat[idx]   = pdff * ip
+    pdff_map.flat[idx] = pdff
+    fat_map.flat[idx] = pdff * ip
     # water uses the float32-stored fat value, as before
     water_map.flat[idx] = np.maximum(0.0, ip - fat_map.flat[idx])
-    r2s_map.flat[idx]   = r2s
+    r2s_map.flat[idx] = r2s
 
     result = PDFFResult(
-        pdff_map    = pdff_map,
-        water_map   = water_map,
-        fat_map     = fat_map,
-        r2star_map  = r2s_map,
-        field_map_hz= np.zeros((x, y, z), np.float32),
-        method      = "multiecho_r2star_corrected",
-        noise_corrected = noise_sigma is not None,
-        meta        = {"te_ms": list(te_ms), "n_echoes": n_e,
-                       **_noise_meta(noise_sigma)},
+        pdff_map=pdff_map,
+        water_map=water_map,
+        fat_map=fat_map,
+        r2star_map=r2s_map,
+        field_map_hz=np.zeros((x, y, z), np.float32),
+        method="multiecho_r2star_corrected",
+        noise_corrected=noise_sigma is not None,
+        meta={"te_ms": list(te_ms), "n_echoes": n_e, **_noise_meta(noise_sigma)},
     )
     _save(pdff_map, outdir, "pdff_me.nii.gz", geometry=_geom)
-    _save(r2s_map,  outdir, "r2star_pdff.nii.gz", geometry=_geom)
+    _save(r2s_map, outdir, "r2star_pdff.nii.gz", geometry=_geom)
     return result
 
 
 # ── fit_pdff_magnitude_multipeak ─────────────────────────────────────────────
+
 
 def _fit_magnitude_multipeak_voxel(
     te_s: np.ndarray, psi: np.ndarray, row: np.ndarray
@@ -536,12 +545,12 @@ def _fit_magnitude_multipeak_voxel(
 
 def fit_pdff_magnitude_multipeak(
     multi_echo_image: str | np.ndarray,
-    te_ms:     list[float] | np.ndarray,
-    b0_T:      float = 3.0,
+    te_ms: list[float] | np.ndarray,
+    b0_T: float = 3.0,
     fat_peaks: list[tuple[float, float]] | None = None,
-    mask:      np.ndarray | None = None,
-    outdir:    str = "",
-    n_jobs:    int | None = None,
+    mask: np.ndarray | None = None,
+    outdir: str = "",
+    n_jobs: int | None = None,
     noise_sigma: float | np.ndarray | None = None,
 ) -> PDFFResult:
     """
@@ -609,10 +618,10 @@ def fit_pdff_magnitude_multipeak(
 
     x, y, z = data.shape[:3]
     mask_b = mask.astype(bool) if mask is not None else np.ones((x, y, z), bool)
-    pdff_map  = np.zeros((x, y, z), np.float32)
+    pdff_map = np.zeros((x, y, z), np.float32)
     water_map = np.zeros((x, y, z), np.float32)
-    fat_map   = np.zeros((x, y, z), np.float32)
-    r2s_map   = np.zeros((x, y, z), np.float32)
+    fat_map = np.zeros((x, y, z), np.float32)
+    r2s_map = np.zeros((x, y, z), np.float32)
 
     # starting values: closed-form R2*-corrected Dixon (low-fat branch)
     init = dixon_magnitude(data, te_s, mask_b)
@@ -620,38 +629,45 @@ def fit_pdff_magnitude_multipeak(
     ip = init.in_phase
     op = init.opposed_phase * np.exp(r2s0 * init.te_opposed_s)
     p0 = np.clip((ip - op) / (2.0 * np.maximum(ip, 1e-12)), 0.0, 0.5)
-    rows = np.column_stack(
-        [data.reshape(-1, te_s.size)[init.index], ip * (1 - p0), ip * p0, r2s0]
-    )
+    rows = np.column_stack([data.reshape(-1, te_s.size)[init.index], ip * (1 - p0), ip * p0, r2s0])
 
     psi = _fat_phasor(te_s, peaks, b0_T)
     fits = np.asarray(
-        map_voxels(_fit_magnitude_multipeak_voxel, rows, before=(te_s, psi),
-                   n_jobs=n_jobs, label="PDFF-magnitude"),
+        map_voxels(
+            _fit_magnitude_multipeak_voxel,
+            rows,
+            before=(te_s, psi),
+            n_jobs=n_jobs,
+            label="PDFF-magnitude",
+        ),
         dtype=np.float64,
     ).reshape(-1, 3)
     W, F, r2s = fits.T
     total = W + F
     ok = total > 0
     idx = init.index[ok]
-    pdff_map.flat[idx]  = np.clip(F[ok] / total[ok], _PDFF_MIN, _PDFF_MAX)
+    pdff_map.flat[idx] = np.clip(F[ok] / total[ok], _PDFF_MIN, _PDFF_MAX)
     water_map.flat[idx] = W[ok]
-    fat_map.flat[idx]   = F[ok]
-    r2s_map.flat[idx]   = r2s[ok]
+    fat_map.flat[idx] = F[ok]
+    r2s_map.flat[idx] = r2s[ok]
 
     result = PDFFResult(
-        pdff_map    = pdff_map,
-        water_map   = water_map,
-        fat_map     = fat_map,
-        r2star_map  = r2s_map,
-        field_map_hz= np.zeros((x, y, z), np.float32),
-        method      = "magnitude_multipeak_nlls",
-        noise_corrected = noise_sigma is not None,
-        meta        = {"te_ms": list(te_ms), "b0_T": b0_T, "n_fat_peaks": len(peaks),
-                       **_noise_meta(noise_sigma)},
+        pdff_map=pdff_map,
+        water_map=water_map,
+        fat_map=fat_map,
+        r2star_map=r2s_map,
+        field_map_hz=np.zeros((x, y, z), np.float32),
+        method="magnitude_multipeak_nlls",
+        noise_corrected=noise_sigma is not None,
+        meta={
+            "te_ms": list(te_ms),
+            "b0_T": b0_T,
+            "n_fat_peaks": len(peaks),
+            **_noise_meta(noise_sigma),
+        },
     )
     _save(pdff_map, outdir, "pdff_magmp.nii.gz", geometry=_geom)
-    _save(r2s_map,  outdir, "r2star_magmp.nii.gz", geometry=_geom)
+    _save(r2s_map, outdir, "r2star_magmp.nii.gz", geometry=_geom)
     return result
 
 
@@ -685,15 +701,15 @@ def _field_cost(sig, te_s, psi, f_grid, r2_grid):
     r2_idx = np.empty((n, n_f), dtype=int)
     chunk = max(1, int(4e6 // (n_f * n_r * 2)))
     for a in range(0, n, chunk):
-        s = sig[a:a + chunk]
+        s = sig[a : a + chunk]
         # Apple Accelerate can raise spurious FP warnings in complex matmul;
         # the result is checked for finiteness below.
         with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
             proj = s @ qm
         p2 = (np.abs(proj) ** 2).reshape(len(s), n_f, n_r, 2).sum(axis=-1)
         res = np.sum(np.abs(s) ** 2, axis=1)[:, None, None] - p2
-        r2_idx[a:a + chunk] = res.argmin(axis=-1)
-        cost[a:a + chunk] = res.min(axis=-1)
+        r2_idx[a : a + chunk] = res.argmin(axis=-1)
+        cost[a : a + chunk] = res.min(axis=-1)
     if not np.all(np.isfinite(cost)):
         raise FloatingPointError("non-finite field-map cost; check the input data")
     return cost, r2_idx
@@ -775,16 +791,17 @@ def _fit_complex_voxel(te_s, psi, f_window, max_nfev, row):
 
 # ── fit_pdff_complex_multipeak ────────────────────────────────────────────────
 
+
 def fit_pdff_complex_multipeak(
     multi_echo_image: str | np.ndarray,
-    te_ms:     list[float] | np.ndarray,
-    b0_T:      float = 3.0,
+    te_ms: list[float] | np.ndarray,
+    b0_T: float = 3.0,
     fat_peaks: list[tuple[float, float]] | None = None,
-    mask:      np.ndarray | None = None,
-    max_iter:  int   = 300,
-    outdir:    str   = "",
+    mask: np.ndarray | None = None,
+    max_iter: int = 300,
+    outdir: str = "",
     smooth_window: tuple[int, int, int] = (5, 5, 3),
-    n_jobs:    int | None = None,
+    n_jobs: int | None = None,
 ) -> PDFFResult:
     """
     Highest-accuracy PDFF: complex NLLS fit with a multi-peak fat model.
@@ -860,7 +877,12 @@ def fit_pdff_complex_multipeak(
         )
         # pass the original input (not the loaded array) so geometry is kept
         return fit_pdff_magnitude_multipeak(
-            multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir,
+            multi_echo_image,
+            te_ms,
+            b0_T=b0_T,
+            fat_peaks=fat_peaks,
+            mask=mask,
+            outdir=outdir,
             n_jobs=n_jobs,
         )
 
@@ -880,8 +902,13 @@ def fit_pdff_complex_multipeak(
         ph0 = np.angle(np.where(w0 >= fat0, amp[:, 0], amp[:, 1]))
         rows = np.column_stack([sig, w0, fat0, ph0, r20, f0]).astype(np.complex128)
         fits = np.asarray(
-            map_voxels(_fit_complex_voxel, rows, before=(te_s, psi, 50.0, max_iter),
-                       n_jobs=n_jobs, label="PDFF-complex"),
+            map_voxels(
+                _fit_complex_voxel,
+                rows,
+                before=(te_s, psi, 50.0, max_iter),
+                n_jobs=n_jobs,
+                label="PDFF-complex",
+            ),
             dtype=np.float64,
         ).reshape(-1, 5)
         w, fat, _, r2, fb = fits.T
@@ -891,32 +918,40 @@ def fit_pdff_complex_multipeak(
         maps["r2"].flat[idx], maps["f"].flat[idx] = r2, fb
 
     result = PDFFResult(
-        pdff_map    = np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
-        water_map   = maps["W"],
-        fat_map     = maps["F"],
-        r2star_map  = maps["r2"],
-        field_map_hz= maps["f"],
-        method      = "complex_multipeak_nlls",
-        meta        = {"te_ms": list(te_ms), "b0_T": b0_T, "n_fat_peaks": len(peaks),
-                       "smooth_window": list(smooth_window), "max_iter": max_iter},
+        pdff_map=np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
+        water_map=maps["W"],
+        fat_map=maps["F"],
+        r2star_map=maps["r2"],
+        field_map_hz=maps["f"],
+        method="complex_multipeak_nlls",
+        meta={
+            "te_ms": list(te_ms),
+            "b0_T": b0_T,
+            "n_fat_peaks": len(peaks),
+            "smooth_window": list(smooth_window),
+            "max_iter": max_iter,
+        },
     )
-    for name, arr in [("pdff_cmpx.nii.gz", result.pdff_map),
-                      ("r2star_cmpx.nii.gz", result.r2star_map),
-                      ("field_map_cmpx.nii.gz", result.field_map_hz)]:
+    for name, arr in [
+        ("pdff_cmpx.nii.gz", result.pdff_map),
+        ("r2star_cmpx.nii.gz", result.r2star_map),
+        ("field_map_cmpx.nii.gz", result.field_map_hz),
+    ]:
         _save(arr, outdir, name, geometry=_geom)
     return result
 
 
 # ── fit_pdff_ideal ────────────────────────────────────────────────────────────
 
+
 def fit_pdff_ideal(
     multi_echo_image: str | np.ndarray,
-    te_ms:       list[float] | np.ndarray,
-    b0_T:        float = 3.0,
-    fat_peaks:   list[tuple[float, float]] | None = None,
-    n_iterations:int   = 10,
-    mask:        np.ndarray | None = None,
-    outdir:      str   = "",
+    te_ms: list[float] | np.ndarray,
+    b0_T: float = 3.0,
+    fat_peaks: list[tuple[float, float]] | None = None,
+    n_iterations: int = 10,
+    mask: np.ndarray | None = None,
+    outdir: str = "",
     smooth_window: tuple[int, int, int] = (5, 5, 3),
 ) -> PDFFResult:
     """
@@ -963,8 +998,7 @@ def fit_pdff_ideal(
     data = _load(multi_echo_image)
     _geom = image_geometry(multi_echo_image)
     if not np.iscomplexobj(data):
-        logger.warning("fit_pdff_ideal received real data; using "
-                       "fit_pdff_magnitude_multipeak.")
+        logger.warning("fit_pdff_ideal received real data; using fit_pdff_magnitude_multipeak.")
         # pass the original input (not the loaded array) so geometry is kept
         return fit_pdff_magnitude_multipeak(
             multi_echo_image, te_ms, b0_T=b0_T, fat_peaks=fat_peaks, mask=mask, outdir=outdir
@@ -1013,14 +1047,18 @@ def fit_pdff_ideal(
         maps["f"].flat[idx] = field.real
 
     result = PDFFResult(
-        pdff_map    = np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
-        water_map   = maps["W"],
-        fat_map     = maps["F"],
-        r2star_map  = maps["r2"],
-        field_map_hz= maps["f"],
-        method      = "ideal_t2star",
-        meta        = {"te_ms": list(te_ms), "b0_T": b0_T,
-                       "n_iterations": n_iterations, "smooth_window": list(smooth_window)},
+        pdff_map=np.clip(maps["pdff"], _PDFF_MIN, _PDFF_MAX),
+        water_map=maps["W"],
+        fat_map=maps["F"],
+        r2star_map=maps["r2"],
+        field_map_hz=maps["f"],
+        method="ideal_t2star",
+        meta={
+            "te_ms": list(te_ms),
+            "b0_T": b0_T,
+            "n_iterations": n_iterations,
+            "smooth_window": list(smooth_window),
+        },
     )
     _save(result.pdff_map, outdir, "pdff_ideal.nii.gz", geometry=_geom)
     _save(result.field_map_hz, outdir, "field_map_ideal.nii.gz", geometry=_geom)
@@ -1029,12 +1067,13 @@ def fit_pdff_ideal(
 
 # ── correct_t1_bias ───────────────────────────────────────────────────────────
 
+
 def correct_t1_bias(
-    result:         PDFFResult,
+    result: PDFFResult,
     flip_angle_deg: float,
-    tr_ms:          float,
-    t1_fat_ms:      float = _T1_FAT_MS,
-    t1_water_ms:    float = _T1_WATER_MS,
+    tr_ms: float,
+    t1_fat_ms: float = _T1_FAT_MS,
+    t1_water_ms: float = _T1_WATER_MS,
 ) -> PDFFResult:
     """
     Apply flip-angle T1-bias correction to a PDFFResult.
@@ -1067,24 +1106,28 @@ def correct_t1_bias(
         New PDFFResult with corrected ``pdff_map``.  The ``t1_corrected``
         flag is set to True and the correction factor is stored in ``meta``.
     """
-    C_fat   = _ernst_signal(t1_fat_ms,   tr_ms, flip_angle_deg)
+    C_fat = _ernst_signal(t1_fat_ms, tr_ms, flip_angle_deg)
     C_water = _ernst_signal(t1_water_ms, tr_ms, flip_angle_deg)
     correction = C_water / C_fat if C_fat > 0 else 1.0
 
     pdff_corr = np.clip(result.pdff_map * correction, _PDFF_MIN, _PDFF_MAX)
 
     import copy
+
     out = copy.copy(result)
-    out.pdff_map      = pdff_corr.astype(np.float32)
-    out.t1_corrected  = True
-    out.meta          = {**result.meta,
-                         "t1_correction_factor": correction,
-                         "flip_angle_deg": flip_angle_deg,
-                         "tr_ms": tr_ms}
+    out.pdff_map = pdff_corr.astype(np.float32)
+    out.t1_corrected = True
+    out.meta = {
+        **result.meta,
+        "t1_correction_factor": correction,
+        "flip_angle_deg": flip_angle_deg,
+        "tr_ms": tr_ms,
+    }
     return out
 
 
 # ── noise σ ───────────────────────────────────────────────────────────────────
+
 
 def estimate_noise_sigma(
     magnitude_image: str | np.ndarray,
@@ -1121,13 +1164,14 @@ def estimate_noise_sigma(
 
     data = _load(magnitude_image).astype(np.float64)
     if data.ndim == 4:
-        data = data[..., 0]   # use first echo
+        data = data[..., 0]  # use first echo
     try:
         return _estimate(data, mask=background_mask)
     except ValueError:
         if background_mask is not None:
             raise
     import warnings
+
     warnings.warn(
         "No background (air) found; using the lowest "
         f"{percentile:g} % of voxels as background.  Pass background_mask= "
@@ -1142,12 +1186,13 @@ def estimate_noise_sigma(
 
 # ── compute_crlb_maps ─────────────────────────────────────────────────────────
 
+
 def compute_crlb_maps(
-    r2star_map:   np.ndarray,
-    te_ms:        list[float] | np.ndarray,
-    snr_map:      np.ndarray | None = None,
-    snr_reference:float = 20.0,
-    mask:         np.ndarray | None = None,
+    r2star_map: np.ndarray,
+    te_ms: list[float] | np.ndarray,
+    snr_map: np.ndarray | None = None,
+    snr_reference: float = 20.0,
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Cramér-Rao lower bound (CRLB) standard deviation map for R2*.
@@ -1178,14 +1223,16 @@ def compute_crlb_maps(
         ``r2star_crlb``  — CRLB σ on R2* (s⁻¹).
         ``pdff_crlb``    — Approximate CRLB σ on PDFF (fraction).
     """
-    te_s  = np.asarray(te_ms, dtype=np.float64) / 1000.0
+    te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0
     te_var = float(np.var(te_s))
     if te_var == 0:
         raise ValueError("All TE values are identical — CRLB is undefined.")
 
-    snr = (snr_map.astype(np.float64)
-           if snr_map is not None
-           else np.full_like(r2star_map, snr_reference, dtype=np.float64))
+    snr = (
+        snr_map.astype(np.float64)
+        if snr_map is not None
+        else np.full_like(r2star_map, snr_reference, dtype=np.float64)
+    )
 
     # σ_log ≈ 1/SNR  (Gaussian approximation of log-domain noise)
     sigma_log = np.where(snr > 0, 1.0 / snr, np.inf)
@@ -1193,34 +1240,35 @@ def compute_crlb_maps(
 
     # Propagate to PDFF: ∂PDFF/∂R2* ≈ −PDFF·mean(TE) (first-order)
     # (simplified; true sensitivity depends on water/fat amplitudes)
-    mean_te  = float(np.mean(te_s))
-    r2s      = np.asarray(r2star_map, dtype=np.float64)
-    pdff_approx = np.exp(-r2s * mean_te)          # rough fat fraction proxy
+    mean_te = float(np.mean(te_s))
+    r2s = np.asarray(r2star_map, dtype=np.float64)
+    pdff_approx = np.exp(-r2s * mean_te)  # rough fat fraction proxy
     pdff_approx = np.clip(pdff_approx, 0.0, 1.0)
     pdff_crlb = r2star_crlb * mean_te * pdff_approx * (1 - pdff_approx)
 
     if mask is not None:
         bg = ~mask.astype(bool)
         r2star_crlb[bg] = 0.0
-        pdff_crlb[bg]   = 0.0
+        pdff_crlb[bg] = 0.0
 
     return {
         "r2star_crlb": r2star_crlb.astype(np.float32),
-        "pdff_crlb":   pdff_crlb.astype(np.float32),
+        "pdff_crlb": pdff_crlb.astype(np.float32),
     }
 
 
 # ── bootstrap_pdff_ci ─────────────────────────────────────────────────────────
 
+
 def bootstrap_pdff_ci(
     multi_echo_image: str | np.ndarray,
-    te_ms:   list[float] | np.ndarray,
-    mask:    np.ndarray | None = None,
-    n_boot:  int   = 100,
-    ci_pct:  float = 95.0,
-    method:  str   = "multiecho",
-    seed:    int   = 0,
-    outdir:  str   = "",
+    te_ms: list[float] | np.ndarray,
+    mask: np.ndarray | None = None,
+    n_boot: int = 100,
+    ci_pct: float = 95.0,
+    method: str = "multiecho",
+    seed: int = 0,
+    outdir: str = "",
 ) -> dict:
     """
     Bootstrap confidence interval maps for PDFF.
@@ -1253,7 +1301,7 @@ def bootstrap_pdff_ci(
         ``pdff_ci_width``  — CI width (upper − lower).
         ``ci_pct``         — Confidence level used.
     """
-    rng  = np.random.default_rng(seed)
+    rng = np.random.default_rng(seed)
     data = _load(multi_echo_image).astype(np.float32)
     _geom = image_geometry(multi_echo_image)
     if data.ndim == 3:
@@ -1285,19 +1333,20 @@ def bootstrap_pdff_ci(
     hi = np.percentile(boot_pdff, alpha_hi, axis=0).astype(np.float32)
     width = (hi - lo).astype(np.float32)
 
-    _save(lo,    outdir, "pdff_ci_lower.nii.gz", geometry=_geom)
-    _save(hi,    outdir, "pdff_ci_upper.nii.gz", geometry=_geom)
+    _save(lo, outdir, "pdff_ci_lower.nii.gz", geometry=_geom)
+    _save(hi, outdir, "pdff_ci_upper.nii.gz", geometry=_geom)
     _save(width, outdir, "pdff_ci_width.nii.gz", geometry=_geom)
 
     return {
         "pdff_ci_lower": lo,
         "pdff_ci_upper": hi,
         "pdff_ci_width": width,
-        "ci_pct":        ci_pct,
+        "ci_pct": ci_pct,
     }
 
 
 # ── grade_pdff ────────────────────────────────────────────────────────────────
+
 
 def grade_pdff(
     mean_pdff_pct: float,
@@ -1330,19 +1379,18 @@ def grade_pdff(
     """
     for g, (lo, hi) in STEATOSIS_GRADES.items():
         if lo <= mean_pdff_pct < hi:
-            return {"grade": g, "grade_str": _GRADE_NAMES[g],
-                    "mean_pdff_pct": mean_pdff_pct}
-    return {"grade": 3, "grade_str": _GRADE_NAMES[3],
-            "mean_pdff_pct": mean_pdff_pct}
+            return {"grade": g, "grade_str": _GRADE_NAMES[g], "mean_pdff_pct": mean_pdff_pct}
+    return {"grade": 3, "grade_str": _GRADE_NAMES[3], "mean_pdff_pct": mean_pdff_pct}
 
 
 # ── roi_pdff_summary ──────────────────────────────────────────────────────────
 
+
 def roi_pdff_summary(
-    pdff_map:   np.ndarray,
-    mask:       np.ndarray,
-    ci_lower:   np.ndarray | None = None,
-    ci_upper:   np.ndarray | None = None,
+    pdff_map: np.ndarray,
+    mask: np.ndarray,
+    ci_lower: np.ndarray | None = None,
+    ci_upper: np.ndarray | None = None,
 ) -> dict:
     """
     Compute ROI-level PDFF statistics and assign a steatosis grade.
@@ -1371,26 +1419,33 @@ def roi_pdff_summary(
         ``mean_ci_width_pct``— mean CI width (%) when CI maps are supplied
     """
     bmask = mask.astype(bool)
-    vals  = pdff_map.astype(np.float64)[bmask]
-    finite_vals = vals[np.isfinite(vals)] * 100.0   # → percent
+    vals = pdff_map.astype(np.float64)[bmask]
+    finite_vals = vals[np.isfinite(vals)] * 100.0  # → percent
 
     if finite_vals.size == 0:
-        return {"mean_pdff_pct": np.nan, "median_pdff_pct": np.nan,
-                "std_pdff_pct": np.nan, "p05_pdff_pct": np.nan,
-                "p95_pdff_pct": np.nan, "n_voxels": 0,
-                "grade": 0, "grade_str": "None", "mean_ci_width_pct": np.nan}
+        return {
+            "mean_pdff_pct": np.nan,
+            "median_pdff_pct": np.nan,
+            "std_pdff_pct": np.nan,
+            "p05_pdff_pct": np.nan,
+            "p95_pdff_pct": np.nan,
+            "n_voxels": 0,
+            "grade": 0,
+            "grade_str": "None",
+            "mean_ci_width_pct": np.nan,
+        }
 
     mean_pct = float(np.mean(finite_vals))
     out = {
-        "mean_pdff_pct":   mean_pct,
+        "mean_pdff_pct": mean_pct,
         "median_pdff_pct": float(np.median(finite_vals)),
-        "std_pdff_pct":    float(np.std(finite_vals)),
-        "p05_pdff_pct":    float(np.percentile(finite_vals, 5)),
-        "p95_pdff_pct":    float(np.percentile(finite_vals, 95)),
-        "n_voxels":        int(finite_vals.size),
+        "std_pdff_pct": float(np.std(finite_vals)),
+        "p05_pdff_pct": float(np.percentile(finite_vals, 5)),
+        "p95_pdff_pct": float(np.percentile(finite_vals, 95)),
+        "n_voxels": int(finite_vals.size),
     }
     grading = grade_pdff(mean_pct)
-    out["grade"]     = grading["grade"]
+    out["grade"] = grading["grade"]
     out["grade_str"] = grading["grade_str"]
 
     if ci_lower is not None and ci_upper is not None:
@@ -1407,6 +1462,7 @@ def __getattr__(name: str):
     # −4.2 ppm peak and a 1 % (not 4.7 %) +0.6 ppm peak.
     if name == "FAT_PEAKS_7":
         import warnings
+
         warnings.warn(
             "FAT_PEAKS_7 is deprecated (removed in 5.0): use FAT_PEAKS_LIVER, "
             "the Hamilton 2011 liver spectrum.  FAT_PEAKS_7 now returns it; "

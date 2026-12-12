@@ -104,15 +104,15 @@ __all__ = [
 #: Maps AHA segment index (1–16) to anatomical name.
 #: Basal (1–6), Mid (7–12), Apical (13–16).
 AHA_SEGMENT_NAMES: dict[int, str] = {
-    1:  "basal_anterior",
-    2:  "basal_anteroseptal",
-    3:  "basal_inferoseptal",
-    4:  "basal_inferior",
-    5:  "basal_inferolateral",
-    6:  "basal_anterolateral",
-    7:  "mid_anterior",
-    8:  "mid_anteroseptal",
-    9:  "mid_inferoseptal",
+    1: "basal_anterior",
+    2: "basal_anteroseptal",
+    3: "basal_inferoseptal",
+    4: "basal_inferior",
+    5: "basal_inferolateral",
+    6: "basal_anterolateral",
+    7: "mid_anterior",
+    8: "mid_anteroseptal",
+    9: "mid_inferoseptal",
     10: "mid_inferior",
     11: "mid_inferolateral",
     12: "mid_anterolateral",
@@ -127,25 +127,28 @@ AHA_SEGMENT_NAMES: dict[int, str] = {
 # CardiacResult dataclass
 # ============================================================================
 
+
 @dataclass
 class CardiacResult:
     """Container for combined cardiac quantitative MRI outputs."""
 
-    t1_map:    np.ndarray           # T1 (ms),   shape (x, y, z)
-    t2star_map: np.ndarray          # T2* (ms),  shape (x, y, z)
-    ecv_map:   np.ndarray           # ECV [0–1], shape (x, y, z)
-    method:    str                  # e.g. "MOLLI" or "ShMOLLI"
+    t1_map: np.ndarray  # T1 (ms),   shape (x, y, z)
+    t2star_map: np.ndarray  # T2* (ms),  shape (x, y, z)
+    ecv_map: np.ndarray  # ECV [0–1], shape (x, y, z)
+    method: str  # e.g. "MOLLI" or "ShMOLLI"
 
 
 # ============================================================================
 # Internal helpers
 # ============================================================================
 
+
 def _load_image(image: str | np.ndarray) -> np.ndarray:
     """Return a float32 NumPy array from a NIfTI path or existing array."""
     if isinstance(image, np.ndarray):
         return image.astype(np.float32)
     import ants
+
     return ants.image_read(str(image)).numpy().astype(np.float32)
 
 
@@ -163,6 +166,7 @@ def _save_nifti(arr: np.ndarray, outdir: str, fname: str, geometry=None) -> None
 # ============================================================================
 # MOLLI forward model and pixel fitter
 # ============================================================================
+
 
 def _molli_func(ti: np.ndarray, A: float, B: float, t1_star: float) -> np.ndarray:
     """MOLLI signal model: S(TI) = A - B * exp(-TI / T1*)."""
@@ -187,8 +191,12 @@ def _fit_molli_pixel(
 
     try:
         popt, _ = curve_fit(
-            _molli_func, ti, signal,
-            p0=p0, bounds=bounds, maxfev=5000,
+            _molli_func,
+            ti,
+            signal,
+            p0=p0,
+            bounds=bounds,
+            maxfev=5000,
         )
     except (RuntimeError, ValueError):
         return 0.0, 0.0, 0.0, 0.0, 0.0
@@ -204,7 +212,7 @@ def _fit_molli_pixel(
         t1_corrected = float(t1_star * (ratio - 1.0))
 
     residuals = signal - _molli_func(ti, *popt)
-    fit_quality = float(np.sqrt(np.mean(residuals ** 2)))
+    fit_quality = float(np.sqrt(np.mean(residuals**2)))
 
     return t1_corrected, float(t1_star), float(A), float(B), fit_quality
 
@@ -238,6 +246,7 @@ def _fit_molli_batched(ti: np.ndarray, signals: np.ndarray) -> np.ndarray:
 # ============================================================================
 # fit_molli_t1
 # ============================================================================
+
 
 def fit_molli_t1(
     ir_image: str | np.ndarray,
@@ -290,24 +299,23 @@ def fit_molli_t1(
         ``method``         — String label (``"MOLLI"`` or ``"ShMOLLI"``).
     """
     solver = check_solver(solver)
-    data = _load_image(ir_image)        # (x, y, z, n_ti)
+    data = _load_image(ir_image)  # (x, y, z, n_ti)
     _geom = image_geometry(ir_image)
-    ti   = np.asarray(ti_ms, dtype=np.float64)
+    ti = np.asarray(ti_ms, dtype=np.float64)
 
     if data.ndim == 3:
         data = data[..., np.newaxis]
 
     if data.shape[-1] != ti.size:
         raise ValueError(
-            f"ti_ms length ({ti.size}) must match last dim of ir_image "
-            f"({data.shape[-1]})."
+            f"ti_ms length ({ti.size}) must match last dim of ir_image ({data.shape[-1]})."
         )
 
     x, y, z = data.shape[:3]
-    t1_map         = np.zeros((x, y, z), dtype=np.float32)
-    t1star_map     = np.zeros((x, y, z), dtype=np.float32)
-    A_map          = np.zeros((x, y, z), dtype=np.float32)
-    B_map          = np.zeros((x, y, z), dtype=np.float32)
+    t1_map = np.zeros((x, y, z), dtype=np.float32)
+    t1star_map = np.zeros((x, y, z), dtype=np.float32)
+    A_map = np.zeros((x, y, z), dtype=np.float32)
+    B_map = np.zeros((x, y, z), dtype=np.float32)
     fit_quality_map = np.zeros((x, y, z), dtype=np.float32)
 
     if mask is None:
@@ -319,39 +327,44 @@ def fit_molli_t1(
     n_vox = len(vox_coords)
     logger.info("[%s] Fitting %d voxels …", method.upper(), n_vox)
 
-    signals = data[mask].astype(np.float64)             # (n_vox, n_ti), C order
+    signals = data[mask].astype(np.float64)  # (n_vox, n_ti), C order
     if solver == "batched":
         fits = _fit_molli_batched(ti, signals)
     else:
-        fits = np.asarray(map_voxels(_fit_molli_pixel, signals, before=(ti,),
-                                     n_jobs=n_jobs, label=method.upper()), dtype=np.float64)
+        fits = np.asarray(
+            map_voxels(
+                _fit_molli_pixel, signals, before=(ti,), n_jobs=n_jobs, label=method.upper()
+            ),
+            dtype=np.float64,
+        )
     if n_vox:
         t1_map[mask], t1star_map[mask], A_map[mask], B_map[mask], fit_quality_map[mask] = fits.T
 
     t1_map = np.clip(t1_map, 0.0, 5000.0)
     t1_map[~mask] = 0.0
 
-    _save_nifti(t1_map,          outdir, "molli_t1_map.nii.gz", geometry=_geom)
-    _save_nifti(t1star_map,      outdir, "molli_t1star_map.nii.gz", geometry=_geom)
-    _save_nifti(A_map,           outdir, "molli_A_map.nii.gz", geometry=_geom)
-    _save_nifti(B_map,           outdir, "molli_B_map.nii.gz", geometry=_geom)
+    _save_nifti(t1_map, outdir, "molli_t1_map.nii.gz", geometry=_geom)
+    _save_nifti(t1star_map, outdir, "molli_t1star_map.nii.gz", geometry=_geom)
+    _save_nifti(A_map, outdir, "molli_A_map.nii.gz", geometry=_geom)
+    _save_nifti(B_map, outdir, "molli_B_map.nii.gz", geometry=_geom)
     _save_nifti(fit_quality_map, outdir, "molli_fit_quality_map.nii.gz", geometry=_geom)
 
     logger.info("[%s] Done. Outputs written to '%s'.", method.upper(), outdir)
 
     return {
-        "t1_map":          t1_map,
-        "t1star_map":      t1star_map,
-        "A_map":           A_map,
-        "B_map":           B_map,
+        "t1_map": t1_map,
+        "t1star_map": t1star_map,
+        "A_map": A_map,
+        "B_map": B_map,
         "fit_quality_map": fit_quality_map,
-        "method":          method,
+        "method": method,
     }
 
 
 # ============================================================================
 # fit_t2star
 # ============================================================================
+
 
 def fit_t2star(
     multi_echo_image: str | np.ndarray,
@@ -383,9 +396,9 @@ def fit_t2star(
         ``r2star_map`` — R2* in s⁻¹, clipped [0, 2000].
         ``s0_map``     — Estimated signal at TE = 0.
     """
-    data = _load_image(multi_echo_image)    # (x, y, z, n_echoes)
+    data = _load_image(multi_echo_image)  # (x, y, z, n_echoes)
     _geom = image_geometry(multi_echo_image)
-    te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0    # ms → s
+    te_s = np.asarray(te_ms, dtype=np.float64) / 1000.0  # ms → s
     n_echoes = te_s.size
 
     if data.ndim == 3:
@@ -393,45 +406,45 @@ def fit_t2star(
 
     if data.shape[-1] != n_echoes:
         raise ValueError(
-            f"te_ms length ({n_echoes}) must match last dim of "
-            f"multi_echo_image ({data.shape[-1]})."
+            f"te_ms length ({n_echoes}) must match last dim of multi_echo_image ({data.shape[-1]})."
         )
 
     x, y, z = data.shape[:3]
     t2star_map = np.zeros((x, y, z), dtype=np.float32)
     r2star_map = np.zeros((x, y, z), dtype=np.float32)
-    s0_map     = np.zeros((x, y, z), dtype=np.float32)
+    s0_map = np.zeros((x, y, z), dtype=np.float32)
 
     if mask is None:
         mask = np.ones((x, y, z), dtype=bool)
     else:
         mask = mask.astype(bool)
 
-    fit = loglinear_r2star(data, te_s, mask)   # shared vectorised OLS on log S
+    fit = loglinear_r2star(data, te_s, mask)  # shared vectorised OLS on log S
     logger.info("[T2STAR] Fitted %d voxels.", fit.index.size)
     r2s = np.clip(fit.r2star, 0.0, 2000.0)
     with np.errstate(divide="ignore"):
         t2s = np.where(r2s > 0, 1000.0 / r2s, 0.0)
     t2star_map.flat[fit.index] = np.clip(t2s, 0.0, 500.0)
     r2star_map.flat[fit.index] = r2s
-    s0_map.flat[fit.index]     = np.exp(fit.log_s0)
+    s0_map.flat[fit.index] = np.exp(fit.log_s0)
 
     _save_nifti(t2star_map, outdir, "t2star_map.nii.gz", geometry=_geom)
     _save_nifti(r2star_map, outdir, "r2star_map.nii.gz", geometry=_geom)
-    _save_nifti(s0_map,     outdir, "s0_map.nii.gz", geometry=_geom)
+    _save_nifti(s0_map, outdir, "s0_map.nii.gz", geometry=_geom)
 
     logger.info("[T2STAR] Done. Outputs written to '%s'.", outdir)
 
     return {
         "t2star_map": t2star_map,
         "r2star_map": r2star_map,
-        "s0_map":     s0_map,
+        "s0_map": s0_map,
     }
 
 
 # ============================================================================
 # compute_ecv
 # ============================================================================
+
 
 def compute_ecv(
     t1_pre_myo: np.ndarray,
@@ -473,17 +486,15 @@ def compute_ecv(
         ``delta_r1_myo``  — ΔR1 myocardium (s⁻¹).
         ``delta_r1_blood``— ΔR1 blood pool (s⁻¹).
     """
-    t1_pre_myo    = np.asarray(t1_pre_myo,    dtype=np.float64)
-    t1_post_myo   = np.asarray(t1_post_myo,   dtype=np.float64)
-    t1_pre_blood  = np.asarray(t1_pre_blood,  dtype=np.float64)
+    t1_pre_myo = np.asarray(t1_pre_myo, dtype=np.float64)
+    t1_post_myo = np.asarray(t1_post_myo, dtype=np.float64)
+    t1_pre_blood = np.asarray(t1_pre_blood, dtype=np.float64)
     t1_post_blood = np.asarray(t1_post_blood, dtype=np.float64)
 
     # Convert ms → s
     with np.errstate(divide="ignore", invalid="ignore"):
-        delta_r1_myo   = (1.0 / (t1_post_myo   / 1000.0)
-                          - 1.0 / (t1_pre_myo   / 1000.0))
-        delta_r1_blood = (1.0 / (t1_post_blood  / 1000.0)
-                          - 1.0 / (t1_pre_blood  / 1000.0))
+        delta_r1_myo = 1.0 / (t1_post_myo / 1000.0) - 1.0 / (t1_pre_myo / 1000.0)
+        delta_r1_blood = 1.0 / (t1_post_blood / 1000.0) - 1.0 / (t1_pre_blood / 1000.0)
 
         ecv = (1.0 - hematocrit) * delta_r1_myo / delta_r1_blood
 
@@ -492,8 +503,8 @@ def compute_ecv(
     ecv = np.clip(ecv, 0.0, 0.8).astype(np.float32)
 
     return {
-        "ecv_map":        ecv,
-        "delta_r1_myo":   delta_r1_myo.astype(np.float32),
+        "ecv_map": ecv,
+        "delta_r1_myo": delta_r1_myo.astype(np.float32),
         "delta_r1_blood": delta_r1_blood.astype(np.float32),
     }
 
@@ -501,6 +512,7 @@ def compute_ecv(
 # ============================================================================
 # segment_myocardium
 # ============================================================================
+
 
 def segment_myocardium(
     t1_map: np.ndarray,
@@ -536,6 +548,7 @@ def segment_myocardium(
 # aha_bullseye
 # ============================================================================
 
+
 def aha_bullseye(
     segment_values: dict[int, float],
     ax: plt.Axes | None = None,
@@ -567,8 +580,8 @@ def aha_bullseye(
     """
     # Collect all finite values for colormap normalisation
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
-    vals_all = [v for v in segment_values.values()
-                if np.isfinite(v)]
+
+    vals_all = [v for v in segment_values.values() if np.isfinite(v)]
     vmin = float(np.min(vals_all)) if vals_all else 0.0
     vmax = float(np.max(vals_all)) if vals_all else 1.0
     if vmin == vmax:
@@ -577,16 +590,15 @@ def aha_bullseye(
     colormap = plt.get_cmap(cmap)
 
     if ax is None:
-        fig, ax = plt.subplots(subplot_kw={"projection": "polar"},
-                               figsize=(6, 6))
+        fig, ax = plt.subplots(subplot_kw={"projection": "polar"}, figsize=(6, 6))
     else:
         fig = cast("plt.Figure", ax.figure)
 
     # Ring layout: (segment_indices, radial_inner, radial_outer)
     rings = [
-        (list(range(1, 7)),   0.67, 1.00),   # basal   (6 segs)
-        (list(range(7, 13)),  0.33, 0.67),   # mid     (6 segs)
-        (list(range(13, 17)), 0.00, 0.33),   # apical  (4 segs)
+        (list(range(1, 7)), 0.67, 1.00),  # basal   (6 segs)
+        (list(range(7, 13)), 0.33, 0.67),  # mid     (6 segs)
+        (list(range(13, 17)), 0.00, 0.33),  # apical  (4 segs)
     ]
 
     for seg_indices, r_inner, r_outer in rings:
@@ -594,14 +606,14 @@ def aha_bullseye(
         seg_width = 2.0 * np.pi / n
         for k, seg_idx in enumerate(seg_indices):
             theta_start = k * seg_width - np.pi / 2.0
-            theta_end   = theta_start + seg_width
+            theta_end = theta_start + seg_width
 
             val = segment_values.get(seg_idx, float("nan"))
             if np.isfinite(val):
                 norm_val = (val - vmin) / (vmax - vmin)
                 color = colormap(float(np.clip(norm_val, 0.0, 1.0)))
             else:
-                color = (0.8, 0.8, 0.8, 1.0)   # grey for missing
+                color = (0.8, 0.8, 0.8, 1.0)  # grey for missing
 
             # Filled wedge using bar
             theta_mid = (theta_start + theta_end) / 2.0
@@ -619,10 +631,13 @@ def aha_bullseye(
             # Segment label
             r_label = (r_inner + r_outer) / 2.0
             ax.text(
-                theta_mid, r_label,
+                theta_mid,
+                r_label,
                 str(seg_idx),
-                ha="center", va="center",
-                fontsize=7, color="black",
+                ha="center",
+                va="center",
+                fontsize=7,
+                color="black",
             )
 
     polar_ax = cast("PolarAxes", ax)

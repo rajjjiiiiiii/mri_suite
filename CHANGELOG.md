@@ -39,15 +39,22 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   (measured line coverage of `src/mri_suite` was 74.1 %). The CI `test` job fails if
   coverage drops below it.
 
+- CI checks formatting of all of `src` and `tests` (`ruff format --check`), and pins
+  ruff to 0.17.7 for both lint and format, because formatting depends on the ruff
+  version. `.pre-commit-config.yaml` runs `ruff-format` at the same version.
+  `.git-blame-ignore-revs` lists the formatting commit, so `git blame` skips it.
+
 ### Changed
 
-- Four large modules are now packages, split by task. Every name still imports from
+- Five large modules are now packages, split by task (the fifth, `dce.classes`, grew past
+  1,500 lines when the code was formatted). Every name still imports from
   the old path (`from mri_suite.segmentation.segmentation_ml import segment_brain`
   and the rest are unchanged), and results are unchanged. `segmentation_ml` is split
   into `tissue`, `lesions`, `anatomy`, `image_tools`, `rodent` and `lung`;
   `study_summary` into `tables`, `stats` and four class files; `corrections_mri` into
   `intensity`, `artifacts`, `geometric`, `motion_physio`, `dixon` and `dwi`;
-  `intracranial_tumor` into `constants`, `measures`, `masks` and `response`. No source
+  `intracranial_tumor` into `constants`, `measures`, `masks` and `response`; `dce.classes`
+  into `images`, `result`, `analysis` and `_common`. No source
   file is longer than 1,500 lines, and a test keeps it that way.
 - `QuantSummary` is built from mixin classes, so its `add_*` methods are inherited. The
   API page lists them. `QuantSummary.filter()` now returns an instance of the same

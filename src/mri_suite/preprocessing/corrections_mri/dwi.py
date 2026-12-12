@@ -15,23 +15,24 @@ from .motion_physio import correct_eddy_motion
 # Convenience: apply all pre-processing corrections for a DWI pipeline
 # ============================================================================
 
+
 def preprocess_dwi(
-    dwi_image:     str,
-    bval_file:     str,
-    bvec_file:     str,
-    outdir:        str,
-    t1w:           str | None  = None,
-    blip_up:       str | None  = None,
-    blip_down:     str | None  = None,
-    run_denoise:   bool        = False,
-    rician_sigma:  str         = "mppca",
-    run_n4:        bool        = True,
-    run_gibbs:     bool        = True,
-    run_rician:    bool        = True,
-    run_b0:        bool        = True,
-    run_eddy:      bool        = True,
-    phase_encoding_dir: str    = "j",
-    total_readout_time: float  = 0.05,
+    dwi_image: str,
+    bval_file: str,
+    bvec_file: str,
+    outdir: str,
+    t1w: str | None = None,
+    blip_up: str | None = None,
+    blip_down: str | None = None,
+    run_denoise: bool = False,
+    rician_sigma: str = "mppca",
+    run_n4: bool = True,
+    run_gibbs: bool = True,
+    run_rician: bool = True,
+    run_b0: bool = True,
+    run_eddy: bool = True,
+    phase_encoding_dir: str = "j",
+    total_readout_time: float = 0.05,
 ) -> dict:
     """
     Apply the recommended DWI pre-processing chain in the correct order.
@@ -88,7 +89,7 @@ def preprocess_dwi(
     """
     os.makedirs(outdir, exist_ok=True)
     intermediate = {}
-    current      = dwi_image
+    current = dwi_image
     sigma: float | str = "auto"
 
     if rician_sigma not in ("mppca", "auto"):
@@ -103,60 +104,67 @@ def preprocess_dwi(
             # estimate σ from the raw input
             sigma = estimate_noise_sigma(_load(current)[0])
         r = denoise_mppca(current, outdir=outdir)
-        current                       = r["denoised_path"]
+        current = r["denoised_path"]
         if rician_sigma == "mppca":
-            sigma                     = r["sigma_path"]
-        intermediate["denoise"]       = current
-        intermediate["noise_sigma"]   = r["sigma_path"]
+            sigma = r["sigma_path"]
+        intermediate["denoise"] = current
+        intermediate["noise_sigma"] = r["sigma_path"]
 
     # Step 1: Gibbs
     if run_gibbs:
         r = correct_gibbs_ringing(current, outdir=outdir)
-        current                       = r["corrected_image"]
-        intermediate["gibbs"]         = current
+        current = r["corrected_image"]
+        intermediate["gibbs"] = current
 
     # Step 2: Rician
     if run_rician:
         # MP-PCA output estimates E[M]: invert the Rician mean (Koay).  Raw
         # data: the single-sample Gudbjartsson correction.
-        r = correct_rician_bias(current, sigma=sigma, outdir=outdir,
-                                method="koay" if run_denoise else "gudbjartsson")
-        current                       = r["corrected_image"]
-        intermediate["rician"]        = current
+        r = correct_rician_bias(
+            current, sigma=sigma, outdir=outdir, method="koay" if run_denoise else "gudbjartsson"
+        )
+        current = r["corrected_image"]
+        intermediate["rician"] = current
 
     # Step 3: N4 bias field (on b=0)
     if run_n4 and t1w:
         r = correct_bias_field(t1w, outdir=outdir)
-        intermediate["n4_t1w"]        = r["corrected_image"]
+        intermediate["n4_t1w"] = r["corrected_image"]
 
     # Step 4: B0 distortion
     if run_b0 and blip_up and blip_down:
         r = correct_b0_distortion(
-            current, outdir=outdir, method="topup",
-            blip_up=blip_up, blip_down=blip_down,
+            current,
+            outdir=outdir,
+            method="topup",
+            blip_up=blip_up,
+            blip_down=blip_down,
             phase_encoding_dir=phase_encoding_dir,
             total_readout_time=total_readout_time,
         )
-        current                       = r["corrected_image"]
-        intermediate["b0_topup"]      = current
-        topup_base                    = str(Path(outdir) / "topup")
+        current = r["corrected_image"]
+        intermediate["b0_topup"] = current
+        topup_base = str(Path(outdir) / "topup")
     else:
-        topup_base                    = None
+        topup_base = None
 
     # Step 5: Eddy + motion
     if run_eddy:
         r = correct_eddy_motion(
-            current, bval_file, bvec_file, outdir=outdir,
+            current,
+            bval_file,
+            bvec_file,
+            outdir=outdir,
             topup_base=topup_base,
         )
-        current                        = r["corrected_image"]
-        final_bvecs                    = r["corrected_bvecs"]
-        intermediate["eddy"]           = current
+        current = r["corrected_image"]
+        final_bvecs = r["corrected_bvecs"]
+        intermediate["eddy"] = current
     else:
-        final_bvecs                    = bvec_file
+        final_bvecs = bvec_file
 
     return {
-        "final_dwi":          current,
-        "final_bvecs":        final_bvecs,
+        "final_dwi": current,
+        "final_bvecs": final_bvecs,
         "intermediate_files": intermediate,
     }

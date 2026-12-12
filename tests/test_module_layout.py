@@ -10,7 +10,8 @@ import pytest
 import mri_suite
 
 # Public names (and the private helpers that tests or other modules import) recorded
-# before each module was split into a package.
+# before each module was split into a package. The first four were split in the
+# large-module task; dce.classes was split just before the repository-wide format.
 EXPECTED_NAMES: dict[str, list[str]] = {
     "mri_suite.segmentation.segmentation_ml": [
         "ATROPOS_CORTICAL_LABEL",
@@ -107,6 +108,17 @@ EXPECTED_NAMES: dict[str, list[str]] = {
         "logger",
         "nawm_reference",
         "volume_from_mask",
+    ],
+    "mri_suite.dce.classes": [
+        "ArrayContainer",
+        "DCE",
+        "DCEImage",
+        "DCEResult",
+        "NIfTIMask",
+        "VFAImage",
+        "_acq_time_seconds",
+        "_t1_seconds",
+        "logger",
     ],
 }
 

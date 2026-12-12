@@ -33,6 +33,7 @@ Beaumont et al., Magn Reson Med 1998;40:108-116, which is a magnetization
 transfer paper and not the origin of this AIF.  Check the parameters against
 your own preclinical reference before relying on them.
 """
+
 __all__ = [
     "population_aif",
     "checkley",
@@ -47,14 +48,16 @@ import numpy as np
 # Helper
 # ============================================================================
 
+
 def _gaussian(t: np.ndarray, A: float, T: float, sigma: float) -> np.ndarray:
     """Evaluate a Gaussian with amplitude A, centre T, and width sigma."""
-    return (A / (sigma * np.sqrt(2 * np.pi))) * np.exp(-((t - T) ** 2) / (2 * sigma ** 2))
+    return (A / (sigma * np.sqrt(2 * np.pi))) * np.exp(-((t - T) ** 2) / (2 * sigma**2))
 
 
 # ============================================================================
 # Parker population AIF (human, blood)
 # ============================================================================
+
 
 def population_aif(
     t: np.ndarray,
@@ -100,8 +103,8 @@ def population_aif(
         Blood concentration (mM), same shape as t.
     """
     t = np.asarray(t, dtype=float)
-    g1  = _gaussian(t, A1, T1, sigma1)
-    g2  = _gaussian(t, A2, T2, sigma2)
+    g1 = _gaussian(t, A1, T1, sigma1)
+    g2 = _gaussian(t, A2, T2, sigma2)
     exp = alpha * np.exp(-beta * t)
     sig = 1.0 + np.exp(-s * (t - tau))
     return g1 + g2 + (exp / sig)
@@ -110,6 +113,7 @@ def population_aif(
 # ============================================================================
 # Preclinical AIF models (plasma curves, no Hct correction needed)
 # ============================================================================
+
 
 def checkley(
     t: np.ndarray,
@@ -189,10 +193,7 @@ def yankeelov(
     """
     t = np.asarray(t, dtype=float)
     nframes = t.size
-    model_values = (
-        A * (t * np.exp(-t * B))
-        + C * (1.0 - np.exp(-t * D)) * np.exp(-t * E)
-    )
+    model_values = A * (t * np.exp(-t * B)) + C * (1.0 - np.exp(-t * D)) * np.exp(-t * E)
     out = np.zeros(nframes)
     out[cidx:] = model_values[: nframes - cidx]
     return out
@@ -244,12 +245,7 @@ def beaumont(
     ttop = int(round((tp - ta) / dt))
     out = np.zeros(nframes)
     ramp_end = min(cidx + ttop, nframes)
-    out[cidx:ramp_end] = (
-        (A1 + A2) / (tp - ta)
-    ) * (t[cidx:ramp_end] - ta)
+    out[cidx:ramp_end] = ((A1 + A2) / (tp - ta)) * (t[cidx:ramp_end] - ta)
     if ramp_end < nframes:
-        out[ramp_end:] = (
-            A1 * np.exp(-t[ramp_end:] * B1)
-            + A2 * np.exp(-t[ramp_end:] * B2)
-        )
+        out[ramp_end:] = A1 * np.exp(-t[ramp_end:] * B1) + A2 * np.exp(-t[ramp_end:] * B2)
     return out

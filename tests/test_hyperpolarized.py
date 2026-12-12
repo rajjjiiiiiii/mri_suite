@@ -1,4 +1,5 @@
 """Tests for hyperpolarized_mri — all synthetic NumPy data, no file I/O."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -29,8 +30,12 @@ def _ode_reference(
     t = np.arange(n) * tr_s
     sol = solve_ivp(
         lambda _t, y: [-(r1p + kPL) * y[0], kPL * y[0] - r1l * y[1]],
-        (0.0, t[-1]), [m0_pyr, m0_lac], t_eval=t,
-        method="LSODA", rtol=1e-11, atol=1e-14,
+        (0.0, t[-1]),
+        [m0_pyr, m0_lac],
+        t_eval=t,
+        method="LSODA",
+        rtol=1e-11,
+        atol=1e-14,
     )
     return sol.y[0], sol.y[1]
 
@@ -38,6 +43,7 @@ def _ode_reference(
 # ============================================================================
 # TestSimulateHPExchange
 # ============================================================================
+
 
 class TestSimulateHPExchange:
     """Tests for simulate_hp_exchange."""
@@ -65,8 +71,11 @@ class TestSimulateHPExchange:
     def test_lactate_builds_then_decays(self):
         """With kPL > 0 lactate should rise before eventually decaying."""
         out = simulate_hp_exchange(
-            kPL=0.05, t1_pyr_s=30.0, t1_lac_s=25.0,
-            n_timepoints=30, tr_s=2.0,
+            kPL=0.05,
+            t1_pyr_s=30.0,
+            t1_lac_s=25.0,
+            n_timepoints=30,
+            tr_s=2.0,
         )
         lac = out["lactate_signal"]
         # Lactate must have at least one rising step
@@ -95,11 +104,20 @@ class TestSimulateHPExchange:
         """
         n = 20
         out = simulate_hp_exchange(
-            kPL=kPL, t1_pyr_s=30.0, t1_lac_s=25.0, n_timepoints=n, tr_s=tr_s,
-            m0_pyr=1.0, m0_lac=0.1,
+            kPL=kPL,
+            t1_pyr_s=30.0,
+            t1_lac_s=25.0,
+            n_timepoints=n,
+            tr_s=tr_s,
+            m0_pyr=1.0,
+            m0_lac=0.1,
         )
         pyr_ref, lac_ref = _ode_reference(
-            kPL, n=n, tr_s=tr_s, m0_pyr=1.0, m0_lac=0.1,
+            kPL,
+            n=n,
+            tr_s=tr_s,
+            m0_pyr=1.0,
+            m0_lac=0.1,
         )
         np.testing.assert_allclose(out["pyruvate_signal"], pyr_ref, rtol=1e-8, atol=1e-12)
         np.testing.assert_allclose(out["lactate_signal"], lac_ref, rtol=1e-8, atol=1e-12)
@@ -111,8 +129,11 @@ class TestSimulateHPExchange:
         k_crit = 1.0 / t1l - 1.0 / t1p
         lac = [
             simulate_hp_exchange(
-                kPL=k_crit + dk, t1_pyr_s=t1p, t1_lac_s=t1l,
-                n_timepoints=10, tr_s=3.0,
+                kPL=k_crit + dk,
+                t1_pyr_s=t1p,
+                t1_lac_s=t1l,
+                n_timepoints=10,
+                tr_s=3.0,
             )["lactate_signal"]
             for dk in (-1e-8, -1e-9, -1e-12, 0.0, 1e-12, 1e-9, 1e-8)
         ]
@@ -143,6 +164,7 @@ class TestSimulateHPExchange:
 # ============================================================================
 # TestFitKPL
 # ============================================================================
+
 
 class TestFitKPL:
     """Tests for fit_kPL."""
@@ -218,6 +240,7 @@ class TestFitKPL:
 # TestComputeAER
 # ============================================================================
 
+
 class TestComputeAER:
     """Tests for compute_apparent_exchange_rate."""
 
@@ -240,14 +263,20 @@ class TestComputeAER:
         """Higher kPL should produce a higher AER (monotone relationship)."""
         tr = 3.0
         n = 20
-        aer_low  = compute_apparent_exchange_rate(
-            **{k: v for k, v in simulate_hp_exchange(kPL=0.02, n_timepoints=n, tr_s=tr).items()
-               if k in ("pyruvate_signal", "lactate_signal")},
+        aer_low = compute_apparent_exchange_rate(
+            **{
+                k: v
+                for k, v in simulate_hp_exchange(kPL=0.02, n_timepoints=n, tr_s=tr).items()
+                if k in ("pyruvate_signal", "lactate_signal")
+            },
             tr_s=tr,
         )
         aer_high = compute_apparent_exchange_rate(
-            **{k: v for k, v in simulate_hp_exchange(kPL=0.10, n_timepoints=n, tr_s=tr).items()
-               if k in ("pyruvate_signal", "lactate_signal")},
+            **{
+                k: v
+                for k, v in simulate_hp_exchange(kPL=0.10, n_timepoints=n, tr_s=tr).items()
+                if k in ("pyruvate_signal", "lactate_signal")
+            },
             tr_s=tr,
         )
         assert aer_high > aer_low, (
@@ -265,6 +294,7 @@ class TestComputeAER:
 # ============================================================================
 # TestCorrectT1Relaxation
 # ============================================================================
+
 
 class TestCorrectT1Relaxation:
     """Tests for correct_t1_relaxation."""
@@ -289,7 +319,7 @@ class TestCorrectT1Relaxation:
         """Using a T1 shorter than the true decay should over-correct, making
         the corrected signal grow over time."""
         t1_true = 30.0
-        t1_short = 10.0   # shorter T1 → more aggressive correction
+        t1_short = 10.0  # shorter T1 → more aggressive correction
         tr = 3.0
         n = 20
         t = np.arange(n) * tr
@@ -310,6 +340,7 @@ class TestCorrectT1Relaxation:
 # ============================================================================
 # TestHPResult
 # ============================================================================
+
 
 class TestHPResult:
     """Tests for the HPResult dataclass."""

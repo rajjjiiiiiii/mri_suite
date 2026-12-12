@@ -29,6 +29,7 @@ import numpy as np
 # B1 field correction
 # ============================================================================
 
+
 def apply_b1_correction(
     flip_angles_deg: np.ndarray,
     b1_map: np.ndarray | float,
@@ -83,13 +84,15 @@ def load_b1_map(filepath: str) -> np.ndarray:
     b1 : np.ndarray, shape (x, y, z)
     """
     import ants
+
     b1 = ants.image_read(filepath).numpy().astype(np.float64)
     if b1.max() > 2.0 or b1.min() < 0.0:
         import warnings
+
         warnings.warn(
-            f'B1 map values outside [0, 2] detected (min={b1.min():.3f}, max={b1.max():.3f}). '
-            'Clipping. Check units — map should encode actual/nominal FA ratio, '
-            'not percentage.',
+            f"B1 map values outside [0, 2] detected (min={b1.min():.3f}, max={b1.max():.3f}). "
+            "Clipping. Check units — map should encode actual/nominal FA ratio, "
+            "not percentage.",
             UserWarning,
             stacklevel=2,
         )
@@ -112,9 +115,9 @@ def load_b1_map(filepath: str) -> np.ndarray:
 # For other values, we interpolate linearly between the nearest two.
 
 _PD09_COEFFS = {
-     50: (0.9990, 0.3940, 0.7030),
+    50: (0.9990, 0.3940, 0.7030),
     100: (0.9999, 0.7066, 0.7829),
-    117: (0.9999, 0.7170, 0.8101),   # most common clinical value
+    117: (0.9999, 0.7170, 0.8101),  # most common clinical value
     150: (0.9999, 0.7840, 0.8705),
 }
 
@@ -141,7 +144,7 @@ def _get_pd09_coeffs(phi0_deg: float) -> tuple[float, float, float]:
             a1, a2, a3 = c_lo + t * (c_hi - c_lo)
             return float(a1), float(a2), float(a3)
 
-    return _PD09_COEFFS[keys[-1]]   # fallback
+    return _PD09_COEFFS[keys[-1]]  # fallback
 
 
 def apply_rf_spoiling_correction(
@@ -178,11 +181,13 @@ def apply_rf_spoiling_correction(
     The effect is negligible for TR > 20 ms.
     """
     import warnings
+
     warnings.warn(
         "apply_rf_spoiling_correction() is experimental: its correction form "
         "and coefficients have not been verified against Preibisch & "
         "Deichmann (2009) and change T1 very little. Do not rely on it.",
-        UserWarning, stacklevel=2,
+        UserWarning,
+        stacklevel=2,
     )
     t1_apparent = np.asarray(t1_apparent, dtype=float)
     a1, a2, a3 = _get_pd09_coeffs(phi0_deg)

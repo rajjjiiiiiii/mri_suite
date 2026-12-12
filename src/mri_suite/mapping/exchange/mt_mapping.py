@@ -42,8 +42,6 @@ Quick start
                         b0_hz=127.7e6 * 3.0)
 """
 
-
-
 from __future__ import annotations
 
 import json
@@ -69,6 +67,7 @@ __all__ = [
     "calculate_qmt",
 ]
 
+
 def _load(path):
     _, arr, sp, or_ = load_ants(path, dtype=None)
     return arr, sp, or_
@@ -80,7 +79,7 @@ def _save(arr, spacing, origin, path, meta):
 
 def _out(outdir, img_path, suffix):
     stem = img_path.name.split(".")[0]
-    ext  = "." + ".".join(img_path.name.split(".")[1:])
+    ext = "." + ".".join(img_path.name.split(".")[1:])
     return Path(outdir) / f"{stem}-mt{suffix}{ext}"
 
 
@@ -88,11 +87,12 @@ def _out(outdir, img_path, suffix):
 # MTR — simple ratio map
 # ============================================================================
 
+
 def calculate_mtr(
-    mt_on:   str,
-    mt_off:  str,
-    outdir:  str = "./",
-    mask:    np.ndarray | None = None,
+    mt_on: str,
+    mt_off: str,
+    outdir: str = "./",
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Compute the MT Ratio (MTR) from paired MT-on and MT-off images.
@@ -113,19 +113,19 @@ def calculate_mtr(
     """
     os.makedirs(outdir, exist_ok=True)
     msat, sp, or_ = _load(mt_on)
-    m0,   _,  _   = _load(mt_off)
-    img_path       = Path(mt_on)
+    m0, _, _ = _load(mt_off)
+    img_path = Path(mt_on)
 
     if mask is None:
         mask = m0 > 0
 
     with np.errstate(divide="ignore", invalid="ignore"):
-        mtr = np.where(mask & (m0 > 0),
-                       (m0 - msat) / m0 * 100.0, 0.0)
+        mtr = np.where(mask & (m0 > 0), (m0 - msat) / m0 * 100.0, 0.0)
     mtr = np.clip(mtr, 0.0, 100.0)
 
-    _save(mtr, sp, or_, _out(outdir, img_path, "-mtr"),
-          {"SeriesDescription": "MTR (%)", "Units": "%"})
+    _save(
+        mtr, sp, or_, _out(outdir, img_path, "-mtr"), {"SeriesDescription": "MTR (%)", "Units": "%"}
+    )
 
     return {"mtr": mtr, "model": "mtr", "m0": m0, "msat": msat}
 
@@ -134,13 +134,14 @@ def calculate_mtr(
 # ihMTR — inhomogeneous MT ratio (myelin-specific)
 # ============================================================================
 
+
 def calculate_ihmtr(
-    mt_pos:  str,
-    mt_neg:  str,
+    mt_pos: str,
+    mt_neg: str,
     mt_dual: str | tuple[str, str],
-    mt_off:  str,
-    outdir:  str = "./",
-    mask:    np.ndarray | None = None,
+    mt_off: str,
+    outdir: str = "./",
+    mask: np.ndarray | None = None,
 ) -> dict:
     """
     Compute the inhomogeneous MT Ratio (ihMTR; Varma et al. 2015).
@@ -170,8 +171,8 @@ def calculate_ihmtr(
     """
     os.makedirs(outdir, exist_ok=True)
     mp, sp, or_ = _load(mt_pos)
-    mn,  _,  _  = _load(mt_neg)
-    m0,  _,  _  = _load(mt_off)
+    mn, _, _ = _load(mt_neg)
+    m0, _, _ = _load(mt_off)
     if isinstance(mt_dual, (list, tuple)):
         if len(mt_dual) != 2:
             raise ValueError("mt_dual must be one path or a pair (S+-, S-+)")
@@ -180,19 +181,23 @@ def calculate_ihmtr(
     else:
         d1, _, _ = _load(mt_dual)
         d2 = d1
-    img_path     = Path(mt_pos)
+    img_path = Path(mt_pos)
 
     if mask is None:
         mask = m0 > 0
 
     with np.errstate(divide="ignore", invalid="ignore"):
-        ihmtr = np.where(mask & (m0 > 0),
-                         (mp + mn - d1 - d2) / m0 * 100.0, 0.0)
+        ihmtr = np.where(mask & (m0 > 0), (mp + mn - d1 - d2) / m0 * 100.0, 0.0)
     # No lower clip: negative values are noise and must stay visible in stats.
     ihmtr = np.clip(ihmtr, -100.0, 100.0)
 
-    _save(ihmtr, sp, or_, _out(outdir, img_path, "-ihmtr"),
-          {"SeriesDescription": "ihMTR (%)", "Units": "%"})
+    _save(
+        ihmtr,
+        sp,
+        or_,
+        _out(outdir, img_path, "-ihmtr"),
+        {"SeriesDescription": "ihMTR (%)", "Units": "%"},
+    )
 
     return {"ihmtr": ihmtr, "model": "ihmtr"}
 
@@ -200,6 +205,7 @@ def calculate_ihmtr(
 # ============================================================================
 # qMT — two-pool model (Ramani / Sled)
 # ============================================================================
+
 
 def _super_lorentzian(offset_hz: np.ndarray, t2f_s: float) -> np.ndarray:
     """
@@ -225,7 +231,9 @@ def _super_lorentzian(offset_hz: np.ndarray, t2f_s: float) -> np.ndarray:
     with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
         gauss = np.where(
             safe,
-            np.sqrt(2.0 / np.pi) * t2f_s / denom
+            np.sqrt(2.0 / np.pi)
+            * t2f_s
+            / denom
             * np.exp(-2.0 * (2 * np.pi * df * t2f_s / denom) ** 2),
             0.0,
         )
@@ -262,7 +270,7 @@ def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
 
     # Bound pool saturation rate (super-Lorentzian lineshape)
     G = _super_lorentzian(offset_hz, T2f)
-    Wb = np.pi * w1_hz ** 2 * G     # saturation rate of bound pool
+    Wb = np.pi * w1_hz**2 * G  # saturation rate of bound pool
 
     # Free pool direct saturation (Lorentzian)
     Wf = (w1_hz / (2 * np.pi * offset_hz)) ** 2 / T2free
@@ -270,8 +278,9 @@ def _qmt_model(offset_hz, F, kf, T2f, T1obs, T2free, w1_hz):
     # Two-pool Bloch–McConnell steady state (Henkelman 1993; Ramani 2002):
     #   0 = R1(M0f − Mf) − kf·Mf + kb·Mb − Wf·Mf
     #   0 = R1(M0b − Mb) − kb·Mb + kf·Mf − Wb·Mb
-    Mf = ((R1obs * M0f * (R1obs + kb + Wb) + kb * R1obs * M0b)
-          / ((R1obs + kf + Wf) * (R1obs + kb + Wb) - kf * kb))
+    Mf = (R1obs * M0f * (R1obs + kb + Wb) + kb * R1obs * M0b) / (
+        (R1obs + kf + Wf) * (R1obs + kb + Wb) - kf * kb
+    )
     # Normalise to the unsaturated free-pool signal (Wf = Wb = 0 → Mf = M0f)
     Mz = Mf / max(M0f, 1e-6)
     return Mz
@@ -289,10 +298,12 @@ def _fit_qmt_voxel(offsets_hz, ref_hz, T1obs, T2free, w1_hz, zspec):
 
     try:
         popt, _ = curve_fit(
-            _model_fn, offsets_hz, zspec,
-            p0     = [0.10, 20.0, 10e-6],
-            bounds = ([0.01, 1.0, 1e-7], [0.3, 200.0, 50e-6]),
-            maxfev = 2000,
+            _model_fn,
+            offsets_hz,
+            zspec,
+            p0=[0.10, 20.0, 10e-6],
+            bounds=([0.01, 1.0, 1e-7], [0.3, 200.0, 50e-6]),
+            maxfev=2000,
         )
     except (RuntimeError, ValueError):
         return 0.0, 0.0, 0.0
@@ -300,13 +311,13 @@ def _fit_qmt_voxel(offsets_hz, ref_hz, T1obs, T2free, w1_hz, zspec):
 
 
 def calculate_qmt(
-    zspec_image:  str,
-    offsets_ppm:  list[float],
-    b0_hz:        float,
-    acq_params:   dict | None = None,
-    outdir:       str = "./",
-    mask:         np.ndarray | None = None,
-    n_jobs:       int | None = None,
+    zspec_image: str,
+    offsets_ppm: list[float],
+    b0_hz: float,
+    acq_params: dict | None = None,
+    outdir: str = "./",
+    mask: np.ndarray | None = None,
+    n_jobs: int | None = None,
 ) -> dict:
     """
     Quantitative MT mapping using the two-pool Ramani/Sled model.
@@ -347,28 +358,28 @@ def calculate_qmt(
 
     img_path = Path(zspec_image)
     im = ants.image_read(zspec_image)
-    arr = im.numpy()           # (x, y, z, N_offsets)
-    sp  = tuple(im.spacing[:3])
+    arr = im.numpy()  # (x, y, z, N_offsets)
+    sp = tuple(im.spacing[:3])
     or_ = tuple(im.origin[:3])
 
     offsets_hz = np.array(offsets_ppm) * b0_hz / 1e6
     assert arr.shape[3] == len(offsets_hz), "Offsets must match 4th dim"
 
     # Use largest offset as M0 reference
-    m0_idx   = int(np.argmax(np.abs(offsets_ppm)))
-    m0_vol   = arr[..., m0_idx]
+    m0_idx = int(np.argmax(np.abs(offsets_ppm)))
+    m0_vol = arr[..., m0_idx]
 
     if mask is None:
         mask = m0_vol > 0
 
-    w1_hz   = float(acq_params.get("w1_hz",   500.0))
-    T1obs   = float(acq_params.get("T1obs_s",  1.0))
-    T2free  = float(acq_params.get("T2free_s", 0.03))
+    w1_hz = float(acq_params.get("w1_hz", 500.0))
+    T1obs = float(acq_params.get("T1obs_s", 1.0))
+    T2free = float(acq_params.get("T2free_s", 0.03))
 
     nx, ny, nz = arr.shape[:3]
     N = nx * ny * nz
-    F_map   = np.zeros(N, dtype=np.float32)
-    kf_map  = np.zeros(N, dtype=np.float32)
+    F_map = np.zeros(N, dtype=np.float32)
+    kf_map = np.zeros(N, dtype=np.float32)
     T2f_map = np.zeros(N, dtype=np.float32)
 
     z_flat = arr.reshape(N, -1)
@@ -377,17 +388,21 @@ def calculate_qmt(
     voxels = np.where(mask.ravel() & (m0_flat > 0))[0]
     logger.info(f"[qMT] Fitting {len(voxels):,} voxels …")
 
-    zspecs = z_flat[voxels] / m0_flat[voxels, None]   # normalise to M0
+    zspecs = z_flat[voxels] / m0_flat[voxels, None]  # normalise to M0
     fits = np.asarray(
-        map_voxels(_fit_qmt_voxel, zspecs,
-                   before=(offsets_hz, offsets_hz[m0_idx], T1obs, T2free, w1_hz),
-                   n_jobs=n_jobs, label="qMT"),
+        map_voxels(
+            _fit_qmt_voxel,
+            zspecs,
+            before=(offsets_hz, offsets_hz[m0_idx], T1obs, T2free, w1_hz),
+            n_jobs=n_jobs,
+            label="qMT",
+        ),
         dtype=float,
     ).reshape(-1, 3)
     F_map[voxels], kf_map[voxels], T2f_map[voxels] = fits.T
 
-    F_map   = F_map.reshape(nx, ny, nz)
-    kf_map  = kf_map.reshape(nx, ny, nz)
+    F_map = F_map.reshape(nx, ny, nz)
+    kf_map = kf_map.reshape(nx, ny, nz)
     T2f_map = T2f_map.reshape(nx, ny, nz)
 
     base_json = {}
@@ -396,12 +411,17 @@ def calculate_qmt(
         base_json = json.loads(jp.read_text())
 
     for arr_out, suffix, desc, units in [
-        (F_map,   "-F",   "qMT Bound Pool Fraction",  "fraction"),
-        (kf_map,  "-kf",  "qMT Exchange Rate (s-1)",  "s-1"),
-        (T2f_map, "-T2f", "qMT Bound Pool T2 (s)",    "s"),
+        (F_map, "-F", "qMT Bound Pool Fraction", "fraction"),
+        (kf_map, "-kf", "qMT Exchange Rate (s-1)", "s-1"),
+        (T2f_map, "-T2f", "qMT Bound Pool T2 (s)", "s"),
     ]:
-        _save(arr_out, sp, or_, _out(outdir, img_path, suffix),
-              {**base_json, "SeriesDescription": desc, "Units": units})
+        _save(
+            arr_out,
+            sp,
+            or_,
+            _out(outdir, img_path, suffix),
+            {**base_json, "SeriesDescription": desc, "Units": units},
+        )
 
     logger.info("[qMT] Done.")
     return {"F": F_map, "kf": kf_map, "T2f": T2f_map, "model": "qmt"}

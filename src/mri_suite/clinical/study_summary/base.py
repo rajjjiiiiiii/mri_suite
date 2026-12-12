@@ -35,22 +35,24 @@ class _SummaryBase:
 
     def __repr__(self) -> str:
         n_subjects = len({r["subject_id"] for r in self.rows})
-        return (f"QuantSummary({len(self.rows)} rows, "
-                f"{n_subjects} subjects, "
-                f"{len(self._param_names())} parameters)")
+        return (
+            f"QuantSummary({len(self.rows)} rows, "
+            f"{n_subjects} subjects, "
+            f"{len(self._param_names())} parameters)"
+        )
 
     # ── Generic entry point ───────────────────────────────────────────────────
 
     def add_maps(
         self,
-        maps:        dict[str, np.ndarray],
-        roi_mask:    np.ndarray | None,
-        subject_id:  str,
-        session_id:  str        = "",
-        roi_label:   str        = "ROI",
-        params:      list[str] | None = None,
-        units:       dict[str, str] | None = None,
-        extra_cols:  dict | None = None,
+        maps: dict[str, np.ndarray],
+        roi_mask: np.ndarray | None,
+        subject_id: str,
+        session_id: str = "",
+        roi_label: str = "ROI",
+        params: list[str] | None = None,
+        units: dict[str, str] | None = None,
+        extra_cols: dict | None = None,
     ) -> None:
         """
         Add summary statistics for any set of 3-D parameter maps.
@@ -90,8 +92,9 @@ class _SummaryBase:
         param_list = params if params is not None else list(maps.keys())
         if not param_list:
             warnings.warn(
-                "QuantSummary.add_maps(): no maps given; the row contains "
-                "metadata only.", UserWarning, stacklevel=2,
+                "QuantSummary.add_maps(): no maps given; the row contains metadata only.",
+                UserWarning,
+                stacklevel=2,
             )
 
         for param in param_list:
@@ -115,13 +118,13 @@ class _SummaryBase:
 
     def _record(
         self,
-        values:      dict[str, Any],
-        roi_mask:    np.ndarray | None,
-        subject_id:  str,
-        session_id:  str,
-        roi_label:   str,
-        extra_cols:  dict | None,
-        method:      str,
+        values: dict[str, Any],
+        roi_mask: np.ndarray | None,
+        subject_id: str,
+        session_id: str,
+        roi_label: str,
+        extra_cols: dict | None,
+        method: str,
     ) -> None:
         """Append one row: ROI statistics for arrays, scalar rows for floats."""
         row = _meta_row(subject_id, session_id, roi_label, extra_cols)
@@ -143,36 +146,36 @@ class _SummaryBase:
             warnings.warn(
                 f"QuantSummary.{method}(): no finite, non-zero voxels inside "
                 f"the ROI for {empty_maps}; the row's statistics are NaN.",
-                UserWarning, stacklevel=3,
+                UserWarning,
+                stacklevel=3,
             )
         self.rows.append(row)
 
     def _add_table(
         self,
-        result:      Any,
-        table:       _AliasTable,
-        method:      str,
-        roi_mask:    np.ndarray | None,
-        subject_id:  str,
-        session_id:  str,
-        roi_label:   str,
-        extra_cols:  dict | None,
+        result: Any,
+        table: _AliasTable,
+        method: str,
+        roi_mask: np.ndarray | None,
+        subject_id: str,
+        session_id: str,
+        roi_label: str,
+        extra_cols: dict | None,
         *,
-        scalars:     bool = False,
-        hint:        str  = "",
+        scalars: bool = False,
+        hint: str = "",
     ) -> None:
         source = _as_mapping(result, method)
         values, _ = _resolve(source, table, method, scalars=scalars)
         if not values:
             _raise_nothing_found(source, table, method, hint)
-        self._record(values, roi_mask, subject_id, session_id, roi_label,
-                     extra_cols, method)
+        self._record(values, roi_mask, subject_id, session_id, roi_label, extra_cols, method)
 
     # ── Output ────────────────────────────────────────────────────────────────
 
     def write(
         self,
-        outfile:        str | Path,
+        outfile: str | Path,
         decimal_places: int = 4,
     ) -> Path:
         """
@@ -281,16 +284,20 @@ class _SummaryBase:
         n_subj = len(data)
 
         if n_subj < 2:
-            return {"icc": np.nan, "n_subj": n_subj, "n_sess": 0,
-                    "interpretation": "insufficient data"}
+            return {
+                "icc": np.nan,
+                "n_subj": n_subj,
+                "n_sess": 0,
+                "interpretation": "insufficient data",
+            }
 
         n_sess = min(len(v) for v in data.values())
-        Y = np.array([v[:n_sess] for v in data.values()])   # (n, k)
+        Y = np.array([v[:n_sess] for v in data.values()])  # (n, k)
 
-        n, k       = Y.shape
+        n, k = Y.shape
         grand_mean = Y.mean()
-        row_means  = Y.mean(axis=1)
-        col_means  = Y.mean(axis=0)
+        row_means = Y.mean(axis=1)
+        col_means = Y.mean(axis=0)
 
         SSR = k * np.sum((row_means - grand_mean) ** 2)
         SSC = n * np.sum((col_means - grand_mean) ** 2)
@@ -304,18 +311,22 @@ class _SummaryBase:
         denom = MSR + (k - 1) * MSE + (k / n) * (MSC - MSE)
         icc_val = float(np.clip((MSR - MSE) / denom if denom > 0 else 0.0, 0.0, 1.0))
 
-        interp = ("poor" if icc_val < 0.5 else
-                  "moderate" if icc_val < 0.75 else
-                  "good" if icc_val < 0.9 else
-                  "excellent")
+        interp = (
+            "poor"
+            if icc_val < 0.5
+            else "moderate"
+            if icc_val < 0.75
+            else "good"
+            if icc_val < 0.9
+            else "excellent"
+        )
 
-        return {"icc": icc_val, "n_subj": n_subj, "n_sess": n_sess,
-                "interpretation": interp}
+        return {"icc": icc_val, "n_subj": n_subj, "n_sess": n_sess, "interpretation": interp}
 
     def compute_cov(
         self,
         subject_id: str,
-        param:      str,
+        param: str,
     ) -> float:
         """
         Within-subject Coefficient of Variation across repeated sessions.
@@ -334,16 +345,15 @@ class _SummaryBase:
         -------
         float  CoV in percent, or NaN if fewer than two sessions are found.
         """
-        col  = f"{param}_mean"
+        col = f"{param}_mean"
         vals = [
-            float(r[col]) for r in self.rows
-            if r.get("subject_id") == subject_id
-            and col in r
-            and np.isfinite(float(r[col]))
+            float(r[col])
+            for r in self.rows
+            if r.get("subject_id") == subject_id and col in r and np.isfinite(float(r[col]))
         ]
         if len(vals) < 2:
             return float("nan")
-        arr  = np.asarray(vals, dtype=float)
+        arr = np.asarray(vals, dtype=float)
         mean = float(np.mean(arr))
         return float(np.std(arr) / mean * 100.0) if mean != 0 else float("nan")
 
@@ -352,7 +362,7 @@ class _SummaryBase:
     def _param_names(self) -> list[str]:
         """Return unique parameter base names (column prefixes)."""
         params: list[str] = []
-        seen: set[str]    = set()
+        seen: set[str] = set()
         for row in self.rows:
             for k in row:
                 for suffix in _STATS:
@@ -393,7 +403,7 @@ class _SummaryBase:
         self,
         subject_id: str | None = None,
         session_id: str | None = None,
-        roi_label:  str | None = None,
+        roi_label: str | None = None,
     ) -> Self:
         """
         Return a new QuantSummary containing only matching rows.
@@ -413,7 +423,7 @@ class _SummaryBase:
                 continue
             if session_id and row.get("session_id") != session_id:
                 continue
-            if roi_label  and row.get("roi") != roi_label:
+            if roi_label and row.get("roi") != roi_label:
                 continue
             out.rows.append(row)
         return out

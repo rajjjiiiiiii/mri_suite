@@ -77,6 +77,7 @@ __all__ = [
 # Unit conversion helpers
 # ============================================================================
 
+
 def hz_to_ppm(b0_hz: np.ndarray, larmor_hz: float) -> np.ndarray:
     """Convert B0 map from Hz to ppm.  larmor_hz: e.g. 127.74e6 for 3T ¹H."""
     return b0_hz / larmor_hz * 1e6
@@ -91,10 +92,11 @@ def hz_to_rad_s(b0_hz: np.ndarray) -> np.ndarray:
 # Shared I/O helpers
 # ============================================================================
 
+
 def _load(path: str):
     """Load NIfTI; return (image, array_float32, spacing, origin, json_meta)."""
     im, arr, sp, or_ = load_ants(path)
-    jp   = Path(path).with_suffix("").with_suffix(".json")
+    jp = Path(path).with_suffix("").with_suffix(".json")
     meta = json.loads(jp.read_text()) if jp.exists() else {}
     return im, arr, sp, or_, meta
 
@@ -106,15 +108,16 @@ def _save(arr, sp, or_, path, meta=None):
 
 
 def _out(outdir, src, tag):
-    p    = Path(src)
+    p = Path(src)
     stem = p.name.split(".")[0]
-    ext  = "." + ".".join(p.name.split(".")[1:])
+    ext = "." + ".".join(p.name.split(".")[1:])
     return str(Path(outdir) / f"{stem}_{tag}{ext}")
 
 
 # ============================================================================
 # Object mask helper (fallback when no mask provided)
 # ============================================================================
+
 
 def _make_mask(mag_arr: np.ndarray) -> np.ndarray:
     """
@@ -134,18 +137,19 @@ def _make_mask(mag_arr: np.ndarray) -> np.ndarray:
 # 1. Dual-echo GRE phase-difference field map
 # ============================================================================
 
+
 def dual_echo_gre(
-    te1_phase:   str,
-    te2_phase:   str,
-    te1_ms:      float,
-    te2_ms:      float,
-    te1_mag:     str | None = None,
-    te2_mag:     str | None = None,
-    mask:        str | None = None,
-    outdir:      str        = "./",
-    unwrap:      bool       = True,
-    smooth_mm:   float      = 3.0,
-    phase_range: tuple      = (-np.pi, np.pi),
+    te1_phase: str,
+    te2_phase: str,
+    te1_ms: float,
+    te2_ms: float,
+    te1_mag: str | None = None,
+    te2_mag: str | None = None,
+    mask: str | None = None,
+    outdir: str = "./",
+    unwrap: bool = True,
+    smooth_mm: float = 3.0,
+    phase_range: tuple = (-np.pi, np.pi),
 ) -> dict:
     """
     Estimate B0 from two GRE phase images (standard phase-difference method).
@@ -196,7 +200,7 @@ def dual_echo_gre(
     os.makedirs(outdir, exist_ok=True)
 
     _, ph1_arr, sp, or_, meta1 = _load(te1_phase)
-    _, ph2_arr, _, _, _        = _load(te2_phase)
+    _, ph2_arr, _, _, _ = _load(te2_phase)
 
     # Rescale to radians if needed
     lo, hi = phase_range
@@ -204,7 +208,7 @@ def dual_echo_gre(
         ph1_arr = (ph1_arr - lo) / (hi - lo) * 2 * np.pi - np.pi
         ph2_arr = (ph2_arr - lo) / (hi - lo) * 2 * np.pi - np.pi
 
-    delta_te_s = (te2_ms - te1_ms) * 1e-3   # ms → s
+    delta_te_s = (te2_ms - te1_ms) * 1e-3  # ms → s
     if delta_te_s <= 0:
         raise ValueError(f"TE2 ({te2_ms} ms) must be greater than TE1 ({te1_ms} ms).")
 
@@ -238,23 +242,30 @@ def dual_echo_gre(
 
     b0_rad = hz_to_rad_s(b0_hz)
 
-    logger.info(f"[B0map] ΔTE={delta_te_s*1000:.2f} ms  "
-                f"range [{b0_hz[brain_mask].min():.1f}, {b0_hz[brain_mask].max():.1f}] Hz")
+    logger.info(
+        f"[B0map] ΔTE={delta_te_s * 1000:.2f} ms  "
+        f"range [{b0_hz[brain_mask].min():.1f}, {b0_hz[brain_mask].max():.1f}] Hz"
+    )
 
-    meta = {**meta1, "B0Method": "dual_echo_gre",
-            "TE1_ms": te1_ms, "TE2_ms": te2_ms,
-            "DeltaTE_s": delta_te_s, "Units": "Hz"}
+    meta = {
+        **meta1,
+        "B0Method": "dual_echo_gre",
+        "TE1_ms": te1_ms,
+        "TE2_ms": te2_ms,
+        "DeltaTE_s": delta_te_s,
+        "Units": "Hz",
+    }
 
-    out_hz  = _out(outdir, te1_phase, "B0map_Hz")
+    out_hz = _out(outdir, te1_phase, "B0map_Hz")
     out_rad = _out(outdir, te1_phase, "B0map_radps")
-    _save(b0_hz,  sp, or_, out_hz,  {**meta, "Units": "Hz"})
+    _save(b0_hz, sp, or_, out_hz, {**meta, "Units": "Hz"})
     _save(b0_rad, sp, or_, out_rad, {**meta, "Units": "rad/s"})
 
     return {
-        "b0_hz":       b0_hz,
-        "b0_rad_s":    b0_rad,
-        "phase_diff":  phase_diff_masked,
-        "b0_path":     out_hz,
+        "b0_hz": b0_hz,
+        "b0_rad_s": b0_rad,
+        "phase_diff": phase_diff_masked,
+        "b0_path": out_hz,
         "b0_rad_path": out_rad,
     }
 
@@ -275,12 +286,13 @@ def _laplacian_unwrap(phase: np.ndarray, mask: np.ndarray) -> np.ndarray:
 # 2. Triple-echo GRE field map (more robust to noise)
 # ============================================================================
 
+
 def triple_echo_gre(
     phases_te: list[tuple[str, float]],
-    mag_te:    list[str] | None = None,
-    mask:      str | None       = None,
-    outdir:    str              = "./",
-    smooth_mm: float            = 3.0,
+    mag_te: list[str] | None = None,
+    mask: str | None = None,
+    outdir: str = "./",
+    smooth_mm: float = 3.0,
 ) -> dict:
     """
     Estimate B0 from three GRE phase images using weighted least squares.
@@ -310,13 +322,13 @@ def triple_echo_gre(
     os.makedirs(outdir, exist_ok=True)
 
     phases = []
-    tes    = []
+    tes = []
     sp = or_ = None
     meta: dict = {}
     for path, te_ms in sorted(phases_te, key=lambda x: x[1]):
         _, arr, sp, or_, meta = _load(path)
         phases.append(arr)
-        tes.append(te_ms * 1e-3)   # ms → s
+        tes.append(te_ms * 1e-3)  # ms → s
     if sp is None:
         raise ValueError("phases_te is empty; no phase image was loaded")
 
@@ -325,7 +337,7 @@ def triple_echo_gre(
         weights = []
         for mpath in sorted(mag_te):
             _, marr, _, _, _ = _load(mpath)
-            weights.append(marr ** 2)
+            weights.append(marr**2)
     else:
         weights = [np.ones_like(phases[0])] * 3
 
@@ -338,20 +350,20 @@ def triple_echo_gre(
 
     # Weighted LS estimate: B0 = Σ(w_i * ΔΦ_i/ΔTE_i) / Σ(w_i)
     # using pairs (TE1,TE2) and (TE2,TE3) for redundancy
-    pairs   = [(0, 1), (1, 2), (0, 2)]
-    b0_sum  = np.zeros_like(phases[0])
-    w_sum   = np.zeros_like(phases[0])
+    pairs = [(0, 1), (1, 2), (0, 2)]
+    b0_sum = np.zeros_like(phases[0])
+    w_sum = np.zeros_like(phases[0])
 
     for i, j in pairs:
-        d_te   = tes[j] - tes[i]
-        d_phi  = np.angle(np.exp(1j * (phases[j] - phases[i])))
-        d_phi  = _laplacian_unwrap(d_phi, brain_mask)
+        d_te = tes[j] - tes[i]
+        d_phi = np.angle(np.exp(1j * (phases[j] - phases[i])))
+        d_phi = _laplacian_unwrap(d_phi, brain_mask)
         b0_est = d_phi / (2.0 * np.pi * d_te)
-        w      = (weights[i] + weights[j]) / 2.0
+        w = (weights[i] + weights[j]) / 2.0
         b0_sum += w * b0_est
-        w_sum  += w
+        w_sum += w
 
-    with np.errstate(divide='ignore', invalid='ignore'):
+    with np.errstate(divide="ignore", invalid="ignore"):
         b0_hz = np.where(w_sum > 0, b0_sum / w_sum, 0.0) * brain_mask
 
     if smooth_mm > 0:
@@ -359,12 +371,14 @@ def triple_echo_gre(
         b0_hz = ndimage.gaussian_filter(b0_hz, sigma=sigma_vox) * brain_mask
 
     b0_rad = hz_to_rad_s(b0_hz)
-    logger.info(f"[B0map/triple] range [{b0_hz[brain_mask].min():.1f}, {b0_hz[brain_mask].max():.1f}] Hz")
+    logger.info(
+        f"[B0map/triple] range [{b0_hz[brain_mask].min():.1f}, {b0_hz[brain_mask].max():.1f}] Hz"
+    )
 
     ref_path = phases_te[0][0]
-    out_hz  = _out(outdir, ref_path, "B0map_triple_Hz")
+    out_hz = _out(outdir, ref_path, "B0map_triple_Hz")
     out_rad = _out(outdir, ref_path, "B0map_triple_radps")
-    _save(b0_hz,  sp, or_, out_hz,  {**meta, "B0Method": "triple_echo", "Units": "Hz"})
+    _save(b0_hz, sp, or_, out_hz, {**meta, "B0Method": "triple_echo", "Units": "Hz"})
     _save(b0_rad, sp, or_, out_rad, {**meta, "B0Method": "triple_echo", "Units": "rad/s"})
 
     return {"b0_hz": b0_hz, "b0_rad_s": b0_rad, "b0_path": out_hz}
@@ -374,10 +388,11 @@ def triple_echo_gre(
 # 3. EPI-based field map (from FSL topup output)
 # ============================================================================
 
+
 def epi_based(
     topup_fieldmap: str,
-    outdir:         str   = "./",
-    smooth_mm:      float = 3.0,
+    outdir: str = "./",
+    smooth_mm: float = 3.0,
 ) -> dict:
     """
     Load and return the B0 field map produced by FSL topup.
@@ -406,14 +421,14 @@ def epi_based(
 
     if smooth_mm > 0:
         sigma_vox = smooth_mm / (2.355 * np.mean(sp))
-        rad_arr   = ndimage.gaussian_filter(rad_arr, sigma=sigma_vox)
+        rad_arr = ndimage.gaussian_filter(rad_arr, sigma=sigma_vox)
 
     hz_arr = rad_arr / (2.0 * np.pi)
     logger.info(f"[B0map/epi] topup map range [{hz_arr.min():.1f}, {hz_arr.max():.1f}] Hz")
 
-    out_hz  = _out(outdir, topup_fieldmap, "B0map_Hz")
+    out_hz = _out(outdir, topup_fieldmap, "B0map_Hz")
     out_rad = _out(outdir, topup_fieldmap, "B0map_radps")
-    _save(hz_arr,  sp, or_, out_hz,  {**meta, "B0Method": "topup", "Units": "Hz"})
+    _save(hz_arr, sp, or_, out_hz, {**meta, "B0Method": "topup", "Units": "Hz"})
     _save(rad_arr, sp, or_, out_rad, {**meta, "B0Method": "topup", "Units": "rad/s"})
 
     return {"b0_hz": hz_arr, "b0_rad_s": rad_arr, "b0_path": out_hz}
@@ -423,10 +438,11 @@ def epi_based(
 # 4. B0 summary statistics
 # ============================================================================
 
+
 def b0_stats(
-    b0_hz:   np.ndarray,
-    mask:    np.ndarray | None = None,
-    rois:    dict | None       = None,
+    b0_hz: np.ndarray,
+    mask: np.ndarray | None = None,
+    rois: dict | None = None,
 ) -> dict:
     """
     Compute B0 inhomogeneity summary statistics.
@@ -459,13 +475,13 @@ def b0_stats(
     if mask is None:
         mask = b0_hz != 0
 
-    vals   = b0_hz[mask]
+    vals = b0_hz[mask]
     result: dict[str, Any] = {
-        "mean_hz":      float(np.mean(vals)),
-        "std_hz":       float(np.std(vals)),
+        "mean_hz": float(np.mean(vals)),
+        "std_hz": float(np.std(vals)),
         "peak_to_peak": float(np.ptp(vals)),
-        "pct95_hz":     float(np.percentile(np.abs(vals), 95)),
-        "n_voxels":     int(mask.sum()),
+        "pct95_hz": float(np.percentile(np.abs(vals), 95)),
+        "n_voxels": int(mask.sum()),
     }
 
     if rois:
@@ -477,12 +493,14 @@ def b0_stats(
                 continue
             roi_stats[roi_name] = {
                 "mean_hz": float(np.mean(roi_vals)),
-                "std_hz":  float(np.std(roi_vals)),
-                "n_vox":   int(roi_vals.size),
+                "std_hz": float(np.std(roi_vals)),
+                "n_vox": int(roi_vals.size),
             }
         result["roi_stats"] = roi_stats
 
-    logger.info(f"[B0stats] mean={result['mean_hz']:.1f} Hz, "
-                f"std={result['std_hz']:.1f} Hz, "
-                f"p2p={result['peak_to_peak']:.1f} Hz")
+    logger.info(
+        f"[B0stats] mean={result['mean_hz']:.1f} Hz, "
+        f"std={result['std_hz']:.1f} Hz, "
+        f"p2p={result['peak_to_peak']:.1f} Hz"
+    )
     return result

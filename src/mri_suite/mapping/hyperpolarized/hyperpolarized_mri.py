@@ -95,7 +95,10 @@ _DENOM_EPS = 1e-9
 
 
 def _exchange_step_factors(
-    kPL: float, r1p: float, r1l: float, tr_s: float,
+    kPL: float,
+    r1p: float,
+    r1l: float,
+    tr_s: float,
 ) -> tuple[float, float, float]:
     """Exact one-TR propagators of the two-site P → L exchange ODEs.
 
@@ -124,9 +127,11 @@ def _exchange_step_factors(
 # I/O helpers
 # ============================================================================
 
+
 def _load_image(path: str) -> np.ndarray:
     """Load a NIfTI via ANTs and return a float32 numpy array (lazy import)."""
     import ants  # noqa: PLC0415 — intentionally lazy
+
     return ants.image_read(str(path)).numpy().astype(np.float32)
 
 
@@ -141,6 +146,7 @@ def _save_nifti(array: np.ndarray, fname: str, outdir: str, geometry=None) -> No
 # ============================================================================
 # Dataclass
 # ============================================================================
+
 
 @dataclass
 class HPResult:
@@ -167,6 +173,7 @@ class HPResult:
 # ============================================================================
 # Simulation
 # ============================================================================
+
 
 def simulate_hp_exchange(
     kPL: float,
@@ -231,19 +238,22 @@ def simulate_hp_exchange(
 
     logger.info(
         "simulate_hp_exchange: kPL=%.4f, n=%d, TR=%.2f s",
-        kPL, n_timepoints, tr_s,
+        kPL,
+        n_timepoints,
+        tr_s,
     )
     return {
         "pyruvate_signal": pyr.astype(np.float64),
-        "lactate_signal":  lac.astype(np.float64),
-        "time_s":          time,
-        "kPL":             float(kPL),
+        "lactate_signal": lac.astype(np.float64),
+        "time_s": time,
+        "kPL": float(kPL),
     }
 
 
 # ============================================================================
 # kPL fitting
 # ============================================================================
+
 
 def _build_lactate_model(tr_s: float, t1_pyr_s: float, t1_lac_s: float):
     """Return a callable ``model(pyruvate_signal, kPL) -> lactate_signal``.
@@ -371,32 +381,28 @@ def fit_kPL(
     # 1-D (single voxel)
     # ---------------------------------------------------------------
     if pyr.ndim == 1:
-        kpl_val, kpl_std, r2 = _fit_single_voxel(
-            pyr, lac, tr_s, t1_pyr_s, t1_lac_s, kPL_bounds
-        )
+        kpl_val, kpl_std, r2 = _fit_single_voxel(pyr, lac, tr_s, t1_pyr_s, t1_lac_s, kPL_bounds)
         logger.info("fit_kPL (1-D): kPL=%.4f ± %.4f, R²=%.4f", kpl_val, kpl_std, r2)
         return {
-            "kPL_map":     kpl_val,
+            "kPL_map": kpl_val,
             "kPL_std_map": kpl_std,
-            "r2_map":      r2,
+            "r2_map": r2,
         }
 
     # ---------------------------------------------------------------
     # 4-D (spatial)
     # ---------------------------------------------------------------
     if pyr.ndim != 4:
-        raise ValueError(
-            f"pyruvate_signal must be 1-D or 4-D; got {pyr.ndim}-D."
-        )
+        raise ValueError(f"pyruvate_signal must be 1-D or 4-D; got {pyr.ndim}-D.")
 
     nx, ny, nz, _ = pyr.shape
 
     if mask is None:
         mask = np.ones((nx, ny, nz), dtype=bool)
 
-    kPL_map     = np.zeros((nx, ny, nz), dtype=np.float32)
+    kPL_map = np.zeros((nx, ny, nz), dtype=np.float32)
     kPL_std_map = np.zeros((nx, ny, nz), dtype=np.float32)
-    r2_map      = np.zeros((nx, ny, nz), dtype=np.float32)
+    r2_map = np.zeros((nx, ny, nz), dtype=np.float32)
 
     for ix in range(nx):
         for iy in range(ny):
@@ -406,15 +412,18 @@ def fit_kPL(
                 kpl_val, kpl_std, r2 = _fit_single_voxel(
                     pyr[ix, iy, iz, :],
                     lac[ix, iy, iz, :],
-                    tr_s, t1_pyr_s, t1_lac_s, kPL_bounds,
+                    tr_s,
+                    t1_pyr_s,
+                    t1_lac_s,
+                    kPL_bounds,
                 )
-                kPL_map[ix, iy, iz]     = kpl_val
+                kPL_map[ix, iy, iz] = kpl_val
                 kPL_std_map[ix, iy, iz] = kpl_std
-                r2_map[ix, iy, iz]      = r2
+                r2_map[ix, iy, iz] = r2
 
-    _save_nifti(kPL_map,     "kPL_map.nii.gz",     outdir, geometry=_geom)
+    _save_nifti(kPL_map, "kPL_map.nii.gz", outdir, geometry=_geom)
     _save_nifti(kPL_std_map, "kPL_std_map.nii.gz", outdir, geometry=_geom)
-    _save_nifti(r2_map,      "r2_map.nii.gz",       outdir, geometry=_geom)
+    _save_nifti(r2_map, "r2_map.nii.gz", outdir, geometry=_geom)
 
     logger.info(
         "fit_kPL (4-D): mean kPL = %.4f over %d masked voxels.",
@@ -422,15 +431,16 @@ def fit_kPL(
         int(mask.sum()),
     )
     return {
-        "kPL_map":     kPL_map,
+        "kPL_map": kPL_map,
         "kPL_std_map": kPL_std_map,
-        "r2_map":      r2_map,
+        "r2_map": r2_map,
     }
 
 
 # ============================================================================
 # Apparent Exchange Rate (AER)
 # ============================================================================
+
 
 def compute_apparent_exchange_rate(
     pyruvate_signal: np.ndarray,
@@ -476,7 +486,10 @@ def compute_apparent_exchange_rate(
     aer = auc_lac / (auc_pyr * tr_s)
     logger.debug(
         "AER = %.4f (AUC_lac=%.4f, AUC_pyr=%.4f, TR=%.2f)",
-        aer, auc_lac, auc_pyr, tr_s,
+        aer,
+        auc_lac,
+        auc_pyr,
+        tr_s,
     )
     return float(aer)
 
@@ -484,6 +497,7 @@ def compute_apparent_exchange_rate(
 # ============================================================================
 # T1 relaxation correction
 # ============================================================================
+
 
 def correct_t1_relaxation(
     signal: np.ndarray,

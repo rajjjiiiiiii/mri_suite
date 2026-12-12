@@ -22,10 +22,11 @@ logger = logging.getLogger(__name__)
 # 9.  Brain AGE estimation
 # ============================================================================
 
+
 def estimate_brain_age(
-    t1_image:         str,
+    t1_image: str,
     do_preprocessing: bool = True,
-    verbose:          bool = False,
+    verbose: bool = False,
 ) -> dict:
     """
     Estimate biological brain age from T1w MRI using ANTsPyNet.
@@ -57,9 +58,9 @@ def estimate_brain_age(
 
     logger.info(f"[BrainAGE] {Path(t1_image).name} …")
     age = apn.brain_age(
-        t1               = im,
-        do_preprocessing = do_preprocessing,
-        verbose          = verbose,
+        t1=im,
+        do_preprocessing=do_preprocessing,
+        verbose=verbose,
     )
     # ANTsPyNet returns a scalar or dict depending on version
     if isinstance(age, dict):
@@ -73,18 +74,20 @@ def estimate_brain_age(
     logger.info(f"  Predicted brain age: {predicted_age:.1f} years")
     return {
         "predicted_age_years": round(predicted_age, 2),
-        "age_gap_years":       None,
+        "age_gap_years": None,
     }
+
 
 # ============================================================================
 # 11.  MRI super-resolution
 # ============================================================================
 
+
 def super_resolve(
-    image:    str,
-    scale:    int        = 2,
-    outdir:   str | None = None,
-    verbose:  bool       = False,
+    image: str,
+    scale: int = 2,
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     MRI super-resolution using ANTsPyNet SRCNN/DBPN model.
@@ -126,22 +129,25 @@ def super_resolve(
     logger.info(f"[SuperResolution] scale={scale}×: {Path(image).name} …")
     sr_im = apn.mri_super_resolution(im, verbose=verbose)
 
-    sr_arr     = sr_im.numpy().astype(np.float32)
-    new_sp     = tuple(s / scale for s in sp)
+    sr_arr = sr_im.numpy().astype(np.float32)
+    new_sp = tuple(s / scale for s in sp)
 
     result = {
-        "super_resolved":      sr_arr,
-        "output_spacing":      new_sp,
+        "super_resolved": sr_arr,
+        "output_spacing": new_sp,
         "super_resolved_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-SuperResolution",
-                "Scale": scale, "InputSpacing": sp, "OutputSpacing": new_sp}
+        meta = {
+            "Method": "ANTsPyNet-SuperResolution",
+            "Scale": scale,
+            "InputSpacing": sp,
+            "OutputSpacing": new_sp,
+        }
         result["super_resolved_path"] = _save(
-            sr_arr, new_sp, or_,
-            _out(outdir, image, f"SR{scale}x"), meta
+            sr_arr, new_sp, or_, _out(outdir, image, f"SR{scale}x"), meta
         )
         logger.info(f"  Super-resolved → {Path(result['super_resolved_path']).name}")
 
@@ -149,22 +155,24 @@ def super_resolve(
     logger.info(f"  Spacing: {sp} mm  →  {new_sp} mm")
     return result
 
+
 # ============================================================================
 # 12.  Data augmentation pipeline
 # ============================================================================
 
+
 def augment_image(
-    image:           str,
-    segmentation:    str | None = None,
-    n_augmentations: int        = 8,
-    outdir:          str | None = None,
-    seed:            int        = 42,
+    image: str,
+    segmentation: str | None = None,
+    n_augmentations: int = 8,
+    outdir: str | None = None,
+    seed: int = 42,
     # Augmentation toggles
-    add_noise:           bool  = True,
-    noise_std_range:     tuple = (0.0, 0.1),
-    histogram_warp:      bool  = True,
-    simulate_bias:       bool  = True,
-    random_spatial:      bool  = True,
+    add_noise: bool = True,
+    noise_std_range: tuple = (0.0, 0.1),
+    histogram_warp: bool = True,
+    simulate_bias: bool = True,
+    random_spatial: bool = True,
     spatial_transform_type: str = "deformationField",
 ) -> dict:
     """
@@ -226,8 +234,8 @@ def augment_image(
     logger.info(f"[Augmentation] {n_augmentations}× augmentation: {Path(image).name} …")
 
     aug_images = []
-    aug_segs   = []
-    aug_paths  = []
+    aug_segs = []
+    aug_paths = []
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -235,14 +243,14 @@ def augment_image(
     for i in range(n_augmentations):
         # Build the augmentation call kwargs
         kwargs: dict = {
-            "input_image_list":   [im],
+            "input_image_list": [im],
             "number_of_simulations": 1,
-            "sd_noise":           float(np.random.uniform(*noise_std_range)),
-            "reference_image":    im,
-            "transform_type":     spatial_transform_type if random_spatial else "identity",
-            "noise_parameters":   noise_std_range if add_noise else None,
+            "sd_noise": float(np.random.uniform(*noise_std_range)),
+            "reference_image": im,
+            "transform_type": spatial_transform_type if random_spatial else "identity",
+            "noise_parameters": noise_std_range if add_noise else None,
             "sd_histogram_warping": 0.05 if histogram_warp else 0.0,
-            "sd_bias":             0.03 if simulate_bias   else 0.0,
+            "sd_bias": 0.03 if simulate_bias else 0.0,
         }
 
         if seg_im is not None:
@@ -250,7 +258,7 @@ def augment_image(
 
         try:
             aug_out = apn.randomly_transform_image_data(**kwargs)
-            aug_im  = aug_out["simulated_images"][0].numpy().astype(np.float32)
+            aug_im = aug_out["simulated_images"][0].numpy().astype(np.float32)
             aug_images.append(aug_im)
 
             aug_seg_arr = None
@@ -259,14 +267,22 @@ def augment_image(
                 aug_segs.append(aug_seg_arr)
 
             if outdir:
-                img_path = _save(aug_im, sp, or_,
-                                 _out(outdir, image, f"aug{i:03d}"),
-                                 {"Augmentation": i, "Seed": seed})
+                img_path = _save(
+                    aug_im,
+                    sp,
+                    or_,
+                    _out(outdir, image, f"aug{i:03d}"),
+                    {"Augmentation": i, "Seed": seed},
+                )
                 aug_paths.append(img_path)
                 if aug_seg_arr is not None:
-                    _save(aug_seg_arr.astype(np.float32), sp, or_,
-                          _out(outdir, image, f"aug{i:03d}_seg"),
-                          {"Augmentation": i, "Type": "segmentation"})
+                    _save(
+                        aug_seg_arr.astype(np.float32),
+                        sp,
+                        or_,
+                        _out(outdir, image, f"aug{i:03d}_seg"),
+                        {"Augmentation": i, "Type": "segmentation"},
+                    )
 
         # Augmentation runs ANTs transforms that raise assorted types; one bad
         # augmentation must not discard the others, so it is skipped and logged.
@@ -274,31 +290,34 @@ def augment_image(
             logger.warning("Augmentation %d failed; skipping it.", i, exc_info=True)
             warnings.warn(
                 f"Augmentation {i} failed: {e}.  Skipping.",
-                UserWarning, stacklevel=2,
+                UserWarning,
+                stacklevel=2,
             )
 
     logger.info(f"  Generated {len(aug_images)}/{n_augmentations} augmentations")
 
     return {
-        "augmented_images":        aug_images,
+        "augmented_images": aug_images,
         "augmented_segmentations": aug_segs if aug_segs else None,
-        "augmented_paths":         aug_paths,
-        "n_augmentations":         len(aug_images),
+        "augmented_paths": aug_paths,
+        "n_augmentations": len(aug_images),
     }
+
 
 # ============================================================================
 # 18. Standardised T1w preprocessing pipeline
 # ============================================================================
 
+
 def standardise_t1w(
-    t1_image:                  str,
+    t1_image: str,
     brain_extraction_modality: str | None = "t1",
-    template_transform_type:   str | None = None,
-    template:                  str        = "biobank",
-    do_bias_correction:        bool       = True,
-    truncate_intensity:        tuple      = (0.01, 0.99),
-    outdir:                    str | None = None,
-    verbose:                   bool       = False,
+    template_transform_type: str | None = None,
+    template: str = "biobank",
+    do_bias_correction: bool = True,
+    truncate_intensity: tuple = (0.01, 0.99),
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     Standardised T1w preprocessing using ANTsPyNet's integrated pipeline.
@@ -348,12 +367,12 @@ def standardise_t1w(
 
     result_apn = apn.preprocess_brain_image(
         im,
-        truncate_intensity         = truncate_intensity,
-        brain_extraction_modality  = brain_extraction_modality,
-        template_transform_type    = template_transform_type,
-        template                   = template,
-        do_bias_correction         = do_bias_correction,
-        verbose                    = verbose,
+        truncate_intensity=truncate_intensity,
+        brain_extraction_modality=brain_extraction_modality,
+        template_transform_type=template_transform_type,
+        template=template,
+        do_bias_correction=do_bias_correction,
+        verbose=verbose,
     )
 
     # Extract preprocessed image
@@ -378,37 +397,43 @@ def standardise_t1w(
     transforms = result_apn.get("template_transforms") or result_apn.get("registration")
 
     result = {
-        "preprocessed_image":  pp_arr,
-        "brain_mask":          brain_mask,
+        "preprocessed_image": pp_arr,
+        "brain_mask": brain_mask,
         "template_transforms": transforms,
-        "preprocessed_path":   None,
-        "mask_path":           None,
+        "preprocessed_path": None,
+        "mask_path": None,
     }
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-preprocess_brain_image",
-                "Template": template, "DoBiasCorrection": do_bias_correction}
+        meta = {
+            "Method": "ANTsPyNet-preprocess_brain_image",
+            "Template": template,
+            "DoBiasCorrection": do_bias_correction,
+        }
         result["preprocessed_path"] = _save(
-            pp_arr, sp, or_,
-            _out(outdir, t1_image, "preprocessed"), meta
+            pp_arr, sp, or_, _out(outdir, t1_image, "preprocessed"), meta
         )
         if brain_mask is not None:
             result["mask_path"] = _save(
-                brain_mask.astype(np.float32), sp, or_,
+                brain_mask.astype(np.float32),
+                sp,
+                or_,
                 _out(outdir, t1_image, "brain_mask"),
-                {**meta, "MaskType": "brain"}
+                {**meta, "MaskType": "brain"},
             )
         logger.info(f"  Preprocessed → {Path(result['preprocessed_path']).name}")
 
     return result
 
+
 # ============================================================================
 # 19. MRI modality classification
 # ============================================================================
 
+
 def classify_mri_modality(
-    image:   str,
+    image: str,
     verbose: bool = False,
 ) -> dict:
     """
@@ -460,46 +485,49 @@ def classify_mri_modality(
 
     # df is a pandas DataFrame with one row and modality columns
     probs = {}
-    pred  = "unknown"
-    conf  = 0.0
+    pred = "unknown"
+    conf = 0.0
     try:
         if hasattr(df, "columns"):
-            cols  = list(df.columns)
+            cols = list(df.columns)
             probs = {c: float(df[c].iloc[0]) for c in cols}
-            pred  = cols[int(df.values.argmax())]
-            conf  = float(df.values.max())
+            pred = cols[int(df.values.argmax())]
+            conf = float(df.values.max())
         else:
             # Some versions return a dict
             probs = {k: float(v) for k, v in df.items()}
-            pred  = max(probs, key=lambda k: probs[k])
-            conf  = probs[pred]
+            pred = max(probs, key=lambda k: probs[k])
+            conf = probs[pred]
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         # Unexpected result layout from this ANTsPyNet version: report "unknown".
-        logger.warning("Could not read the modality classification result; "
-                       "returning 'unknown'.", exc_info=True)
+        logger.warning(
+            "Could not read the modality classification result; returning 'unknown'.", exc_info=True
+        )
 
     logger.info(f"  Predicted modality: {pred}  (confidence {conf:.3f})")
 
     return {
-        "modality":     pred,
-        "confidence":   conf,
+        "modality": pred,
+        "confidence": conf,
         "probabilities": probs,
-        "is_t1":        pred.lower() in ("t1", "t1w", "mprage"),
-        "is_t2":        pred.lower() in ("t2", "t2w"),
-        "is_flair":     pred.lower() in ("flair",),
+        "is_t1": pred.lower() in ("t1", "t1w", "mprage"),
+        "is_t2": pred.lower() in ("t2", "t2w"),
+        "is_flair": pred.lower() in ("flair",),
     }
+
 
 # ============================================================================
 # 24. MRI inpainting (metal implants, skull-strip artefacts)
 # ============================================================================
 
+
 def inpaint_head(
-    image:    str,
+    image: str,
     roi_mask: str,
-    modality: str        = "t1",
-    mode:     str        = "axial",
-    outdir:   str | None = None,
-    verbose:  bool       = False,
+    modality: str = "t1",
+    mode: str = "axial",
+    outdir: str | None = None,
+    verbose: bool = False,
 ) -> dict:
     """
     In-paint signal voids in whole-head MRI using ANTsPyNet.
@@ -539,23 +567,30 @@ def inpaint_head(
     logger.info(f"[Inpaint] {Path(image).name}  modality={modality}  mode={mode} …")
 
     inpainted_im = apn.whole_head_inpainting(
-        im, mask_im,
-        modality = modality,
-        mode     = mode,
-        verbose  = verbose,
+        im,
+        mask_im,
+        modality=modality,
+        mode=mode,
+        verbose=verbose,
     )
-    inpainted_arr = inpainted_im.numpy().astype(np.float32) if hasattr(inpainted_im, "numpy") else np.asarray(inpainted_im)
+    inpainted_arr = (
+        inpainted_im.numpy().astype(np.float32)
+        if hasattr(inpainted_im, "numpy")
+        else np.asarray(inpainted_im)
+    )
 
     result: dict[str, Any] = {"inpainted_image": inpainted_arr, "inpainted_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
-        meta = {"Method": "ANTsPyNet-whole_head_inpainting",
-                "Modality": modality, "Mode": mode,
-                "Warning": "Inpainted voxels are not quantitatively valid"}
+        meta = {
+            "Method": "ANTsPyNet-whole_head_inpainting",
+            "Modality": modality,
+            "Mode": mode,
+            "Warning": "Inpainted voxels are not quantitatively valid",
+        }
         result["inpainted_path"] = _save(
-            inpainted_arr, sp, or_,
-            _out(outdir, image, "inpainted"), meta
+            inpainted_arr, sp, or_, _out(outdir, image, "inpainted"), meta
         )
         logger.info(f"  Inpainted → {Path(result['inpainted_path']).name}")
 
