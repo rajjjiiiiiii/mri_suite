@@ -101,6 +101,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   case-insensitively. This changes the longitudinal ARIA results (new lesions and
   microbleeds against the previous session) of any cohort whose session names have
   numbers of different lengths; other cohorts are unchanged.
+- `segment_rodent_brain(species="rat")` required ANTsPyNet before it reached its Otsu
+  fallback, so the rat path, which uses no deep-learning model, failed without it. Only
+  the mouse path now needs ANTsPyNet. Two of its warning messages had `stacklevel=2`
+  pasted into their text; they read correctly again.
 
 ## [4.4.0] - 2026-12-11
 
