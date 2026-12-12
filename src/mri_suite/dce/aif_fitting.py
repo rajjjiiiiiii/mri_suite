@@ -110,6 +110,17 @@ def fit_aif(
 
     t = np.asarray(t, dtype=float)
     cp = np.asarray(cp, dtype=float)
+    if t.shape != cp.shape or t.ndim != 1:
+        raise ValueError(f"t and cp must be 1-D and the same length, got {t.shape} and {cp.shape}")
+    bad = np.flatnonzero(~(np.isfinite(t) & np.isfinite(cp)))
+    if bad.size:
+        shown = ", ".join(str(i) for i in bad[:10]) + (" ..." if bad.size > 10 else "")
+        raise ValueError(
+            f"fit_aif: {bad.size} of {cp.size} frames have a non-finite time or concentration "
+            f"(frames {shown}).  A NaN or infinite Cp usually means the signal could not be "
+            "converted to concentration (for example a saturated vessel); check the IDIF, "
+            "or drop those frames from t and cp."
+        )
 
     # ── Detect contrast arrival ──────────────────────────────────────────────
     if contrast_index is None:

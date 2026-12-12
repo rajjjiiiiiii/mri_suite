@@ -61,6 +61,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- `fit_aif` on a curve with NaN or infinite values failed inside SciPy with "bounds should
+  be a sequence containing finite real valued (min, max) pairs". It now checks `t` and `cp`
+  first and raises a `ValueError` that names the non-finite frames, and one for `t` and
+  `cp` of different shapes. Results for finite curves are unchanged.
 
 ## [4.4.0] - 2026-12-11
 

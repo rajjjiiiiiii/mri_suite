@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 # (Either NaN or finite is acceptable; the key is it does not crash)
 
@@ -41,6 +42,24 @@ class TestAIFFitting:
         assert fig is None
         assert params["rmse"] < 0.5, f"RMSE too high: {params['rmse']:.4f}"
         assert params["r2"] > 0.95, f"R² too low:   {params['r2']:.4f}"
+
+    @pytest.mark.parametrize("bad", [np.nan, np.inf])
+    @pytest.mark.parametrize("use_global", [False, True])
+    def test_fit_aif_names_non_finite_frames(self, bad, use_global):
+        """Regression: a NaN or inf in Cp failed inside SciPy with a message about bounds."""
+        from mri_suite.dce.aif_fitting import fit_aif
+
+        t = np.linspace(0, 120, 60)
+        cp = self._make_biexp_aif(t, t0=10.0, m1=0.05, m2=0.005)
+        cp[[7, 9]] = bad
+        with pytest.raises(ValueError, match=r"2 of 60 frames .*frames 7, 9"):
+            fit_aif(t, cp, use_global=use_global)
+
+    def test_fit_aif_rejects_mismatched_lengths(self):
+        from mri_suite.dce.aif_fitting import fit_aif
+
+        with pytest.raises(ValueError, match="same length"):
+            fit_aif(np.arange(10.0), np.ones(9))
 
     def test_fit_aif_output_shape(self):
         """cp_fitted must have the same shape as input t."""

@@ -1499,8 +1499,6 @@ They are not fixed yet; where there is a workaround, it is given.
   the Otsu fallback.
 - `mri-suite run` has its own `-v` (debug) and no `-q`, unlike the other
   subcommands.
-- `fit_aif` on a curve with NaN or infinite values fails inside SciPy with
-  "bounds should be a sequence containing finite real valued (min, max) pairs".
 <!-- --8<-- [end:limitations] -->
 
 ---
