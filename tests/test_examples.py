@@ -229,6 +229,21 @@ def test_example_matches_api(src):
     assert not problems, f"{len(problems)} problem(s):\n  " + "\n  ".join(problems)
 
 
+@pytest.mark.parametrize("path", NOTEBOOKS, ids=[p.name for p in NOTEBOOKS])
+def test_notebook_has_no_outputs(path):
+    """Notebooks are committed without outputs or execution counts (nbstripout does it)."""
+    cells = json.loads(path.read_text())["cells"]
+    dirty = [
+        i
+        for i, c in enumerate(cells)
+        if c["cell_type"] == "code" and (c.get("outputs") or c.get("execution_count") is not None)
+    ]
+    assert not dirty, (
+        f"{path.name} has outputs or execution counts in cells {dirty}; "
+        "run `uv run pre-commit run nbstripout --all-files`"
+    )
+
+
 # Examples that build their own synthetic data run in full.
 SELF_CONTAINED = [
     "30_cli_usage.py",

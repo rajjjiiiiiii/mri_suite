@@ -89,6 +89,7 @@ dev = [
     "ipykernel>=6.29",
     "pre-commit>=3.7",
     "nbstripout>=0.7",
+    "nbclient>=0.10",         # notebooks/run_notebook.py runs the tutorial notebook
 ]
 
 # Documentation site (mkdocs.yml; `uv run mkdocs serve`)
