@@ -83,6 +83,7 @@ def correct_bias_field(
     return_field : bool
         If True, also save the estimated bias field as a separate NIfTI.
         Useful for QC: a flat field (values ≈ 1 everywhere) indicates success.
+        The corrected image is the same either way.
 
     Returns
     -------
@@ -111,27 +112,25 @@ def correct_bias_field(
         mask_arr = foreground_mask(im.numpy())["mask"]
         mask_im = to_ants(mask_arr.astype(np.float32), like=im)
 
-    # Run N4 via ANTs Python wrapper
-    corrected = ants.n4_bias_field_correction(
-        im,
-        mask=mask_im,
-        shrink_factor=shrink_factor,
-        convergence={
-            "iters": n_iterations,
-            "tol": convergence_threshold,
-        },
-        spline_param=n_control_points,
-        return_bias_field=return_field,
-        verbose=False,
-    )
+    # Run N4 via ANTs Python wrapper.  It returns either the corrected image or,
+    # with return_bias_field=True, only the bias field, never both, so the field
+    # needs a second run.  N4 is deterministic: both runs fit the same field.
+    def _n4(return_bias_field: bool):
+        return ants.n4_bias_field_correction(
+            im,
+            mask=mask_im,
+            shrink_factor=shrink_factor,
+            convergence={
+                "iters": n_iterations,
+                "tol": convergence_threshold,
+            },
+            spline_param=n_control_points,
+            return_bias_field=return_bias_field,
+            verbose=False,
+        )
 
-    # ANTs returns the corrected image when return_bias_field=False,
-    # and a tuple (corrected, field) when return_bias_field=True.
-    if return_field and isinstance(corrected, tuple):
-        corrected_im, field_im = corrected
-    else:
-        corrected_im = corrected
-        field_im = None
+    corrected_im = _n4(False)
+    field_im = _n4(True) if return_field else None
 
     out_corr = _out(outdir, image, "N4corrected")
     corrected_im.to_file(out_corr)
