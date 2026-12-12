@@ -13,88 +13,87 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+Numerical outputs of existing functions are unchanged, with one exception, shown in
+bold under "Fixed": `calculate_fwe_dti` for voxels whose b=0 signal is not finite.
+The regression suite passes against the stored references, which were not regenerated.
+
 ### Added
 
 - `-q/--quiet` on every `mri-suite` subcommand, and `-v/--verbose` can now be
-  repeated. The default log level is WARNING, `-v` gives INFO, `-vv` gives DEBUG,
+  repeated. The default log level is WARNING, `-v` gives INFO, `-vv` gives DEBUG and
   `-q` gives errors only. Log messages go to stderr; results stay on stdout.
-- Ruff rule `T201` (no `print` in library code) in CI. Command-line entry points
-  (`__main__.py`, `dce/cli.py`), tests and examples are exempt.
 - Failed per-voxel fits are now reported. `dce.fitting.fit`, the VFA T1 fit and
   `calculate_fwe_dti` log one warning per call with the number of voxels that
   failed. The maps are unchanged: failed voxels stay NaN (DCE, VFA T1) or 0 (FWE-DTI).
-- Ruff rule `BLE001` (no bare `except Exception`) in CI. The three handlers that
-  must stay broad (ARIA batch runs, atlas warp-back, augmentation) say why and log
-  the traceback with `exc_info`.
 - `mri_suite.core.fitting.FIT_ERRORS`, the exception types a voxel fit may raise.
-- pytest turns a `RuntimeWarning` raised from `mri_suite` code into an error, so an
-  unhandled divide-by-zero or invalid value fails the test run. The spurious matmul
-  warnings that numpy on Apple Accelerate raises for finite data are ignored.
-
-- A `mypy` step in the CI lint job. It checks all of `src/mri_suite` and starts from
-  zero errors (it was 218). `core.io.load_image` has typed overloads, so
-  `with_geometry=True` returns `(array, geometry)` to the type checker.
-
-- A coverage floor: `[tool.coverage.report] fail_under = 74` in `pyproject.toml`
-  (measured line coverage of `src/mri_suite` was 74.1 %). The CI `test` job fails if
-  coverage drops below it.
-
-- CI checks formatting of all of `src` and `tests` (`ruff format --check`), and pins
-  ruff to 0.17.7 for both lint and format, because formatting depends on the ruff
-  version. `.pre-commit-config.yaml` runs `ruff-format` at the same version.
-  `.git-blame-ignore-revs` lists the formatting commit, so `git blame` skips it.
+- `Pipeline.output_dir`, `ModelSpec.require_func()` and `ModelSpec.require_p0_fn()`,
+  which raise `ValueError` with a message instead of failing on `None`.
+- CI checks, all failing the build:
+  - `mypy` on all of `src/mri_suite`. It started at 218 errors and is at 0.
+    `core.io.load_image` has typed overloads, so `with_geometry=True` returns
+    `(array, geometry)` to the type checker.
+  - Ruff rules `T201` (no `print` in library code; command-line entry points, tests and
+    examples are exempt) and `BLE001` (no bare `except Exception`; the three handlers
+    that must stay broad say why and log the traceback).
+  - `ruff format --check` on all of `src` and `tests`. Formatting depends on the ruff
+    version, so CI pins ruff to 0.17.7 for lint and format, and `.pre-commit-config.yaml`
+    runs `ruff-format` at the same version. `.git-blame-ignore-revs` lists the
+    formatting commit, so `git blame` skips it.
+  - A coverage floor: `[tool.coverage.report] fail_under = 74` in `pyproject.toml`
+    (measured line coverage of `src/mri_suite` was 74.1%).
+  - pytest turns a `RuntimeWarning` raised from `mri_suite` code into an error, so an
+    unhandled divide-by-zero or invalid value fails the test run. The spurious matmul
+    warnings that numpy on Apple Accelerate raises for finite data are ignored.
 
 ### Changed
 
-- Five large modules are now packages, split by task (the fifth, `dce.classes`, grew past
-  1,500 lines when the code was formatted). Every name still imports from
-  the old path (`from mri_suite.segmentation.segmentation_ml import segment_brain`
-  and the rest are unchanged), and results are unchanged. `segmentation_ml` is split
-  into `tissue`, `lesions`, `anatomy`, `image_tools`, `rodent` and `lung`;
-  `study_summary` into `tables`, `stats` and four class files; `corrections_mri` into
-  `intensity`, `artifacts`, `geometric`, `motion_physio`, `dixon` and `dwi`;
-  `intracranial_tumor` into `constants`, `measures`, `masks` and `response`; `dce.classes`
-  into `images`, `result`, `analysis` and `_common`. No source
-  file is longer than 1,500 lines, and a test keeps it that way.
+- **`-v` now means INFO and `-vv` means DEBUG.** Before, `-v` meant DEBUG. For
+  `mri-suite run` the default level stays INFO.
+- **Progress messages no longer appear on stdout.** In `clinical/aria_analysis.py`,
+  `dce/classes`, `mapping/diffusion/dwi_mapping.py` (DKI, FWE-DTI),
+  `mapping/exchange/mt_mapping.py` and `simulation/synthetic_mri.py`, `print` became
+  `logging`. Library users see the messages by enabling INFO logging.
+- Five large modules are now packages, split by task: `segmentation_ml` (into `tissue`,
+  `lesions`, `anatomy`, `image_tools`, `rodent`, `lung`), `study_summary` (`tables`,
+  `stats` and four class files), `corrections_mri` (`intensity`, `artifacts`,
+  `geometric`, `motion_physio`, `dixon`, `dwi`), `intracranial_tumor` (`constants`,
+  `measures`, `masks`, `response`) and `dce.classes` (`images`, `result`, `analysis`).
+  Every name still imports from the old path, and results are unchanged. No source file
+  is longer than 1,500 lines, and a test keeps it that way.
 - `QuantSummary` is built from mixin classes, so its `add_*` methods are inherited. The
-  API page lists them. `QuantSummary.filter()` now returns an instance of the same
-  class as the object it is called on (a `QuantSummary` for a plain `QuantSummary`).
+  API page lists them. `QuantSummary.filter()` returns an instance of the same class as
+  the object it is called on (a `QuantSummary` for a plain `QuantSummary`).
 - Log records from the split modules come from child loggers, for example
   `mri_suite.segmentation.segmentation_ml.lesions`. A handler set on the old name still
   receives them. Code that patches a private helper such as `_load` must now patch it
   in the submodule that uses it.
-
-- Progress messages in `clinical/aria_analysis.py`, `dce/classes.py`,
-  `mapping/diffusion/dwi_mapping.py` (DKI, FWE-DTI), `mapping/exchange/mt_mapping.py`
-  and `simulation/synthetic_mri.py` now use `logging` instead of `print`.
-  They no longer appear on stdout. Library users see them by enabling INFO logging.
-- `-v` now means INFO, as `-vv` means DEBUG. Before, `-v` meant DEBUG. For
-  `mri-suite run` the default stays INFO.
 - Exception handlers narrowed to the errors they are meant to catch, in `dce/fitting.py`,
   `dce/t1.py`, `dwi_mapping.py`, `dicom_bridge.py`, `segmentation_ml.py`, the three
   body-mapping save helpers, `intracranial_tumor.py`, `corrections_mri.py` and the
   bvals/bvecs loading in the `dti` command. An unexpected error type now surfaces
   instead of being swallowed. Results are unchanged for every case the tests cover,
   including the regression suite.
+- The NODDI model arrays (`odi_grid`, `ficvf_grid`, `dictionary`, `b_vals`, `b_vecs`)
+  default to empty arrays, not `None`, until `build()` is called.
 
 ### Fixed
 
-- Clearer errors instead of `None` failures: `Pipeline.output_dir`, a pipeline without a
-  `results` section, `ModelSpec` models with no function (NNLS), MRS fitting with a
-  custom basis but no `basis_names`, and an empty `images` list in the Dixon and
-  multi-coil combination corrections now raise `ValueError` with a message.
-
+- **`calculate_fwe_dti` output changes for voxels with a non-finite b=0 signal.** They
+  are now skipped. Before, such a voxel reused the tensor of the previous voxel (or
+  raised on the first voxel), so its maps held a neighbour's values. They are now 0.
+  Voxels with finite data are unchanged.
 - `shape_features` no longer raises `IndexError` for a two-voxel mask. Its minor and
   least axes are 0.0, as for any collinear mask.
 - `shape_features` with a non-finite voxel spacing (NaN or inf) returns NaN for every
   feature and logs a warning. Before, it raised `LinAlgError` or a `RuntimeWarning`.
   Results for finite spacings are unchanged.
-- **`calculate_fwe_dti` output changes for voxels with a non-finite b=0 signal.** They are now skipped. Before, it
-  reused the tensor of the previous voxel (or raised on the first voxel), so its maps
-  held a neighbour's values. Such voxels are now 0. Voxels with finite data are unchanged.
-- `write_nifti_from_dicom(..., "")` no longer writes a stray file named `..nii`
-  into the working directory. The empty path is meant to skip writing. Numerical
-  outputs are unchanged.
+- `write_nifti_from_dicom(..., "")` no longer writes a stray file named `..nii` into the
+  working directory. The empty path is meant to skip writing.
+- Clearer errors instead of failures on `None`: a pipeline without a `results` section,
+  a `ModelSpec` with no function (NNLS), MRS fitting with a custom basis but no
+  `basis_names`, and an empty `images_te` list in `correct_dixon` now raise `ValueError`
+  with a message. `estimate_brain_age` raises `ValueError`, not `TypeError`, when the
+  model result holds no age.
 
 ## [4.3.0] - 2026-12-08
 
