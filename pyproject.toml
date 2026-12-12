@@ -150,3 +150,11 @@ addopts   = "-v --tb=short --import-mode=importlib"
 markers = [
     "slow: long-running tests (deselect with -m 'not slow')",
 ]
+filterwarnings = [
+    # A RuntimeWarning raised from mri_suite code (divide by zero, invalid value,
+    # empty slice) means a degenerate input was not handled. Fail the test.
+    "error::RuntimeWarning:mri_suite.*",
+    # numpy built on Apple Accelerate reports a spurious "divide by zero" / "invalid
+    # value" flag from large matmul calls on finite data; results are correct.
+    "ignore:(divide by zero|overflow|invalid value) encountered in matmul:RuntimeWarning",
+]
