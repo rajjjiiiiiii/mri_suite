@@ -1,9 +1,5 @@
-"""
-test_uncovered_modules.py — Tests for atlas_registration, intracranial_tumor, study_summary
-============================================================================================
-All tests use synthetic in-memory data.  No NIfTI files, no ANTs I/O, no
-network access required.
-"""
+"""Tests for mri_suite.registration.atlas_registration."""
+
 from __future__ import annotations
 
 import numpy as np

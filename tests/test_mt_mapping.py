@@ -1,10 +1,8 @@
-"""Regression tests for the B1 / MT / intracranial-tumour correctness review.
-
-Each test builds data from the published forward model (not from the code
-under test) and checks the recovered values against ground truth.
-"""
+"""Tests for mri_suite.mapping.exchange.mt_mapping."""
 
 from __future__ import annotations
+
+import json
 
 import ants
 import numpy as np
@@ -15,41 +13,6 @@ def _write(path, arr):
     ants.from_numpy(np.asarray(arr, dtype=np.float32)).to_file(str(path))
     return str(path)
 
-
-# ============================================================================
-# B1 mapping
-# ============================================================================
-
-class TestB1Finalise:
-
-    def _dam_inputs(self, tmp_path, b1=1.0, fa=60.0):
-        shape = (24, 24, 8)
-        brain = np.zeros(shape, bool)
-        brain[4:20, 4:20, 2:6] = True
-        a = np.deg2rad(fa) * b1
-        s1 = np.where(brain, 1000 * np.sin(a), 0.0)
-        s2 = np.where(brain, 1000 * np.sin(2 * a), 0.0)
-        return (_write(tmp_path / "s1.nii.gz", s1),
-                _write(tmp_path / "s2.nii.gz", s2),
-                _write(tmp_path / "m.nii.gz", brain), brain)
-
-    def test_dam_background_stays_zero(self, tmp_path):
-        from mri_suite.mapping.fieldmaps.b1_mapping import double_angle
-        p1, p2, pm, brain = self._dam_inputs(tmp_path)
-        out = double_angle(p1, p2, 60.0, outdir=str(tmp_path), smooth_mm=0, mask=pm)
-        assert np.all(out["b1_ratio"][~brain] == 0.0)
-        np.testing.assert_allclose(out["b1_ratio"][brain], 1.0, rtol=1e-4)
-
-    def test_smoothing_has_no_edge_bias(self, tmp_path):
-        from mri_suite.mapping.fieldmaps.b1_mapping import double_angle
-        p1, p2, pm, brain = self._dam_inputs(tmp_path, b1=1.1)
-        out = double_angle(p1, p2, 60.0, outdir=str(tmp_path), smooth_mm=5, mask=pm)
-        np.testing.assert_allclose(out["b1_ratio"][brain], 1.1, rtol=1e-3)
-
-
-# ============================================================================
-# MT
-# ============================================================================
 
 def _bloch_mcconnell_mz(offset_hz, F, kf, T2b, T1, T2f, w1):
     """Reference two-pool steady state, solved as a linear system."""
@@ -121,14 +84,37 @@ class TestIhMTR:
         np.testing.assert_allclose(out["ihmtr"], -2.0, rtol=1e-5)
 
 
+def _make_nifti(arr, tmp_path, name="test.nii.gz"):
+    path = str(tmp_path / name)
+    ants.from_numpy(arr.astype(np.float32)).to_file(path)
+    stem = name.split(".")[0]
+    (tmp_path / f"{stem}.json").write_text(json.dumps({
+        "SeriesInstanceUID": "1.2.3.4.5",
+        "SOPInstanceUID":    "1.2.3.4.6",
+        "SeriesDescription": "TEST",
+    }))
+    return path
+
+
 # ============================================================================
-# Intracranial tumour
+# MTR ground truth
 # ============================================================================
 
-def _brats_phantom():
-    """Nested cubes: ET 6³ inside NCR 10³ inside ED 20³ (1 mm voxels)."""
-    seg = np.zeros((32, 32, 32), np.int16)
-    seg[6:26, 6:26, 6:26] = 2
-    seg[11:21, 11:21, 11:21] = 1
-    seg[13:19, 13:19, 13:19] = 9          # placeholder for ET label
-    return seg
+class TestMT:
+
+    def test_mtr_formula(self, tmp_path):
+        from mri_suite.mapping.exchange.mt_mapping import calculate_mtr
+
+        m0_val   = 1000.0
+        msat_val = 800.0
+        expected_mtr = (m0_val - msat_val) / m0_val * 100.0   # 20%
+
+        m0   = np.full((4,4,1), m0_val,   dtype=np.float32)
+        msat = np.full((4,4,1), msat_val, dtype=np.float32)
+
+        on_path  = _make_nifti(msat, tmp_path, "mt_on.nii.gz")
+        off_path = _make_nifti(m0,   tmp_path, "mt_off.nii.gz")
+
+        out = calculate_mtr(on_path, off_path, outdir=str(tmp_path / "out"))
+        mtr = out["mtr"][out["mtr"] > 0]
+        assert np.allclose(mtr, expected_mtr, atol=0.1)

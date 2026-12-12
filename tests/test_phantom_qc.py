@@ -4,6 +4,7 @@ test_phantom_qc.py — Tests for phantom_qc module (ACR & NIST/CaliberMRI QC)
 All tests use synthetic in-memory NumPy arrays; no file I/O or external
 tools are required.
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -603,3 +604,99 @@ class TestNISTSphereMasks:
         from mri_suite.qc.phantom_qc import compare_nist_spheres
         with pytest.raises(ValueError):
             compare_nist_spheres(np.zeros((4, 4)))
+
+
+# ============================================================================
+# QC functions numerical correctness
+# ============================================================================
+
+class TestQCNumerical:
+
+    def test_recirculation_threshold(self):
+        """Second peak at 30% of first peak should trigger detection."""
+        import warnings
+
+        from mri_suite.dce.qc import recirculation_index
+
+        t  = np.arange(0, 120, 2.0)
+        cp = np.zeros(len(t))
+        cp[10:20] = np.linspace(0, 3.0, 10)
+        cp[20:]   = 3.0 * np.exp(-0.05 * (t[20:] - t[20]))
+        # Add 30% second peak
+        peak2_idx = np.where(t == 80)[0][0]
+        cp[peak2_idx-2:peak2_idx+3] += 0.9   # 0.9/3.0 = 30% > threshold
+
+        with warnings.catch_warnings(record=True) as w:
+            warnings.simplefilter("always")
+            res = recirculation_index(cp, t, contrast_index=10)
+        assert res["detected"] is True
+        assert res["recirculation_fraction"] > 0.20
+
+    def test_recirculation_below_threshold(self):
+        """A tiny bump well below the detection threshold should NOT trigger.
+
+        recirculation_index fires when a second local maximum exceeds 20% of
+        the first-pass peak.  At t=80 the exponential tail value is ~0.40 mM.
+        Adding 0.10 gives ~0.50 mM total = 16.7% of the 3.0 mM peak — below
+        the 20% threshold and therefore should NOT be detected.
+        """
+        import warnings
+
+        from mri_suite.dce.qc import recirculation_index
+
+        t  = np.arange(0, 120, 2.0)
+        cp = np.zeros(len(t))
+        cp[10:20] = np.linspace(0, 3.0, 10)
+        cp[20:]   = 3.0 * np.exp(-0.05 * (t[20:] - t[20]))
+        # At t=80 the tail ≈ 0.406; adding 0.10 → 0.506 = 16.9% < 20% threshold
+        peak2_idx = np.where(t == 80)[0][0]
+        cp[peak2_idx] += 0.10   # total ~16.9% of peak — below detection threshold
+
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            res = recirculation_index(cp, t, contrast_index=10)
+        assert res["detected"] is False, (
+            f"recirculation_fraction={res['recirculation_fraction']:.3f} "
+            f"should be < 0.20 (20% threshold)"
+        )
+
+    def test_icc_perfect_reproducibility(self):
+        """Three subjects with different means, identical BL/FU → ICC = 1."""
+        from mri_suite.dce.summary import StudySummary
+
+        s = StudySummary()
+        # Subjects have different Kt means (between-subject variance > 0)
+        # but perfect within-subject reproducibility (BL == FU for each subject)
+        for sub, kt_val in [("s1", 0.10), ("s2", 0.20), ("s3", 0.30)]:
+            for tp in ["BL", "FU"]:
+                s.rows.append({"subject_id": sub, "roi": "T",
+                                "timepoint": tp, "analysis_date": "2024",
+                                "Kt_mean": kt_val, "Kt_median": kt_val,
+                                "Kt_std": 0.03, "Kt_p05": 0.05,
+                                "Kt_p95": 0.30, "Kt_n_voxels": 100})
+        icc = s.compute_icc("Kt")
+        # Perfect within-subject reproducibility → ICC should be 1
+        assert icc["icc"] > 0.99, f"ICC={icc['icc']:.4f}, expected > 0.99"
+        assert icc["n_subj"] == 3
+        assert icc["n_sess"] == 2
+
+    def test_exchange_regime_flow_limited(self):
+        """E = Kt/F near 1 is flow-limited; E small is permeability-limited."""
+        import warnings
+
+        from mri_suite.dce.qc import annotate_exchange_regime
+
+        kt = np.array([[[0.4]]])   # Kt = 0.4 min⁻¹
+        ve = np.array([[[0.2]]])
+        # F = 50 mL/min/100g → 0.5 min⁻¹; E = Kt/F = 0.8 → flow-limited
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            r = annotate_exchange_regime(kt, ve, flow_rate_ml_min=50.0)
+        assert r["regime_map"][0,0,0] == 1   # flow-limited
+
+        # High F → small extraction → permeability-limited
+        with warnings.catch_warnings(record=True):
+            warnings.simplefilter("always")
+            r2 = annotate_exchange_regime(kt, ve, flow_rate_ml_min=200.0)
+        # E = 0.4/2.0 = 0.20 → permeability-limited (< 0.3)
+        assert r2["regime_map"][0,0,0] == 3

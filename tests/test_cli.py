@@ -11,6 +11,7 @@ Tests cover:
 
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 
@@ -25,6 +26,7 @@ from mri_suite.__main__ import _load_json_arg, _log_level, build_parser
 @pytest.fixture
 def parser():
     return build_parser()
+
 
 
 # ---------------------------------------------------------------------------
@@ -568,3 +570,16 @@ def test_qc_prints_report_values(tmp_path, capsys):
     out = capsys.readouterr().out
     for label in ("SNR:", "PIU (%):"):
         assert label in out, f"{label!r} missing from qc output:\n{out}"
+
+
+# ── liver CLI ────────────────────────────────────────────────────────────────
+
+def test_liver_cli_rejects_st_pierre_for_r2star():
+    from mri_suite.__main__ import _run_liver
+
+    ns = argparse.Namespace(
+        verbose=False, te_ms_json="[1, 2, 3]", input="unused.nii.gz",
+        outdir="", lic_model="st_pierre2005", field_T=1.5,
+    )
+    with pytest.raises(SystemExit, match="R2"):
+        _run_liver(ns)
