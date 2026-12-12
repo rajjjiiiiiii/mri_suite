@@ -145,6 +145,12 @@ ignore_missing_imports = true
 warn_return_any = false
 files = ["src/mri_suite"]
 
+[tool.coverage.report]
+# Line coverage of src/mri_suite measured on the final code was 74.1 %. A drop below
+# this floor fails the CI test job (pytest-cov reads fail_under). Raise it when
+# coverage improves; never lower it to make a change pass.
+fail_under = 74
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts   = "-v --tb=short --import-mode=importlib"
