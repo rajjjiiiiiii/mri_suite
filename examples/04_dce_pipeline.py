@@ -291,6 +291,13 @@ params_idif["FixedT1"]["enabled"] = True
 params_idif["FixedT1"]["Tissue"]  = 1400.0   # ms  brain tissue T1
 params_idif["FixedT1"]["IDIF"]    = 1650.0   # ms  blood T1
 
+# Motion correction registers every frame to the first.  Across the bolus the
+# vessel's contrast changes sharply, and the registration can shift a small
+# vessel mask off the vessel, which corrupts Cp(t).  This run only reads the
+# IDIF, so it is off here; for data with real motion, register the series once
+# and pass the registered image.
+params_idif["MotionCorrection"]["enabled"] = False
+
 dce_idif_raw = DCE(DCE_IMAGE, vfa=None, params=params_idif)
 result_raw   = dce_idif_raw.run(contrast_tp=4)
 
