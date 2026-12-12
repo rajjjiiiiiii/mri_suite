@@ -428,6 +428,9 @@ class DCE:
         # Convert time to minutes for Tofts model (models.py convention)
         t_min = t / 60.0
 
+        # Where the rows of Ct are in the volume (the fitted ROI voxels)
+        fit_mask = (roi_mask & full_mask).reshape(self.DCE.array.shape[:3])
+
         # Let's fit!
         res, res_ci = fit(
             model,
@@ -437,6 +440,7 @@ class DCE:
             spatial_shape=self.DCE.array.shape[:3],
             spatial_init=si_cfg.get("enabled", False),
             spatial_init_smooth=si_cfg.get("smooth_fwhm_vox", 2.0),
+            voxel_mask=fit_mask,
             fit_delay=bd_cfg.get("enabled", False),
             delay_max_s=bd_cfg.get("tau_max_s", 30.0),
             fit_retry=ret_cfg.get("enabled", True),
@@ -463,6 +467,7 @@ class DCE:
                 spatial_shape=self.DCE.array.shape[:3],
                 spatial_init=si_cfg.get("enabled", False),
                 spatial_init_smooth=si_cfg.get("smooth_fwhm_vox", 2.0),
+                voxel_mask=fit_mask,
                 fit_delay=bd_cfg.get("enabled", False),
                 delay_max_s=bd_cfg.get("tau_max_s", 30.0),
                 fit_retry=ret_cfg.get("enabled", True),

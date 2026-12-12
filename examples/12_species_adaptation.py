@@ -356,18 +356,14 @@ n4_rat = correct_bias_field(
 print(f"\nRat N4 shrink_factor={rat_params['corrections']['shrink_factor']} "
       f"(human would use 4 — would destroy the tiny rat brain)")
 
-# Rodent brain extraction — Otsu fallback (no ANTsPyNet rat model)
-try:
-    brain_rat = segment_rodent_brain(
-        RAT_T1W,
-        species  = "rat",      # triggers Otsu fallback with warning
-        modality = "t2",
-        outdir   = RAT_OUTDIR,
-    )
-    print(f"Rat brain method: {brain_rat['method']}")
-except ImportError as exc:     # antspynet is not installed
-    print(f"skipped: {exc}")
-    brain_rat = None           # register without a mask
+# Rodent brain extraction — Otsu fallback (no ANTsPyNet rat model; works without ANTsPyNet)
+brain_rat = segment_rodent_brain(
+    RAT_T1W,
+    species  = "rat",      # triggers Otsu fallback with warning
+    modality = "t2",
+    outdir   = RAT_OUTDIR,
+)
+print(f"Rat brain method: {brain_rat['method']}")
 
 # Rodent ASL — PASL is still common in rodents; pCASL efficiency drops
 # Use PASL model with rodent-specific constants

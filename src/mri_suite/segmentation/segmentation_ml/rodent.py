@@ -66,13 +66,13 @@ def segment_rodent_brain(
         'method'          : str   'antspynet_mouse' or 'otsu_fallback'
         'mask_path'       : str or None
     """
-    apn = _require_antspynet()
     im, arr, sp, or_ = _load(image)
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
 
     if species == "mouse":
+        apn = _require_antspynet()  # the rat fallback below does not need it
         logger.info(
             f"[RodentBrain] ANTsPyNet mouse brain extraction "
             f"(modality={modality}): {Path(image).name} …"
@@ -89,7 +89,7 @@ def segment_rodent_brain(
         except AttributeError:
             warnings.warn(
                 "antspynet.mouse_brain_extraction not found in installed version. "
-                "Update antspynet (pip install --upgrade antspynet, stacklevel=2). "
+                "Update antspynet (pip install --upgrade antspynet). "
                 "Falling back to Otsu threshold.",
                 UserWarning,
                 stacklevel=2,
@@ -100,7 +100,7 @@ def segment_rodent_brain(
         # Rat: no ANTsPyNet model — use Otsu + morphology
         warnings.warn(
             "No ANTsPyNet rat brain model available.  Using Otsu + morphological "
-            "cleanup.  For production rat studies use register_to_template(, stacklevel=2) with "
+            "cleanup.  For production rat studies use register_to_template() with "
             "the Waxholm Space Atlas and extract the brain mask from the atlas.",
             UserWarning,
             stacklevel=2,

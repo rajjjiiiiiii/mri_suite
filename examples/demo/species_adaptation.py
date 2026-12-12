@@ -15,8 +15,8 @@ from mri_suite.core.species_params import get_species_params
 from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel
 
 from .common import add_noise, ellipsoid, tissue_maps, write_nifti
-from .registration_bids import _atlas, _head, _subject
 from .full_study_pipeline import _protocol_noddi, _write_bvals
+from .registration_bids import _atlas, _head, _subject
 
 TIMEOUT = 600
 SHAPE = (32, 32, 16)  # SyN needs a few more slices than the default volume
@@ -39,18 +39,17 @@ def _asl(folder, prefix, species, field_T, shift_seed):
 
 
 def _dwi(folder, prefix, species, field_T, seed):
-    """Multi-shell NODDI series from the species' own dictionary (its d_par and d_iso)."""
+    """Multi-shell NODDI series from the species' own model (its d_par and d_iso)."""
     p = get_species_params(species, field_T)["noddi"]
     b, v = _protocol_noddi()
-    atoms = (
-        NODDIModel(n_odi=20, n_ficvf=20, d_par=p["d_par"], d_iso=p["d_iso"])
-        .build(b, v, verbose=False)
-        .dictionary
-    )
+    model = NODDIModel(d_par=p["d_par"], d_iso=p["d_iso"])
+    fibre = np.array([1.0, 0.0, 0.0])
     m = tissue_maps(SHAPE, seed=seed)
     brain, wm, csf, m0 = m["brain"], m["wm"], m["csf"], m["m0"]
-    idx = np.where(wm, 4, 10) * 20 + np.where(wm, 14, np.where(csf, 0, 8))
-    sig = np.moveaxis(atoms[:, idx], 0, -1)
+    sig = np.zeros(SHAPE + (len(b),))
+    sig[wm] = model.predict(0.71, 0.23, 0.0, fibre, b, v)  # (ficvf, ODI, fiso)
+    sig[~wm & ~csf] = model.predict(0.43, 0.52, 0.0, fibre, b, v)
+    sig[csf & ~wm] = model.predict(0.05, 0.52, 0.0, fibre, b, v)
     write_nifti(
         folder,
         f"{prefix}_DWI.nii.gz",
