@@ -39,6 +39,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   (measured line coverage of `src/mri_suite` was 74.1 %). The CI `test` job fails if
   coverage drops below it.
 
+- CI checks formatting of all of `src` and `tests` (`ruff format --check`), and pins
+  ruff to 0.17.7 for both lint and format, because formatting depends on the ruff
+  version. `.pre-commit-config.yaml` runs `ruff-format` at the same version.
+  `.git-blame-ignore-revs` lists the formatting commit, so `git blame` skips it.
+
 ### Changed
 
 - Five large modules are now packages, split by task (the fifth, `dce.classes`, grew past

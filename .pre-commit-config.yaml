@@ -24,10 +24,11 @@ repos:
         files: \.(nii|nii\.gz|dcm|IMA)$
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.8.4
+    rev: v0.17.7
     hooks:
       - id: ruff
         args: [--fix]
+      - id: ruff-format
 
   # Strip notebook outputs so they never carry local paths or results.
   - repo: https://github.com/kynan/nbstripout
