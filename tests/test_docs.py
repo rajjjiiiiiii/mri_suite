@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 import mri_suite
+from tests.test_module_layout import EXPECTED_NAMES
 
 ROOT = Path(__file__).resolve().parents[1]
 DOCS = ROOT / "docs"
@@ -17,11 +18,17 @@ pytestmark = pytest.mark.skipif(not DOCS.is_dir(), reason="docs/ not in this che
 
 
 def _public_modules() -> set[str]:
-    mods = set()
+    # A large module that was split into a package is documented once, under its
+    # original path; the package re-exports everything its files define.
+    split = set(EXPECTED_NAMES)
+    mods = set(split)
     for f in SRC.rglob("*.py"):
         if f.name in ("__init__.py", "__main__.py") or f.stem.startswith("_"):
             continue
-        mods.add("mri_suite." + ".".join(f.relative_to(SRC).with_suffix("").parts))
+        name = "mri_suite." + ".".join(f.relative_to(SRC).with_suffix("").parts)
+        if any(name.startswith(p + ".") for p in split):
+            continue
+        mods.add(name)
     return mods
 
 
