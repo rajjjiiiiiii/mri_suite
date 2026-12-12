@@ -73,6 +73,7 @@ import csv
 import json
 import logging
 import os
+import re
 import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -1103,6 +1104,16 @@ class ARIAAnalysis:
 # ============================================================================
 
 
+def _session_sort_key(session_id: str) -> list:
+    """Sort key that orders numbers by value: ``W4 < W8 < W16``, ``ses-2 < ses-10``.
+
+    Plain text order put ``W16`` before ``W8``.  The text between numbers is compared
+    case-insensitively.
+    """
+    parts = re.split(r"(\d+)", str(session_id))
+    return [int(p) if p.isdigit() else p.lower() for p in parts]
+
+
 def run_aria_study(
     subjects: list[dict],
     outdir: str = "./aria_study/",
@@ -1117,7 +1128,10 @@ def run_aria_study(
         Each dict must contain:
             subject_id : str
             sessions : list of dict, each with:
-                session_id  : str
+                session_id  : str   sessions run in time order by this name, with
+                                    numbers compared by value (BL, W4, W8, W16);
+                                    each session is compared with the one before
+
                 flair       : str   path to FLAIR NIfTI
                 swi         : str   path to SWI NIfTI (optional)
                 t1w         : str   path to T1w NIfTI (optional)
@@ -1139,7 +1153,7 @@ def run_aria_study(
         sessions = subject["sessions"]
         prev_result = None
 
-        for sess in sorted(sessions, key=lambda s: s["session_id"]):
+        for sess in sorted(sessions, key=lambda s: _session_sort_key(s["session_id"])):
             sess_id = sess["session_id"]
             sess_outdir = os.path.join(outdir, sub_id, sess_id)
 
