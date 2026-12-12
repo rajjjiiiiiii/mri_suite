@@ -75,7 +75,13 @@ def make(data_dir) -> None:
 
     # Gradient protocol and NODDI atoms (shared by all subjects)
     b_nod, v_nod = _protocol_noddi()
-    noddi_atoms = NODDIModel(n_odi=20, n_ficvf=20).build(b_nod, v_nod, verbose=False).dictionary
+    fibre = np.array([1.0, 0.0, 0.0])
+    noddi = NODDIModel()
+    noddi_signals = {  # (ficvf, ODI, fiso) per tissue
+        "wm": noddi.predict(0.71, 0.23, 0.0, fibre, b_nod, v_nod),
+        "gm": noddi.predict(0.43, 0.52, 0.0, fibre, b_nod, v_nod),
+        "csf": noddi.predict(0.05, 0.52, 0.9, fibre, b_nod, v_nod),
+    }
     b_dti = np.r_[0.0, np.full(15, 1000.0)]
     v_dti = np.vstack([np.zeros((1, 3)), _protocol_noddi()[1][3:18]])
 
@@ -157,14 +163,14 @@ def make(data_dir) -> None:
             out("DTI", noisy(m0[..., None] * np.exp(-b_dti * d_g), 5.0, 7, rician=True))
             _write_bvals(str(folder / f"{name}_DTI"), b_dti, v_dti)
 
-            # --- NODDI: pick the dictionary atom that matches each tissue ------------------
-            n_ficvf = 20
-            ficvf_idx = np.where(wm, 14, np.where(csf, 0, 8))
-            odi_idx = np.where(wm, 4, 10)
-            atom = noddi_atoms[:, odi_idx * n_ficvf + ficvf_idx]  # (N, x, y, z) via fancy indexing
-            sig = np.moveaxis(atom, 0, -1)
-            fiso = np.where(csf, 0.9, 0.0)[..., None]
-            sig = (1 - fiso) * sig + fiso * np.exp(-b_nod * 3.0e-3)
+            # --- NODDI: the model signal of each tissue, white matter fibres along x ---------
+            sig = np.zeros(SHAPE + (len(b_nod),))
+            for region, params in (
+                (wm & ~csf, noddi_signals["wm"]),
+                (~wm & ~csf, noddi_signals["gm"]),
+                (csf, noddi_signals["csf"]),
+            ):
+                sig[region] = params
             out("NODDI", noisy(m0[..., None] * sig, 5.0, 8, rician=True))
             _write_bvals(str(folder / f"{name}_NODDI"), b_nod, v_nod)
 

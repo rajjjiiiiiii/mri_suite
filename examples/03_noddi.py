@@ -136,7 +136,7 @@ model = NODDIModel(
     d_iso   = 3.0e-3,  # free water diffusivity (mm²/s)
 )
 model.build(b_vals, b_vecs, verbose=True)
-# Output: [NODDI] Building dictionary (20 ODI × 20 ficvf = 400 atoms) …
+# Output: [NODDI] Building kernels (20 ODI × 20 ficvf = 400 atoms, 2 shells) …
 #         [NODDI] Dictionary built.  Shape: (N_volumes, 400)
 
 

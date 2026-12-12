@@ -416,6 +416,10 @@ class VFAImage:
                 type_of_transform=kwargs.get("type_of_transform", "Rigid"),
             )
 
+        # One 4-D NIfTI gives one header (its JSON sidecar, a dict); a DICOM
+        # series or a list of NIfTI files gives one header per file.
+        if not isinstance(hdr, list):
+            hdr = [hdr]
         if TR is None:
             if "RepetitionTime" in hdr[0]:
                 TR = hdr[0].get("RepetitionTime")
@@ -424,14 +428,21 @@ class VFAImage:
                     "RepetitionTime not found in DICOM header. Please rerun and provide a TR value"
                 )
         if FlipAngle is None:
-            if all(["FlipAngle" in x for x in hdr]):
+            n_angles = im.shape[-1]
+            sidecar_angles = np.size(hdr[0].get("FlipAngle", [])) if len(hdr) == 1 else 0
+            if n_angles > 1 and sidecar_angles == n_angles:
+                # A 4-D file whose sidecar lists one flip angle per volume
+                FlipAngle = np.asarray(hdr[0]["FlipAngle"], dtype=float)
+            elif len(hdr) > 1 and all(["FlipAngle" in x for x in hdr]):
                 FlipAngle = np.array([x.get("FlipAngle") for x in hdr])
                 # Get only unique values (in order)
                 index = np.unique(FlipAngle, return_index=True)[1]
                 FlipAngle = np.array([FlipAngle[i] for i in sorted(index)])
             else:
                 raise ValueError(
-                    "FlipAngle not found in DICOM header. Please rerun and provide an array of FlipAngle values"
+                    f"No flip angle per volume found in the header(s): the series has "
+                    f"{n_angles} volumes.  Provide FlipAngle (a list of {n_angles} values), or "
+                    "a JSON sidecar whose FlipAngle lists one value per volume."
                 )
         return cls(im, TR=TR, FlipAngle=FlipAngle)
 

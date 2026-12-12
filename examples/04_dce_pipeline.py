@@ -71,10 +71,8 @@ import numpy as np
 import matplotlib.pyplot as plt
 
 # ── pydce imports ─────────────────────────────────────────────────────────────
-from mri_suite.dce import DCE, VFAImage, init_params, get_relaxivity, StudySummary
+from mri_suite.dce import DCE, init_params, get_relaxivity, StudySummary
 from mri_suite.dce.aif_fitting import fit_aif
-from mri_suite.dce.io import nifti_read
-from mri_suite.dce.t1 import register_vfa_series
 from mri_suite.dce.qc import (
     recirculation_index,
     annotate_exchange_regime,
@@ -149,10 +147,9 @@ params["MotionCorrection"]["enabled"] = True
 params["BolusDelay"]["enabled"]   = True
 params["BolusDelay"]["tau_max_s"] = 30.0
 
-# Spatial Ktrans initialisation (seeds p0 from AUC-ratio pre-estimate)
-# NOTE: currently left off: with an ROI smaller than the volume the seed map has one
-# value per ROI voxel and cannot be smoothed in 3-D (reshape error in fitting.py).
-params["SpatialInit"]["enabled"]         = False
+# Spatial Ktrans initialisation (seeds p0 from AUC-ratio pre-estimate, smoothed
+# within the tissue ROI)
+params["SpatialInit"]["enabled"]         = True
 params["SpatialInit"]["smooth_fwhm_vox"] = 2.0
 
 # Fit retry on failure (widens bounds once before writing NaN)
@@ -176,15 +173,10 @@ params["ExchangeAnnotation"]["flow_rate_ml_min"] = 50.0   # mL/min/100g
 # series has none, so state it (the temporal resolution of your DCE acquisition).
 params["FrameDuration"] = 5.0
 
-# VFA series for T10.  A NIfTI VFA file is read here (TR and flip angles come from
-# its JSON sidecar) and registered across flip angles, then handed over as an object.
-vfa_array, vfa_header = nifti_read(VFA_IMAGE)
-vfa_array = register_vfa_series(vfa_array, type_of_transform="Rigid")
-vfa = VFAImage.from_array(
-    vfa_array, TR=vfa_header["RepetitionTime"], FlipAngle=vfa_header["FlipAngle"]
-)
-
-dce = DCE(DCE_IMAGE, vfa=vfa, params=params)
+# VFA series for T10: TR and the flip angle of each volume come from the JSON
+# sidecar of the 4-D NIfTI ("FlipAngle": [2, 5, 10, 15, 20]), and the volumes are
+# registered across flip angles (VFARegistration above).
+dce = DCE(DCE_IMAGE, vfa=VFA_IMAGE, params=params)
 
 # Run with binned IAUGCbn
 result = dce.run(
@@ -260,7 +252,7 @@ params_ext["ROI"]["enabled"] = True
 params_ext["ROI"]["file"]    = ROI_MASK
 
 params_ext["FrameDuration"]             = 5.0
-dce_ext = DCE(DCE_IMAGE, vfa=vfa, params=params_ext)
+dce_ext = DCE(DCE_IMAGE, vfa=VFA_IMAGE, params=params_ext)
 result_ext = dce_ext.run(contrast_tp=4)
 
 if "ModelSelected" in result_ext.maps:

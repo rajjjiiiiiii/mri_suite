@@ -28,21 +28,17 @@ def make(data_dir) -> None:
     np.savetxt(f"{data_dir}/sub01_NODDI.bval", b_vals[None, :], fmt="%g")
     np.savetxt(f"{data_dir}/sub01_NODDI.bvec", b_vecs.T, fmt="%.6f")  # FSL layout (3, N)
 
-    # Forward model: the library's own dictionary atom for each tissue plus free water.
-    model = NODDIModel(n_odi=20, n_ficvf=20).build(b_vals, b_vecs, verbose=False)
-
-    def atom(i_odi: int, i_ficvf: int) -> np.ndarray:
-        return model.dictionary[:, i_odi * model.n_ficvf + i_ficvf]
-
-    ball = np.exp(-b_vals * model.d_iso)
-    tissue = {  # region: (atom, free-water fraction)
-        "wm": (wm, atom(3, 12), 0.05),  # coherent, dense neurites
-        "gm": (gm, atom(12, 6), 0.10),  # dispersed, sparse neurites
-        "csf": (csf, atom(10, 0), 1.0),  # pure free water
+    # Forward model: the NODDI signal for each tissue, fibres along x.
+    model = NODDIModel()
+    fibre = np.array([1.0, 0.0, 0.0])
+    tissue = {  # region: (ficvf, ODI, fiso)
+        "wm": (wm, (0.62, 0.18, 0.05)),  # coherent, dense neurites
+        "gm": (gm, (0.33, 0.62, 0.10)),  # dispersed, sparse neurites
+        "csf": (csf, (0.05, 0.50, 1.0)),  # pure free water
     }
     clean = np.zeros(SHAPE + (len(b_vals),))
-    for region, a, fiso in tissue.values():
-        clean[region] = (1 - fiso) * a + fiso * ball
+    for region, (ficvf, odi, fiso) in tissue.values():
+        clean[region] = model.predict(ficvf, odi, fiso, fibre, b_vals, b_vecs)
     clean *= m0[..., None]
 
     for k, sub in enumerate(("sub01", "sub02", "sub03")):

@@ -48,6 +48,42 @@ def test_fit_recovers_bolus_delay_in_seconds():
     assert r2[0] > 0.9999
 
 
+def test_spatial_seed_of_an_roi_is_smoothed_within_the_roi():
+    """A uniform seed inside an ROI stays uniform: voxels outside it do not dilute it."""
+    shape = (8, 8, 4)
+    roi = np.zeros(shape, bool)
+    roi[2:6, 2:6, 1:3] = True
+    ct = np.stack([models.tofts(T_MIN, CP, Kt=0.2, ve=0.3)] * int(roi.sum()))
+    seed = fitting.estimate_kt_spatial(
+        T_MIN, CP, ct, smooth_fwhm_vox=2.0, spatial_shape=shape, voxel_mask=roi
+    )
+    unsmoothed = fitting.estimate_kt_spatial(T_MIN, CP, ct)
+    assert seed.shape == (int(roi.sum()),)
+    np.testing.assert_allclose(seed, unsmoothed, rtol=1e-12)
+
+
+def test_spatial_seed_smoothing_keeps_the_voxel_order():
+    """Rows of ct follow the mask in C order; smoothing a varying seed keeps it in place."""
+    shape = (6, 6, 2)
+    roi = np.zeros(shape, bool)
+    roi[1:5, 1:5, :] = True
+    kt = np.linspace(0.05, 0.4, int(roi.sum()))
+    ct = np.stack([models.tofts(T_MIN, CP, Kt=k, ve=0.3) for k in kt])
+    raw = fitting.estimate_kt_spatial(T_MIN, CP, ct)
+    seed = fitting.estimate_kt_spatial(
+        T_MIN, CP, ct, smooth_fwhm_vox=0.01, spatial_shape=shape, voxel_mask=roi
+    )
+    np.testing.assert_allclose(seed, raw, rtol=1e-6)  # (almost) no smoothing: unchanged
+
+
+def test_spatial_seed_with_mismatched_rows_and_no_mask_is_not_smoothed(caplog):
+    ct = np.stack([models.tofts(T_MIN, CP, Kt=0.2, ve=0.3)] * 5)
+    with caplog.at_level("WARNING", logger="mri_suite.dce.fitting"):
+        seed = fitting.estimate_kt_spatial(T_MIN, CP, ct, spatial_shape=(4, 4, 2))
+    assert seed.shape == (5,)
+    assert any("not smoothed" in m for m in caplog.messages)
+
+
 def test_shift_cp_delays_rather_than_advances():
     shifted = fitting._shift_cp(CP, T_MIN, 2 * (T_MIN[1] - T_MIN[0]))
     np.testing.assert_allclose(shifted[2:], CP[:-2], atol=1e-12)
