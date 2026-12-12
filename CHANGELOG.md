@@ -41,13 +41,15 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ### Changed
 
-- Four large modules are now packages, split by task. Every name still imports from
+- Five large modules are now packages, split by task (the fifth, `dce.classes`, grew past
+  1,500 lines when the code was formatted). Every name still imports from
   the old path (`from mri_suite.segmentation.segmentation_ml import segment_brain`
   and the rest are unchanged), and results are unchanged. `segmentation_ml` is split
   into `tissue`, `lesions`, `anatomy`, `image_tools`, `rodent` and `lung`;
   `study_summary` into `tables`, `stats` and four class files; `corrections_mri` into
   `intensity`, `artifacts`, `geometric`, `motion_physio`, `dixon` and `dwi`;
-  `intracranial_tumor` into `constants`, `measures`, `masks` and `response`. No source
+  `intracranial_tumor` into `constants`, `measures`, `masks` and `response`; `dce.classes`
+  into `images`, `result`, `analysis` and `_common`. No source
   file is longer than 1,500 lines, and a test keeps it that way.
 - `QuantSummary` is built from mixin classes, so its `add_*` methods are inherited. The
   API page lists them. `QuantSummary.filter()` now returns an instance of the same
