@@ -348,7 +348,7 @@ NODDI_CONSTANTS: dict[str, dict] = {
 # Relaxivity is independent of species (determined by contrast agent chemistry)
 # but field-strength dependent.  Values from RELAXIVITY_TABLE in pydce/params.py.
 
-DCE_RELAXIVITY: dict[str, float] = {
+DCE_RELAXIVITY: dict[float, float] = {
     # These values come from pydce.params.RELAXIVITY_TABLE["Gd-DTPA"]
     # Reproduced here for convenience
     1.0: 5.8,

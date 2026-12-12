@@ -315,11 +315,11 @@ class NODDIModel:
     d_iso:   float = D_ISO
 
     # Set after build()
-    odi_grid:   np.ndarray = field(default=None, repr=False)
-    ficvf_grid: np.ndarray = field(default=None, repr=False)
-    dictionary: np.ndarray = field(default=None, repr=False)  # (N_meas, N_atoms)
-    b_vals:     np.ndarray = field(default=None, repr=False)
-    b_vecs:     np.ndarray = field(default=None, repr=False)
+    odi_grid:   np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    ficvf_grid: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    dictionary: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)  # (N_meas, N_atoms)
+    b_vals:     np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    b_vecs:     np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     _built:     bool       = field(default=False, repr=False)
 
     def build(

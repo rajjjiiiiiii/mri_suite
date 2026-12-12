@@ -31,6 +31,7 @@ import json
 import logging
 import sys
 from pathlib import Path
+from typing import cast
 
 from mri_suite._version import __version__
 
@@ -643,7 +644,7 @@ def _run_dti(args: argparse.Namespace) -> None:
     import numpy as np
 
     try:
-        img = nib.load(args.bvals)
+        img = cast(nib.spatialimages.SpatialImage, nib.load(args.bvals))
         b_vals = img.get_fdata().ravel()
     except (OSError, ValueError, nib.filebasedimages.ImageFileError):
         try:
@@ -912,11 +913,11 @@ def _run_pipeline(args: argparse.Namespace) -> None:
     summary = pipe.run(args.participant, jobs=args.jobs, force=args.force, report=args.report)
     counts = summary["status"].value_counts().to_dict()
     print(f"\n{pipe.name}: " + ", ".join(f"{n} {k}" for k, n in sorted(counts.items())))
-    print(f"  summary: {pipe.output / 'pipeline_summary.tsv'}")
+    print(f"  summary: {pipe.output_dir / 'pipeline_summary.tsv'}")
     if pipe.results:
         print(f"  results: {pipe.results_path()}")
     if args.report:
-        print(f"  report:  {pipe.output / 'qc_report.html'}")
+        print(f"  report:  {pipe.output_dir / 'qc_report.html'}")
     if counts.get("failed"):
         raise PipelineError(f"{counts['failed']} step run(s) failed; see the summary")
 

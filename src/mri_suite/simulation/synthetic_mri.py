@@ -78,6 +78,7 @@ import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any, ClassVar
 
 import ants
 import numpy as np
@@ -272,7 +273,7 @@ def _dwi_signal(
 
 # Registry of synthesis functions
 # Each entry: (function, required_maps, required_acq_params)
-_SYNTH_REGISTRY: dict[str, tuple[Callable, list[str], list[str]]] = {
+_SYNTH_REGISTRY: dict[str, tuple[Callable | None, list[str], list[str]]] = {
     "SE":    (_se_signal,    ["PD", "T1", "T2"],      ["TR", "TE"]),
     "IR":    (_ir_se_signal, ["PD", "T1", "T2"],      ["TR", "TE", "TI"]),
     "FLAIR": (None,          ["PD", "T1", "T2"],      ["TR", "TE"]),   # TI auto
@@ -668,7 +669,7 @@ class SyntheticMRI:
     # ------------------------------------------------------------------
 
     # Clinically standard synthesis targets with typical parameters
-    STANDARD_CONTRASTS = {
+    STANDARD_CONTRASTS: ClassVar[dict[str, tuple[str, dict[str, Any]]]] = {
         # Name         : (contrast, kwargs)
         "T1w_SE":      ("SE",    {"TR":  600.0, "TE":  10.0}),
         "T2w_SE":      ("SE",    {"TR": 5000.0, "TE":  90.0}),

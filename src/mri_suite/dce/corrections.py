@@ -58,7 +58,7 @@ def apply_b1_correction(
 
     if np.isscalar(b1_map) or (isinstance(b1_map, np.ndarray) and b1_map.ndim == 0):
         # Uniform correction — return 1-D corrected angles
-        return flip_angles_deg * float(b1_map)
+        return flip_angles_deg * float(np.asarray(b1_map).item())
 
     b1_map = np.asarray(b1_map, dtype=float)
     # Broadcast: (x, y, z, 1) * (n_angles,) → (x, y, z, n_angles)

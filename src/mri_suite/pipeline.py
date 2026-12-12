@@ -417,11 +417,18 @@ class Pipeline:
                 units.append(Unit(sub))
         return units
 
+    @property
+    def output_dir(self) -> Path:
+        """The output directory; ``__post_init__`` always sets it."""
+        if self.output is None:
+            raise ValueError("Pipeline.output is not set")
+        return self.output
+
     def unit_dir(self, unit: Unit) -> Path:
         return (
-            self.output / unit.subject / unit.session
+            self.output_dir / unit.subject / unit.session
             if unit.session
-            else self.output / unit.subject
+            else self.output_dir / unit.subject
         )
 
     def step_dir(self, unit: Unit, step: Step) -> Path:
@@ -500,7 +507,7 @@ class Pipeline:
         for p in plans:
             by_unit.setdefault(p.unit, []).append(p)
 
-        self.output.mkdir(parents=True, exist_ok=True)
+        self.output_dir.mkdir(parents=True, exist_ok=True)
         self._write_dataset_files()
 
         jobs = min(resolve_n_jobs(jobs), max(1, len(by_unit)))
@@ -521,7 +528,7 @@ class Pipeline:
                 delayed(_run_unit)(u, ps, force, inner) for u, ps in by_unit.items()
             )
         summary = pd.DataFrame([r for unit_rows in results for r in unit_rows])
-        summary.to_csv(self.output / SUMMARY_FILE, sep="\t", index=False)
+        summary.to_csv(self.output_dir / SUMMARY_FILE, sep="\t", index=False)
         if self.results:
             self.collect_results(participants)
         if report:
@@ -538,7 +545,7 @@ class Pipeline:
     def results_path(self) -> Path:
         if not self.results:
             raise PipelineError("the pipeline has no 'results' section")
-        return self.output / self.results.file
+        return self.output_dir / self.results.file
 
     def collect_results(self, participants: Iterable[str] | None = None):
         """
@@ -564,7 +571,7 @@ class Pipeline:
     def _write_dataset_files(self) -> None:
         from mri_suite.core.provenance import bids_generated_by
 
-        desc = self.output / "dataset_description.json"
+        desc = self.output_dir / "dataset_description.json"
         if self.root and not desc.exists():
             desc.write_text(
                 json.dumps(
@@ -579,7 +586,7 @@ class Pipeline:
                 )
             )
         if self.source:
-            (self.output / "pipeline.yaml").write_text(self.source.read_text())
+            (self.output_dir / "pipeline.yaml").write_text(self.source.read_text())
 
 
 # ---------------------------------------------------------------------------
@@ -709,7 +716,10 @@ def _read_meta(spec: Mapping[str, Any], inputs: Mapping[str, Any]) -> Any:
                 return spec["default"]
             raise _NoValue(f"no file matches {spec['file']}")
     else:
-        source = inputs[_meta_input(spec, inputs)]
+        key = _meta_input(spec, inputs)
+        if key is None:
+            raise ValueError(f"cannot tell which step input to read the metadata from: {spec}")
+        source = inputs[key]
     sources = source if isinstance(source, list) else [source]
     values = []
     for src in sources:
@@ -953,10 +963,12 @@ def _map_name(path: Path, unit: Unit | None = None) -> str:
 
 
 def _load_array(path: str | Path):
+    from typing import cast
+
     import nibabel as nib
     import numpy as np
 
-    data = np.asanyarray(nib.load(str(path)).dataobj)
+    data = np.asanyarray(cast(nib.Nifti1Image, nib.load(str(path))).dataobj)
     while data.ndim > 3 and data.shape[-1] == 1:
         data = data[..., 0]
     return data
@@ -983,6 +995,8 @@ def _roi_stats(values) -> dict[str, Any]:
 
 
 def _unit_maps(pipe: Pipeline, unit: Unit, exclude: set[Path]) -> list[tuple[str, Path]]:
+    if pipe.results is None:
+        raise ValueError("the pipeline has no 'results' section")
     found = []
     for step in pipe.steps:
         outdir = pipe.step_dir(unit, step)
@@ -999,6 +1013,8 @@ def _unit_maps(pipe: Pipeline, unit: Unit, exclude: set[Path]) -> list[tuple[str
 def _unit_results(pipe: Pipeline, unit: Unit) -> list[dict[str, Any]]:
     import numpy as np
 
+    if pipe.results is None:
+        raise ValueError("the pipeline has no 'results' section")
     ctx = pipe.context(unit)
     rois = []
     for roi in pipe.results.rois:

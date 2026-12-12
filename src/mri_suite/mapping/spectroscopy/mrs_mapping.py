@@ -323,6 +323,8 @@ def fit_mrs_spectrum(
             ppm_fit, lw_hz=lw_hz, sw_hz=sw_hz
         )
     else:
+        if basis_names is None:
+            raise ValueError("basis_names is required when a custom basis is given")
         basis = basis[in_range, :]
 
     # Polynomial baseline columns

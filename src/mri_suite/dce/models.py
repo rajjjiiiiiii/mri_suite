@@ -26,6 +26,7 @@ __all__ = [
 
 import numpy as np
 from lmfit import Model
+from scipy.integrate import trapezoid as _trapz
 
 # SciPy renamed cumtrapz → cumulative_trapezoid in 1.11 and removed the old
 # name in 1.14.  Import whichever is available so the code runs on both.
@@ -288,11 +289,6 @@ def patlak_transform(t: np.ndarray, cp: np.ndarray, contrast_index: int = 0):
     -------
     x : (N,) Patlak x-variable = ∫Cp dt / Cp (normalised cumulative AIF)
     """
-    try:
-        _trapz = np.trapezoid
-    except AttributeError:
-        _trapz = np.trapz
-
     # Cumulative integral of Cp from contrast arrival
     cp_integral = np.zeros(len(t))
     for i in range(int(contrast_index), len(t)):
@@ -322,11 +318,6 @@ def patlak(t: np.ndarray, Cp: np.ndarray, Ki: float = 0.1, Vp: float = 0.05,
     -------
     Ct : (N,) tissue concentration (mM).
     """
-    try:
-        _trapz = np.trapezoid
-    except AttributeError:
-        _trapz = np.trapz
-
     cp_integral = np.zeros(len(t))
     ci = int(contrast_index)
     for i in range(ci, len(t)):

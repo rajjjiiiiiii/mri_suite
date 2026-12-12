@@ -344,8 +344,8 @@ def normalize_whitestripe(
 # ---------------------------------------------------------------------------
 
 
-def _landmarks(v: np.ndarray, percentiles: Sequence[float]) -> np.ndarray:
-    return np.percentile(v, percentiles)
+def _landmarks(v: np.ndarray, percentiles: Sequence[float] | np.ndarray) -> np.ndarray:
+    return np.asarray(np.percentile(v, percentiles))
 
 
 def fit_nyul_landmarks(

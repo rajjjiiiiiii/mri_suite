@@ -27,10 +27,13 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   must stay broad (ARIA batch runs, atlas warp-back, augmentation) say why and log
   the traceback with `exc_info`.
 - `mri_suite.core.fitting.FIT_ERRORS`, the exception types a voxel fit may raise.
-
 - pytest turns a `RuntimeWarning` raised from `mri_suite` code into an error, so an
   unhandled divide-by-zero or invalid value fails the test run. The spurious matmul
   warnings that numpy on Apple Accelerate raises for finite data are ignored.
+
+- A `mypy` step in the CI lint job. It checks all of `src/mri_suite` and starts from
+  zero errors (it was 218). `core.io.load_image` has typed overloads, so
+  `with_geometry=True` returns `(array, geometry)` to the type checker.
 
 ### Changed
 
@@ -48,6 +51,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   including the regression suite.
 
 ### Fixed
+
+- Clearer errors instead of `None` failures: `Pipeline.output_dir`, a pipeline without a
+  `results` section, `ModelSpec` models with no function (NNLS), MRS fitting with a
+  custom basis but no `basis_names`, and an empty `images` list in the Dixon and
+  multi-coil combination corrections now raise `ValueError` with a message.
 
 - `shape_features` no longer raises `IndexError` for a two-voxel mask. Its minor and
   least axes are 0.0, as for any collinear mask.

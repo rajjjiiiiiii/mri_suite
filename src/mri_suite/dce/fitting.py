@@ -28,6 +28,7 @@ __all__ = [
 import logging
 
 import numpy as np
+from scipy.integrate import trapezoid as _trapz
 from scipy.ndimage import gaussian_filter
 from scipy.optimize import curve_fit
 from tqdm import tqdm
@@ -71,16 +72,11 @@ def estimate_kt_spatial(t: np.ndarray, cp: np.ndarray, ct: np.ndarray,
     kt_seed : (N_voxels,) per-voxel Ktrans starting value (s^-1)
     """
     N, n_tp = ct.shape
-    cp_auc = np.trapz(cp, t) if hasattr(np, 'trapz') else np.trapezoid(cp, t)
+    cp_auc = _trapz(cp, t)
     if cp_auc <= 0:
         return np.full(N, 0.01)
 
     # Fast estimate: Kt ≈ AUC(ct) / AUC(cp) (zeroth-order approximation)
-    try:
-        _trapz = np.trapezoid
-    except AttributeError:
-        _trapz = np.trapz
-
     ct_auc = _trapz(np.clip(ct, 0, None), t, axis=1)
     kt_seed = np.clip(ct_auc / cp_auc, 1e-5, 1.0)
 
@@ -400,14 +396,16 @@ def _fit_delay(t, cp, ct_v, param_names, values, cis, tau_max, params):
     try:
         if extended:
             vp_est = values['vp']
-            def _f(t_, tau, Kt, ve, vp):
+            def _f_extended(t_, tau, Kt, ve, vp):
                 return _tofts_extended_delayed(t_, tau, Kt, ve, vp, cp)
+            _f = _f_extended
             p0_d = [0.0, Kt_est, ve_est, vp_est]
             lo_d = [0.0, lo_kt, lo_ve, params['vp'].min]
             hi_d = [tau_max, hi_kt, hi_ve, params['vp'].max]
         else:
-            def _f(t_, tau, Kt, ve):
+            def _f_basic(t_, tau, Kt, ve):
                 return _tofts_delayed(t_, tau, Kt, ve, cp)
+            _f = _f_basic
             p0_d = [0.0, Kt_est, ve_est]
             lo_d = [0.0, lo_kt, lo_ve]
             hi_d = [tau_max, hi_kt, hi_ve]
@@ -442,14 +440,16 @@ def fit_scipy(ct, cp, t, extended=False):
     if extended:
         vp = np.zeros(N)
         vp_cov = np.zeros(N)
-        def fit_func(t, Kt, ve, vp):
+        def _fit_extended(t, Kt, ve, vp):
             return tofts_extended(t, cp, Kt=Kt, ve=ve, vp=vp)
+        fit_func = _fit_extended
         coef0        = [0.01, 0.01, 0.01]
         popt_default = [-1, -1, -1]
         pcov_default = np.ones((3, 3))
     else:
-        def fit_func(t, Kt, ve):
+        def _fit_basic(t, Kt, ve):
             return tofts(t, cp, Kt=Kt, ve=ve)
+        fit_func = _fit_basic
         coef0        = [0.01, 0.01]
         popt_default = [-1, -1]
         pcov_default = np.ones((2, 2))

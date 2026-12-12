@@ -162,8 +162,10 @@ def deface_image(
     if outdir is not None:
         Path(outdir).mkdir(parents=True, exist_ok=True)
         stem = Path(image).name.split(".")[0]
-        paths["defaced_path"] = str(Path(outdir) / f"{stem}_defaced.nii.gz")
-        paths["mask_path"] = str(Path(outdir) / f"{stem}_defacemask.nii.gz")
+        defaced_path = str(Path(outdir) / f"{stem}_defaced.nii.gz")
+        mask_path = str(Path(outdir) / f"{stem}_defacemask.nii.gz")
+        paths["defaced_path"] = defaced_path
+        paths["mask_path"] = mask_path
         meta = load_sidecar(image)
         meta["Defacing"] = {
             "Method": "Quickshear-style plane cut (Schimke & Hale 2011)",
@@ -172,9 +174,9 @@ def deface_image(
             "PlaneOffsetMM": round(offset + float(buffer_mm), 4),
             "RemovedFraction": round(frac, 6),
         }
-        save_nifti(defaced, paths["defaced_path"], reference=image, sidecar=meta,
+        save_nifti(defaced, defaced_path, reference=image, sidecar=meta,
                    dtype=data.dtype if np.issubdtype(data.dtype, np.floating) else np.float32)
-        save_nifti(removed.astype(np.uint8), paths["mask_path"],
+        save_nifti(removed.astype(np.uint8), mask_path,
                    geometry=ImageGeometry.from_ants(ref3),
                    sidecar={"Description": "Voxels removed by defacing"}, dtype=np.uint8)
     logger.info(f"[deface] removed {frac:.1%} of non-zero voxels (buffer {buffer_mm} mm)")

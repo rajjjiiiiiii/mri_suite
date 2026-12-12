@@ -175,11 +175,11 @@ def correct_bias_field(
     image:       str,
     outdir:      str        = "./",
     mask:        str | None = None,
-    n_iterations: list[int] = None,
+    n_iterations: list[int] | None = None,
     convergence_threshold: float = 0.001,
     shrink_factor: int      = 4,
     spline_order:  int      = 3,
-    n_control_points: list[int] = None,
+    n_control_points: list[int] | None = None,
     return_field:  bool     = True,
 ) -> dict:
     """
@@ -492,6 +492,7 @@ def correct_rician_bias(
     os.makedirs(outdir, exist_ok=True)
     arr, sp, or_, meta = _load(image)
 
+    sigma_arr: float | np.ndarray
     if isinstance(sigma, str) and sigma == "auto":
         sigma_est = estimate_noise_sigma(arr)
         sigma_arr = sigma_est
@@ -1252,7 +1253,9 @@ def correct_bssfp_banding(
     logger.info(f"[bSSFP] Phase-cycle combination ({len(images)} phases, method={method}) …")
 
     stacks = []
-    sp = or_ = meta = None
+    sp: tuple = ()
+    or_: tuple = ()
+    meta: dict = {}
     for img_path in images:
         arr, sp, or_, meta = _load(img_path)
         stacks.append(arr)
@@ -1574,9 +1577,13 @@ def correct_dixon(
     logger.info(f"[Dixon] {method} fat-water separation ({len(images_te)} echoes) …")
 
     # Load all echoes
+    if not images_te:
+        raise ValueError("images_te is empty; at least one (path, TE) pair is required")
     stacks = []
     te_ms  = []
-    sp = or_ = meta = None
+    sp: tuple = ()
+    or_: tuple = ()
+    meta: dict = {}
     for path, te in sorted(images_te, key=lambda x: x[1]):
         arr, sp, or_, meta = _load(path)
         stacks.append(arr.astype(np.complex64))

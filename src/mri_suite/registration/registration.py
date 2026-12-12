@@ -60,6 +60,7 @@ import logging
 import os
 import shutil
 import tempfile
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -400,16 +401,18 @@ def extract_atlas_rois(
     -------
     dict {roi_name: float}   One entry per atlas label.
     """
-    if isinstance(param_map, str):
-        param_map = ants.image_read(param_map).numpy()
-    if isinstance(atlas, str):
-        atlas = ants.image_read(atlas).numpy().astype(int)
-
-    assert param_map.shape == atlas.shape, (
-        f"Param map shape {param_map.shape} ≠ atlas shape {atlas.shape}"
+    param_arr = (
+        ants.image_read(param_map).numpy() if isinstance(param_map, str) else param_map
+    )
+    atlas_arr = (
+        ants.image_read(atlas).numpy().astype(int) if isinstance(atlas, str) else atlas
     )
 
-    stat_fns = {
+    assert param_arr.shape == atlas_arr.shape, (
+        f"Param map shape {param_arr.shape} ≠ atlas shape {atlas_arr.shape}"
+    )
+
+    stat_fns: dict[str, Callable[[np.ndarray], Any]] = {
         "mean":   np.nanmean,
         "median": np.nanmedian,
         "std":    np.nanstd,
@@ -420,12 +423,12 @@ def extract_atlas_rois(
         raise ValueError(f"Unknown stat '{stat}'. Choose from: {list(stat_fns)}")
 
     fn = stat_fns[stat]
-    labels = np.unique(atlas)
+    labels = np.unique(atlas_arr)
     labels = labels[labels != 0]   # exclude background
 
     results = {}
     for lbl in labels:
-        roi_vals = param_map[atlas == lbl]
+        roi_vals = param_arr[atlas_arr == lbl]
         roi_vals = roi_vals[np.isfinite(roi_vals)]
         key = atlas_labels.get(int(lbl), str(int(lbl))) if atlas_labels else str(int(lbl))
         results[key] = float(fn(roi_vals)) if len(roi_vals) > 0 else np.nan

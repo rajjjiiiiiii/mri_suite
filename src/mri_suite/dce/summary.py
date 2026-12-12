@@ -220,9 +220,9 @@ class StudySummary:
         ]
         if len(vals) < 2:
             return np.nan
-        vals = np.array(vals, dtype=float)
-        mean = float(np.mean(vals))
-        return float(np.std(vals) / mean * 100) if mean != 0 else np.nan
+        arr = np.array(vals, dtype=float)
+        mean = float(np.mean(arr))
+        return float(np.std(arr) / mean * 100) if mean != 0 else np.nan
 
     def compute_icc(
         self,

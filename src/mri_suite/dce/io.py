@@ -23,6 +23,7 @@ import json
 import os
 from glob import glob
 from pathlib import Path
+from typing import Any
 
 import ants
 import numpy as np
@@ -197,7 +198,7 @@ def nifti_write(
     spacing = [float(x) for x in spacing[:nsp]] + [1.0] * (ndim - nsp)
     origin  = [float(x) for x in origin[:nsp]]  + [0.0] * (ndim - nsp)
 
-    kwargs = dict(spacing=spacing, origin=origin)
+    kwargs: dict[str, Any] = dict(spacing=spacing, origin=origin)
     if direction is not None:
         d = np.asarray(direction, dtype=float).ravel()
         n = int(round(np.sqrt(d.size)))
@@ -249,20 +250,20 @@ def dicom_read(
         return img, dcm
 
     # List of files
-    dcm = [pydicom.dcmread(f) for f in infile]
-    if len(dcm) > 1:
-        dcm = sorted(dcm, key=lambda s: float(getattr(s, sort_by)))
-        dims = (*dcm[0].pixel_array.shape, 1, len(dcm))
+    datasets = [pydicom.dcmread(f) for f in infile]
+    if len(datasets) > 1:
+        datasets = sorted(datasets, key=lambda s: float(getattr(s, sort_by)))
+        dims = (*datasets[0].pixel_array.shape, 1, len(datasets))
     else:
-        dims = (*dcm[0].pixel_array.shape, len(dcm))
+        dims = (*datasets[0].pixel_array.shape, len(datasets))
 
-    img = np.zeros(dims, dtype=dcm[0].pixel_array.dtype)
-    for i, d in enumerate(dcm):
+    img = np.zeros(dims, dtype=datasets[0].pixel_array.dtype)
+    for i, d in enumerate(datasets):
         img[:, :, 0, i] = d.pixel_array
 
     if not return_all_headers:
-        dcm = dcm[0]
-    return img, dcm
+        return img, datasets[0]
+    return img, datasets
 
 
 # ============================================================================

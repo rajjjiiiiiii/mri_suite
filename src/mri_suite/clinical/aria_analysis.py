@@ -79,6 +79,7 @@ import warnings
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
+from typing import Any
 
 import ants
 import numpy as np
@@ -304,7 +305,7 @@ def detect_aria_e(
     labeled, n_raw = nd_label(candidates)
 
     # ── Per-lesion analysis ───────────────────────────────────────────────────
-    lesion_stats  = []
+    lesion_stats: list[dict[str, Any]] = []
     lesion_mask   = np.zeros_like(candidates, dtype=bool)
     final_labels  = np.zeros_like(labeled)
     lesion_count  = 0
@@ -476,7 +477,7 @@ def detect_aria_h(
     labeled, n_raw = nd_label(candidates)
 
     # ── Per-lesion classification ─────────────────────────────────────────────
-    lesion_stats   = []
+    lesion_stats: list[dict[str, Any]] = []
     mh_mask        = np.zeros_like(candidates, dtype=bool)
     ss_mask        = np.zeros_like(candidates, dtype=bool)
     final_labels   = np.zeros_like(labeled)

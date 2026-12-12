@@ -50,7 +50,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 
@@ -178,9 +178,14 @@ def resample_image(
         out = [
             ants.resample_image_to_target(v, ref, interp_type=_INTERP[interpolation]) for v in vols
         ]
-        target = {"Reference": str(reference) if isinstance(reference, (str, Path)) else "image"}
+        target: dict[str, Any] = {"Reference": str(reference) if isinstance(reference, (str, Path)) else "image"}
     else:
-        vs = (float(voxel_size),) * 3 if np.isscalar(voxel_size) else tuple(map(float, voxel_size))
+        # The check above guarantees voxel_size is set when reference is None.
+        vs = (
+            (float(cast(float, voxel_size)),) * 3
+            if np.isscalar(voxel_size)
+            else tuple(map(float, cast(tuple[float, ...], voxel_size)))
+        )
         if len(vs) != 3 or min(vs) <= 0:
             raise ValueError("voxel_size must be a positive number or three of them")
         # resample_image takes an integer code; route through the target form

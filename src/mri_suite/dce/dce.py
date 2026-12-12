@@ -9,14 +9,10 @@ __all__ = [
 ]
 
 import numpy as np
+from scipy.integrate import trapezoid as _trapz
 
 from .util import last_baseline_index, pad_to_size
 
-# np.trapz removed in NumPy 2.0; np.trapezoid added in 2.0
-try:
-    _trapz = np.trapezoid
-except AttributeError:
-    _trapz = np.trapz
 
 def convert_signal_to_r1(s, s0, r10, theta, tr):
     '''

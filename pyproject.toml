@@ -143,6 +143,7 @@ ignore = ["E501"]
 python_version = "3.12"
 ignore_missing_imports = true
 warn_return_any = false
+files = ["src/mri_suite"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

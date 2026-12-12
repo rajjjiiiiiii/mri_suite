@@ -375,17 +375,20 @@ def correct_distortion_syn(
     if outdir is not None:
         Path(outdir).mkdir(parents=True, exist_ok=True)
         stem = _stem(epi)
-        paths["corrected_path"] = str(Path(outdir) / f"{stem}_sdc.nii.gz")
+        corrected_path = str(Path(outdir) / f"{stem}_sdc.nii.gz")
+        paths["corrected_path"] = corrected_path
         side = {**meta, "B0DistortionCorrection": "SyN-SDC (fieldmap-less)",
                 "PhaseEncodingDirection": phase_encoding_dir,
                 "SDCMetric": metric, "JacobianModulation": bool(jacobian),
                 "SDCReferenceT1w": str(t1w)}
-        save_nifti(corrected, paths["corrected_path"], reference=epi, sidecar=side)
-        paths["warp_path"] = str(Path(outdir) / f"{stem}_sdc-warp.nii.gz")
-        ants.image_write(warp, paths["warp_path"])
-        if fieldmap_hz is not None:
-            paths["fieldmap_path"] = str(Path(outdir) / f"{stem}_sdc-fieldmap.nii.gz")
-            save_nifti(fieldmap_hz.astype(np.float32), paths["fieldmap_path"],
+        save_nifti(corrected, corrected_path, reference=epi, sidecar=side)
+        warp_path = str(Path(outdir) / f"{stem}_sdc-warp.nii.gz")
+        paths["warp_path"] = warp_path
+        ants.image_write(warp, warp_path)
+        if fieldmap_hz is not None and trt is not None:
+            fieldmap_path = str(Path(outdir) / f"{stem}_sdc-fieldmap.nii.gz")
+            paths["fieldmap_path"] = fieldmap_path
+            save_nifti(fieldmap_hz.astype(np.float32), fieldmap_path,
                        geometry=ImageGeometry.from_ants(ref),
                        sidecar={"Units": "Hz",
                                 "Description": "Field map estimated by SyN-SDC",

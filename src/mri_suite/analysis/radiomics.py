@@ -243,7 +243,7 @@ def _glcm_stats(glcm: np.ndarray) -> dict:
 def glcm_features(
     arr: np.ndarray,
     mask: np.ndarray | None = None,
-    distances: list[int] = None,
+    distances: list[int] | None = None,
     angles: list[float] | None = None,
 ) -> dict:
     """Extract GLCM (Haralick) texture features.

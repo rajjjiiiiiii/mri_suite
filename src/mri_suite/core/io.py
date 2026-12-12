@@ -24,7 +24,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, overload
 
 import numpy as np
 
@@ -133,6 +133,33 @@ def load_sidecar(image_path: str | Path) -> dict[str, Any]:
     if not p.exists():
         return {}
     return json.loads(p.read_text())
+
+
+@overload
+def load_image(
+    image: str | Path | np.ndarray,
+    *,
+    dtype: np.dtype | type | None = ...,
+    with_geometry: Literal[False] = ...,
+) -> np.ndarray: ...
+
+
+@overload
+def load_image(
+    image: str | Path | np.ndarray,
+    *,
+    dtype: np.dtype | type | None = ...,
+    with_geometry: Literal[True],
+) -> tuple[np.ndarray, ImageGeometry]: ...
+
+
+@overload
+def load_image(
+    image: str | Path | np.ndarray,
+    *,
+    dtype: np.dtype | type | None = ...,
+    with_geometry: bool,
+) -> np.ndarray | tuple[np.ndarray, ImageGeometry]: ...
 
 
 def load_image(

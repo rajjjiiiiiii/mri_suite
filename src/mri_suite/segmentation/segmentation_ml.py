@@ -78,6 +78,7 @@ import logging
 import os
 import warnings
 from pathlib import Path
+from typing import Any
 
 import ants
 import numpy as np
@@ -967,7 +968,10 @@ def estimate_brain_age(
     )
     # ANTsPyNet returns a scalar or dict depending on version
     if isinstance(age, dict):
-        predicted_age = float(age.get("predicted_age", age.get("age", 0.0)))
+        age_value = age.get("predicted_age", age.get("age", 0.0))
+        if age_value is None:
+            raise ValueError("the age prediction contains no value")
+        predicted_age = float(age_value)
     else:
         predicted_age = float(age)
 
@@ -1996,7 +2000,7 @@ def classify_mri_modality(
         else:
             # Some versions return a dict
             probs = {k: float(v) for k, v in df.items()}
-            pred  = max(probs, key=probs.get)
+            pred  = max(probs, key=lambda k: probs[k])
             conf  = probs[pred]
     except (AttributeError, IndexError, KeyError, TypeError, ValueError):
         # Unexpected result layout from this ANTsPyNet version: report "unknown".
@@ -2361,7 +2365,7 @@ def segment_claustrum(
 
     logger.info(f"  Claustrum volume: {vol_mm3:.1f} mm³")
 
-    result = {
+    result: dict[str, Any] = {
         "probability_map":  prob_arr,
         "claustrum_mask":   mask_arr,
         "volume_mm3":       vol_mm3,
@@ -2438,7 +2442,7 @@ def inpaint_head(
     )
     inpainted_arr = inpainted_im.numpy().astype(np.float32) if hasattr(inpainted_im, "numpy") else np.asarray(inpainted_im)
 
-    result = {"inpainted_image": inpainted_arr, "inpainted_path": None}
+    result: dict[str, Any] = {"inpainted_image": inpainted_arr, "inpainted_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -2732,7 +2736,7 @@ def segment_airways(
 
     logger.info(f"  Airway volume: {vol:.1f} mL  ({mask.sum():,} voxels)")
 
-    result = {"airway_mask": mask, "airway_volume_ml": vol, "airway_path": None}
+    result: dict[str, Any] = {"airway_mask": mask, "airway_volume_ml": vol, "airway_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -2820,7 +2824,7 @@ def segment_pulmonary_arteries(
 
     logger.info(f"  Pulmonary artery volume: {vol:.1f} mL")
 
-    result = {"artery_mask": mask, "artery_volume_ml": vol, "artery_path": None}
+    result: dict[str, Any] = {"artery_mask": mask, "artery_volume_ml": vol, "artery_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -2877,7 +2881,7 @@ def segment_mouse_histology_brain(
 
     logger.info(f"  Brain voxels: {mask_arr.sum():,}")
 
-    result = {"brain_mask": mask_arr, "mask_path": None}
+    result: dict[str, Any] = {"brain_mask": mask_arr, "mask_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -2930,7 +2934,7 @@ def segment_mouse_histology_cerebellum(
                                                     view=view, verbose=verbose)
     mask_arr = (mask_im.numpy() > 0.5).astype(bool) if hasattr(mask_im, "numpy") else np.zeros(arr.shape, bool)
 
-    result = {"cerebellum_mask": mask_arr, "mask_path": None}
+    result: dict[str, Any] = {"cerebellum_mask": mask_arr, "mask_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
@@ -2984,7 +2988,7 @@ def super_resolve_mouse_histology(
 
     logger.info(f"  SR shape: {arr.shape} → {sr_arr.shape}")
 
-    result = {"super_resolved": sr_arr, "super_resolved_path": None}
+    result: dict[str, Any] = {"super_resolved": sr_arr, "super_resolved_path": None}
 
     if outdir:
         os.makedirs(outdir, exist_ok=True)
