@@ -51,7 +51,9 @@ def run(path: Path, save: Path | None = None, timeout: int = 600) -> list[str]:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("notebook", nargs="?", type=Path, default=DEFAULT)
     ap.add_argument("--save", type=Path, help="write the executed copy (with outputs) here")
     ap.add_argument("--timeout", type=int, default=600, help="seconds per cell (default 600)")

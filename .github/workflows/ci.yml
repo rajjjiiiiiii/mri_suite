@@ -48,9 +48,9 @@ jobs:
           path: coverage.xml
 
   examples:
-    # Every example script and the tutorial notebook run end to end on small synthetic
-    # data (examples/demo). Examples that need an optional package that is not installed
-    # are skipped.
+    # Every example script runs end to end on small synthetic data (examples/demo).
+    # Examples that need an optional package that is not installed are skipped.
+    # Four at a time: GitHub's Linux runners have 4 CPUs.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,7 +60,19 @@ jobs:
         with:
           enable-cache: true
       - run: uv sync --locked --extra dev --python 3.12
-      - run: uv run python examples/run_example.py --all
+      - run: uv run python examples/run_example.py --all --jobs 4
+
+  notebook:
+    # The tutorial notebook runs top to bottom (synthetic data only).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # hatch-vcs needs tags to compute the version
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra dev --python 3.12
       - run: uv run python notebooks/run_notebook.py
 
   docs:
@@ -81,7 +93,7 @@ jobs:
           path: site/
 
   build:
-    needs: [lint, test, docs, examples]
+    needs: [lint, test, docs, examples, notebook]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

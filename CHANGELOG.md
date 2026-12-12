@@ -25,6 +25,9 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   and lists every cell that fails (about 20 seconds). The `examples` CI job runs it, and
   `nbclient` is in the `dev` extra. A test checks that the committed notebook has no outputs
   or execution counts.
+- `run_example.py --jobs N` runs N examples at a time, each with an equal share of the CPUs,
+  slowest first. All 36 take about 70 s with `--jobs 4` on an 18-core Mac, against about
+  4 minutes one at a time. CI uses `--jobs 4` and runs the notebook as its own job.
 
 ### Changed
 

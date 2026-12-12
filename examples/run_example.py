@@ -3,6 +3,7 @@
     python examples/run_example.py 01              # one example (number or file name)
     python examples/run_example.py 01 02 05        # several
     python examples/run_example.py --all           # all of them
+    python examples/run_example.py --all -j 4      # all of them, four at a time
     python examples/run_example.py --list          # what each example needs
     python examples/run_example.py 01 --keep       # keep the work folder and print its path
 
@@ -31,10 +32,13 @@ import subprocess
 import sys
 import tempfile
 import time
+from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_TIMEOUT = 180
+# The slowest examples (longest first), started first when examples run in parallel.
+SLOW_FIRST = ["08", "32", "27", "15", "01", "33", "30"]
 
 
 def example_files() -> list[Path]:
@@ -70,7 +74,21 @@ def _select(args: list[str]) -> list[Path]:
     return chosen
 
 
-def run_one(path: Path, keep: bool = False) -> tuple[str, str, float]:
+def _thread_env(threads: int | None) -> dict[str, str]:
+    """Thread limits for one example when several run at once, so they do not oversubscribe."""
+    if not threads:
+        return {}
+    n = str(threads)
+    return {
+        "ITK_GLOBAL_DEFAULT_NUMBER_OF_THREADS": n,  # ANTs registration
+        "OMP_NUM_THREADS": n,
+        "OPENBLAS_NUM_THREADS": n,
+        "MKL_NUM_THREADS": n,
+        "VECLIB_MAXIMUM_THREADS": n,
+    }
+
+
+def run_one(path: Path, keep: bool = False, threads: int | None = None) -> tuple[str, str, float]:
     """Returns (status, detail, seconds); status is PASS, FAIL or SKIP."""
     number = _number(path)
     gen = _generator(path)
@@ -87,7 +105,7 @@ def run_one(path: Path, keep: bool = False) -> tuple[str, str, float]:
             timeout = getattr(gen, "TIMEOUT", DEFAULT_TIMEOUT)
             (work / "data").mkdir()
             gen.make(work / "data")
-        env = {**os.environ, "MPLBACKEND": "Agg", "PYTHONUNBUFFERED": "1"}
+        env = {**os.environ, "MPLBACKEND": "Agg", "PYTHONUNBUFFERED": "1", **_thread_env(threads)}
         try:
             done = subprocess.run(
                 [sys.executable, str(path)],
@@ -117,6 +135,13 @@ def main() -> int:
     ap.add_argument("--all", action="store_true", help="run every example")
     ap.add_argument("--list", action="store_true", help="list examples and their generators")
     ap.add_argument("--keep", action="store_true", help="keep each work folder")
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=1,
+        help="examples run at the same time (default 1); each gets an equal share of the CPUs",
+    )
     args = ap.parse_args()
 
     if args.list:
@@ -131,13 +156,40 @@ def main() -> int:
         ap.print_usage()
         return 2
 
-    failed = 0
-    for path in _select([] if args.all else args.examples):
-        status, detail, secs = run_one(path, keep=args.keep)
-        print(f"{status:4s} {path.name:46s} {secs:6.1f} s" + (f"  {detail}" if status == "SKIP" else ""))
+    paths = _select([] if args.all else args.examples)
+    jobs = max(1, min(args.jobs, len(paths)))
+    if jobs > 1:
+        # Start the slowest examples first so they do not finish last on their own.
+        paths.sort(key=lambda p: SLOW_FIRST.index(_number(p)) if _number(p) in SLOW_FIRST else 99)
+    threads = max(1, (os.cpu_count() or 1) // jobs) if jobs > 1 else None
+
+    def report(path: Path, result: tuple[str, str, float]) -> bool:
+        status, detail, secs = result
+        print(
+            f"{status:4s} {path.name:46s} {secs:6.1f} s"
+            + (f"  {detail}" if status == "SKIP" else "")
+        )
         if status == "FAIL":
-            failed += 1
             print("\n".join("      " + line for line in detail.splitlines()))
+        sys.stdout.flush()
+        return status == "FAIL"
+
+    start = time.time()
+    failed = 0
+    if jobs == 1:
+        for path in paths:
+            failed += report(path, run_one(path, keep=args.keep))
+    else:
+        # Each example runs in its own worker process (generators write images with ANTs,
+        # which is safest kept to one thread of work per process). Results print as they
+        # finish.
+        with ProcessPoolExecutor(max_workers=jobs) as pool:
+            futures = {pool.submit(run_one, p, args.keep, threads): p for p in paths}
+            for fut in as_completed(futures):
+                failed += report(futures[fut], fut.result())
+        print(
+            f"{len(paths)} examples, {failed} failed, {time.time() - start:.0f} s with {jobs} jobs"
+        )
     return 1 if failed else 0
 
 
