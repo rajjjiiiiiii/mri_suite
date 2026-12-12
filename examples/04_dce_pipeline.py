@@ -65,12 +65,16 @@ Analysis notes
     coarser sampling biases Ktrans upward.
 """
 
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 
 # ── pydce imports ─────────────────────────────────────────────────────────────
-from mri_suite.dce import DCE, init_params, get_relaxivity, StudySummary
+from mri_suite.dce import DCE, VFAImage, init_params, get_relaxivity, StudySummary
 from mri_suite.dce.aif_fitting import fit_aif
+from mri_suite.dce.io import nifti_read
+from mri_suite.dce.t1 import register_vfa_series
 from mri_suite.dce.qc import (
     recirculation_index,
     annotate_exchange_regime,
@@ -78,6 +82,9 @@ from mri_suite.dce.qc import (
     check_t1_map,
 )
 from mri_suite.io.bids_output import BIDSWriter
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths
@@ -143,7 +150,9 @@ params["BolusDelay"]["enabled"]   = True
 params["BolusDelay"]["tau_max_s"] = 30.0
 
 # Spatial Ktrans initialisation (seeds p0 from AUC-ratio pre-estimate)
-params["SpatialInit"]["enabled"]         = True
+# NOTE: currently left off: with an ROI smaller than the volume the seed map has one
+# value per ROI voxel and cannot be smoothed in 3-D (reshape error in fitting.py).
+params["SpatialInit"]["enabled"]         = False
 params["SpatialInit"]["smooth_fwhm_vox"] = 2.0
 
 # Fit retry on failure (widens bounds once before writing NaN)
@@ -163,7 +172,19 @@ params["ROI"]["label"]   = None   # None = all non-zero voxels
 params["ExchangeAnnotation"]["enabled"]          = True
 params["ExchangeAnnotation"]["flow_rate_ml_min"] = 50.0   # mL/min/100g
 
-dce = DCE(DCE_IMAGE, vfa=VFA_IMAGE, params=params)
+# Frame duration (s).  DICOM input gets it from the AcquisitionTime tags; a NIfTI
+# series has none, so state it (the temporal resolution of your DCE acquisition).
+params["FrameDuration"] = 5.0
+
+# VFA series for T10.  A NIfTI VFA file is read here (TR and flip angles come from
+# its JSON sidecar) and registered across flip angles, then handed over as an object.
+vfa_array, vfa_header = nifti_read(VFA_IMAGE)
+vfa_array = register_vfa_series(vfa_array, type_of_transform="Rigid")
+vfa = VFAImage.from_array(
+    vfa_array, TR=vfa_header["RepetitionTime"], FlipAngle=vfa_header["FlipAngle"]
+)
+
+dce = DCE(DCE_IMAGE, vfa=vfa, params=params)
 
 # Run with binned IAUGCbn
 result = dce.run(
@@ -238,7 +259,8 @@ params_ext["ModelSelection"]["enabled"] = True          # AIC selection enables 
 params_ext["ROI"]["enabled"] = True
 params_ext["ROI"]["file"]    = ROI_MASK
 
-dce_ext = DCE(DCE_IMAGE, vfa=VFA_IMAGE, params=params_ext)
+params_ext["FrameDuration"]             = 5.0
+dce_ext = DCE(DCE_IMAGE, vfa=vfa, params=params_ext)
 result_ext = dce_ext.run(contrast_tp=4)
 
 if "ModelSelected" in result_ext.maps:
@@ -246,7 +268,7 @@ if "ModelSelected" in result_ext.maps:
     n_roi = int((result_ext.maps["Kt"] > 0).sum())
     print(f"\nAIC model selection: {n_ext}/{n_roi} voxels prefer Extended Tofts "
           f"({100*n_ext/max(n_roi,1):.0f}%)")
-    print(f"  ΔAIC median: {result_ext.maps['DeltaAIC'][result_ext.maps['Kt']>0].median():.2f}")
+    print(f"  ΔAIC median: {np.median(result_ext.maps['DeltaAIC'][result_ext.maps['Kt']>0]):.2f}")
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -259,6 +281,7 @@ if "ModelSelected" in result_ext.maps:
 params_idif = init_params()
 params_idif["Relaxivity"] = r1
 params_idif["Model"]      = "Standard"
+params_idif["FrameDuration"] = 5.0
 
 # Step 1: run with aorta IDIF to extract the raw Cp curve
 params_idif["IDIF"]["enabled"] = True
@@ -300,6 +323,7 @@ params_biexp = init_params()
 params_biexp["Relaxivity"]  = r1
 params_biexp["AIF"]         = "BiExp"
 params_biexp["AIFParams"]   = aif_params
+params_biexp["FrameDuration"] = 5.0
 params_biexp["ROI"]["enabled"] = True
 params_biexp["ROI"]["file"]    = ROI_MASK
 params_biexp["FixedT1"]["enabled"] = True

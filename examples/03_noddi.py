@@ -75,6 +75,8 @@ Zhang H et al. (2012) NeuroImage 61:1000–1016.  NODDI original.
 Daducci A et al. (2015) IEEE TMI 34:612–621.     AMICo.
 """
 
+import logging
+
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -84,6 +86,9 @@ from mri_suite.mapping.diffusion.noddi_mapping import (
     plot_noddi_summary,
     plot_noddi_signal,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths
@@ -201,8 +206,10 @@ fig, axes = plot_noddi_summary(out, z=z_slice)
 fig.savefig(f"{OUTDIR}/noddi_summary.png", dpi=150)
 plt.close(fig)
 
-# Signal fit diagnostic for one white matter voxel
-fig, ax = plot_noddi_signal(out, x=64, y=80, z=z_slice)
+# Signal fit diagnostic for one voxel.  On real data pick a white matter voxel
+# of your own; here we take the centre of the volume.
+x, y, z = (n // 2 for n in out["ficvf"].shape)
+fig, ax = plot_noddi_signal(out, x=x, y=y, z=z)
 fig.savefig(f"{OUTDIR}/noddi_signal_fit.png", dpi=150)
 plt.close(fig)
 

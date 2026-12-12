@@ -29,6 +29,7 @@ Notes
 
 from __future__ import annotations
 
+import logging
 import tempfile
 from pathlib import Path
 
@@ -42,6 +43,9 @@ from mri_suite.preprocessing.denoising import (
     denoise_nlmeans,
     estimate_noise_sigma,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 rng = np.random.default_rng(0)
 work = Path(tempfile.mkdtemp(prefix="mri_suite_denoise_"))

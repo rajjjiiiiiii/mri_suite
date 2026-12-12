@@ -73,8 +73,10 @@ Analysis notes
 
 from __future__ import annotations
 
-import os
 import glob
+import logging
+import zlib
+import os
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -95,6 +97,9 @@ from mri_suite.analysis.group_analysis import (
     GroupAnalysis,
 )
 from mri_suite.clinical.study_summary import QuantSummary
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files
@@ -134,7 +139,7 @@ def _load_group(directory: str, n_expected: int) -> np.ndarray:
     paths = sorted(glob.glob(os.path.join(directory, "*.nii.gz")))
     if len(paths) == 0:
         # ── Simulate N=n_expected subjects when real data is absent ──
-        rng = np.random.default_rng(abs(hash(directory)) % (2**32))
+        rng = np.random.default_rng(zlib.crc32(str(directory).encode()))
         baseline_t1 = 800.0 if "control" in directory.lower() else 900.0
         return (rng.normal(baseline_t1, 80.0, (30, 30, 30, n_expected))
                 .astype(np.float32))
@@ -605,7 +610,7 @@ cohort_qs = QuantSummary()
 for subj in cohort_meta:
     # ── In practice: load real T1 map ──
     # t1_arr_i = ants.image_read(subj['t1_path']).numpy().astype(np.float32)
-    rng_s = np.random.default_rng(abs(hash(subj["id"])) % (2**32))
+    rng_s = np.random.default_rng(zlib.crc32(str(subj["id"]).encode()))
     t1_arr_i = rng_s.normal(820.0 if subj["group"] == "control" else 920.0,
                             70.0, vol_shape).astype(np.float32)
     cohort_qs.add_maps(

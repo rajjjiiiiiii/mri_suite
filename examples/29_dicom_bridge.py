@@ -95,8 +95,9 @@ Expected outputs
 
 from __future__ import annotations
 
-import os
 import json
+import logging
+import os
 import numpy as np
 import pydicom
 
@@ -108,6 +109,9 @@ from mri_suite.io.dicom_bridge import (
     write_nifti_from_dicom,
     DicomSeries,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files / directories

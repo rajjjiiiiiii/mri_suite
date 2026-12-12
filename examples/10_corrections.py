@@ -80,6 +80,7 @@ Correction inventory
   13. Full DWI pipeline         — complete pre-processing chain in order
 """
 
+import logging
 import numpy as np
 import matplotlib.pyplot as plt
 
@@ -98,6 +99,9 @@ from mri_suite.preprocessing.corrections_mri import (
     correct_physiological_noise,
     preprocess_dwi,
 )
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — edit to match your data
@@ -144,10 +148,9 @@ out_n4 = correct_bias_field(
     n_iterations  = [50, 50, 50, 50],   # 4 resolution levels, 50 iterations each
     shrink_factor = 4,            # downsample by 4× at coarsest level (faster)
     n_control_points = [4, 4, 4], # B-spline knot spacing; increase for stronger bias
-    return_field  = True,         # also save the estimated field for QC
+    return_field  = False,        # True would write the field in place of the corrected image
 )
 print(f"N4 corrected → {out_n4['corrected_image']}")
-print(f"Bias field   → {out_n4['bias_field']}")
 # QC: load the bias field — values should be smooth and near 1.0 everywhere.
 # Values outside [0.7, 1.3] suggest a failed correction (check mask or parameters).
 
@@ -251,16 +254,24 @@ print(f"Correction applied: {out_grad['applied']}")
 # TotalReadoutTime is read from the JSON sidecar automatically if present.
 # Check it with: json.load(open(sidecar.json))["TotalReadoutTime"]
 
-out_b0 = correct_b0_distortion(
-    DTI,
-    outdir              = OUTDIR,
-    method              = "topup",             # FSL topup (best accuracy)
-    blip_up             = BLIP_UP,
-    blip_down           = BLIP_DOWN,
-    phase_encoding_dir  = "j",                # A→P (most common brain EPI at 3T)
-    total_readout_time  = 0.050,              # seconds; override if not in sidecar
-    brain_mask          = BRAIN_MASK,
-)
+try:
+    out_b0 = correct_b0_distortion(
+        DTI,
+        outdir              = OUTDIR,
+        method              = "topup",             # FSL topup (best accuracy)
+        blip_up             = BLIP_UP,
+        blip_down           = BLIP_DOWN,
+        phase_encoding_dir  = "j",                # A→P (most common brain EPI at 3T)
+        total_readout_time  = 0.050,              # seconds; override if not in sidecar
+        brain_mask          = BRAIN_MASK,
+    )
+except RuntimeError as exc:                       # FSL is not installed
+    print(f"skipped: {exc}")
+    # Fieldmap-less fallback that needs no FSL (see the options below).
+    out_b0 = correct_b0_distortion(
+        DTI, outdir=OUTDIR, method="syn", t1w=T1W,
+        phase_encoding_dir="j", total_readout_time=0.050,
+    )
 # When blip-up/down are unavailable, use a separately acquired fieldmap:
 # out_b0 = correct_b0_distortion(
 #     DTI, outdir=OUTDIR, method="fieldmap",
@@ -275,7 +286,8 @@ out_b0 = correct_b0_distortion(
 # )
 
 print(f"B0 corrected → {out_b0['corrected_image']}")
-print(f"Fieldmap Hz  → {out_b0.get('fieldmap_hz', 'N/A')}")
+fieldmap_hz = out_b0.get("fieldmap_hz", "N/A")   # a path for topup, an array for syn
+print(f"Fieldmap Hz  → {fieldmap_hz if isinstance(fieldmap_hz, str) else getattr(fieldmap_hz, 'shape', fieldmap_hz)}")
 
 
 # =============================================================================
@@ -295,16 +307,23 @@ print(f"Fieldmap Hz  → {out_b0.get('fieldmap_hz', 'N/A')}")
 #          diffusion gradient) with predictions from the eddy model.
 #          Always use for multi-band / simultaneous multi-slice data.
 
-out_eddy = correct_eddy_motion(
-    out_b0["corrected_image"],    # pass B0-corrected image
+eddy_args = dict(
     bval_file   = BVAL,
     bvec_file   = BVEC,
     outdir      = OUTDIR,
     b0_mask     = BRAIN_MASK,
     topup_base  = str(__import__('pathlib').Path(OUTDIR) / "topup"),  # from step 5
     repol       = True,
-    method      = "fsl_eddy",    # "ants" if FSL not available
 )
+try:
+    out_eddy = correct_eddy_motion(
+        out_b0["corrected_image"],    # pass B0-corrected image
+        method = "fsl_eddy",
+        **eddy_args,
+    )
+except RuntimeError as exc:           # FSL is not installed
+    print(f"skipped: {exc}")
+    out_eddy = correct_eddy_motion(out_b0["corrected_image"], method="ants", **eddy_args)
 print(f"Eddy corrected → {out_eddy['corrected_image']}")
 print(f"Rotated bvecs  → {out_eddy['corrected_bvecs']}")
 # Always use the rotated bvec file for DTI fitting — the rigid transforms
@@ -496,7 +515,7 @@ print(f"Variance removed    → {out_retro['variance_removed']*100:.1f}%")
 # Corrections are toggled with run_* flags so you can skip steps
 # (e.g. if blip-up/down weren't acquired, set run_b0=False).
 
-out_pipeline = preprocess_dwi(
+pipeline_args = dict(
     dwi_image           = DTI,
     bval_file           = BVAL,
     bvec_file           = BVEC,
@@ -507,11 +526,18 @@ out_pipeline = preprocess_dwi(
     run_n4              = True,
     run_gibbs           = True,
     run_rician          = True,
-    run_b0              = True,               # requires blip_up / blip_down
-    run_eddy            = True,               # requires FSL eddy in PATH
     phase_encoding_dir  = "j",
     total_readout_time  = 0.050,
 )
+try:
+    out_pipeline = preprocess_dwi(
+        run_b0   = True,                      # requires blip_up / blip_down and FSL topup
+        run_eddy = True,                      # requires FSL eddy in PATH
+        **pipeline_args,
+    )
+except RuntimeError as exc:                   # FSL is not installed
+    print(f"skipped: {exc}")
+    out_pipeline = preprocess_dwi(run_b0=False, run_eddy=False, **pipeline_args)
 
 print(f"\nFull DWI pipeline:")
 print(f"  Final DWI    → {out_pipeline['final_dwi']}")

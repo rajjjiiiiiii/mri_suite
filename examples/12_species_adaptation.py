@@ -68,6 +68,8 @@ Workflow for each section
   D) Extract atlas ROI statistics using species-matched labels
 """
 
+import logging
+
 import numpy as np
 
 # ── Central parameter lookup ──────────────────────────────────────────────────
@@ -90,6 +92,8 @@ from mri_suite.simulation.synthetic_mri import SyntheticMRI, TISSUE_RELAXATION
 from mri_suite.registration.registration import (
     register_to_species_template,
     extract_atlas_rois_species,
+    apply_transform,
+    warp_maps,
     SPECIES_TEMPLATE_INFO,
 )
 from mri_suite.segmentation.segmentation_ml import (
@@ -100,6 +104,9 @@ from mri_suite.segmentation.segmentation_ml import (
 )
 
 import ants
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
 # =============================================================================
@@ -182,6 +189,7 @@ NHP_ASL    = "data/nhp/macaque01_ASL.nii.gz"
 NHP_M0     = "data/nhp/macaque01_M0.nii.gz"
 NHP_DWI    = "data/nhp/macaque01_DWI.nii.gz"
 NHP_DCE    = "data/nhp/macaque01_DCE.nii.gz"
+NHP_KTMAP  = "data/nhp/macaque01_Ktmap.nii.gz"   # parameter map from a DCE fit
 NHP_BVAL   = "data/nhp/macaque01.bval"
 NHP_BVEC   = "data/nhp/macaque01.bvec"
 # Download NMT v2.0 from https://afni.nimh.nih.gov/NMT
@@ -227,8 +235,12 @@ n4_nhp = correct_bias_field(
 # NHP brain extraction — use standard T1 model
 # Note: human DL models partially work for macaque (similar anatomy)
 # but NMT template registration is more reliable for segmentation
-brain_nhp = segment_brain(NHP_T1W, modality="t1", outdir=NHP_OUTDIR)
-print(f"\nNHP brain mask: {brain_nhp['brain_mask'].sum():,} voxels")
+try:
+    brain_nhp = segment_brain(NHP_T1W, modality="t1", outdir=NHP_OUTDIR)
+    print(f"\nNHP brain mask: {brain_nhp['brain_mask'].sum():,} voxels")
+except ImportError as exc:       # antspynet is not installed
+    print(f"skipped: {exc}")
+    brain_nhp = None             # register without a mask
 
 # NHP registration → NMT2 template
 # Use template='NMT_v2.0_sym.nii.gz' downloaded from AFNI
@@ -238,13 +250,21 @@ reg_nhp = register_to_species_template(
     outdir       = NHP_OUTDIR,
     species      = "nhp",
     subject_id   = "macaque01",
-    moving_mask  = brain_nhp["mask_path"],
+    moving_mask  = brain_nhp["mask_path"] if brain_nhp else None,
 )
 
 # NHP atlas ROI extraction using D99 labels
-# After registering parameter maps to NMT2 space:
+# The parameter map must be in NMT2 space first: warp it with the transform above.
+ktmap_nmt2 = apply_transform(
+    image      = NHP_KTMAP,
+    transform  = reg_nhp["composite_transform"],
+    reference  = NHP_TEMPLATE,
+    outdir     = NHP_OUTDIR,
+    subject_id = "macaque01",
+    suffix     = "_NMT2",
+)
 nhp_roi_values = extract_atlas_rois_species(
-    param_map    = "outputs/nhp/macaque01_Ktmap_NMT2.nii.gz",  # after warp
+    param_map    = ktmap_nmt2,
     atlas        = NHP_D99_ATLAS,
     species      = "nhp",    # uses built-in D99 partial label set
     stat         = "mean",
@@ -337,13 +357,17 @@ print(f"\nRat N4 shrink_factor={rat_params['corrections']['shrink_factor']} "
       f"(human would use 4 — would destroy the tiny rat brain)")
 
 # Rodent brain extraction — Otsu fallback (no ANTsPyNet rat model)
-brain_rat = segment_rodent_brain(
-    RAT_T1W,
-    species  = "rat",      # triggers Otsu fallback with warning
-    modality = "t2",
-    outdir   = RAT_OUTDIR,
-)
-print(f"Rat brain method: {brain_rat['method']}")
+try:
+    brain_rat = segment_rodent_brain(
+        RAT_T1W,
+        species  = "rat",      # triggers Otsu fallback with warning
+        modality = "t2",
+        outdir   = RAT_OUTDIR,
+    )
+    print(f"Rat brain method: {brain_rat['method']}")
+except ImportError as exc:     # antspynet is not installed
+    print(f"skipped: {exc}")
+    brain_rat = None           # register without a mask
 
 # Rodent ASL — PASL is still common in rodents; pCASL efficiency drops
 # Use PASL model with rodent-specific constants
@@ -388,12 +412,22 @@ reg_rat = register_to_species_template(
     species      = "rodent_rat",
     subject_id   = "rat01",
     type_of_transform = "SyN",
-    moving_mask  = brain_rat["mask_path"],
+    moving_mask  = brain_rat["mask_path"] if brain_rat else None,
 )
 
-# Waxholm atlas ROI extraction
+# Waxholm atlas ROI extraction — warp the CBF map into Waxholm space first
+rat_geom = ants.image_read(RAT_T1W)
+rat_cbf_wax = warp_maps(
+    {"CBF": cbf_rat["cbf"]},
+    spacing    = tuple(rat_geom.spacing),
+    origin     = tuple(rat_geom.origin),
+    transform  = reg_rat["composite_transform"],
+    reference  = RAT_TEMPLATE,
+    outdir     = RAT_OUTDIR,
+    subject_id = "rat01",
+)["CBF"]
 rat_roi_values = extract_atlas_rois_species(
-    param_map = cbf_rat["cbf"],
+    param_map = rat_cbf_wax,
     atlas     = RAT_ATLAS,
     species   = "rodent_rat",
     stat      = "mean",
@@ -420,30 +454,40 @@ MOUSE_ATLAS    = "data/templates/DSURQE_40micron_labels.nii.gz"
 MOUSE_OUTDIR   = "./outputs/rodent_mouse/"
 
 # Mouse brain extraction — ANTsPyNet DL model available for mouse
-brain_mouse = segment_rodent_brain(
-    MOUSE_T1W,
-    species  = "mouse",   # uses ANTsPyNet mouse_brain_extraction()
-    modality = "t2",      # T2w more common for mouse anatomy at high field
-    outdir   = MOUSE_OUTDIR,
-)
-print(f"Mouse brain method: {brain_mouse['method']}")
-print(f"Mouse brain voxels: {brain_mouse['brain_mask'].sum():,}")
+try:
+    brain_mouse = segment_rodent_brain(
+        MOUSE_T1W,
+        species  = "mouse",   # uses ANTsPyNet mouse_brain_extraction()
+        modality = "t2",      # T2w more common for mouse anatomy at high field
+        outdir   = MOUSE_OUTDIR,
+    )
+    print(f"Mouse brain method: {brain_mouse['method']}")
+    print(f"Mouse brain voxels: {brain_mouse['brain_mask'].sum():,}")
+except ImportError as exc:    # antspynet is not installed
+    print(f"skipped: {exc}")
+    brain_mouse = None        # register without a mask
 
 # Mouse brain parcellation — Allen CCFv3 via ANTsPyNet DevCCF model
-mouse_parc = segment_mouse_parcellation(
-    MOUSE_T1W,
-    modality = "t2",
-    outdir   = MOUSE_OUTDIR,
-)
-print(f"\nMouse parcellation: {mouse_parc['n_regions']} regions")
+try:
+    mouse_parc = segment_mouse_parcellation(
+        MOUSE_T1W,
+        modality = "t2",
+        outdir   = MOUSE_OUTDIR,
+    )
+    print(f"\nMouse parcellation: {mouse_parc['n_regions']} regions")
+except ImportError as exc:    # antspynet is not installed
+    print(f"skipped: {exc}")
 
 # Mouse cortical thickness
-mouse_thick = segment_mouse_cortical_thickness(
-    MOUSE_T1W,
-    outdir = MOUSE_OUTDIR,
-)
-print(f"Mouse mean cortical thickness: {mouse_thick['mean_thickness']:.3f} mm")
-print(f"(Human: ~2.5 mm; mouse: ~0.5–0.8 mm)")
+try:
+    mouse_thick = segment_mouse_cortical_thickness(
+        MOUSE_T1W,
+        outdir = MOUSE_OUTDIR,
+    )
+    print(f"Mouse mean cortical thickness: {mouse_thick['mean_thickness']:.3f} mm")
+    print(f"(Human: ~2.5 mm; mouse: ~0.5–0.8 mm)")
+except ImportError as exc:    # antspynet is not installed
+    print(f"skipped: {exc}")
 
 # Mouse NODDI — same rodent constants as rat
 mouse_params = get_species_params("rodent", field_T=9.4)
@@ -464,12 +508,22 @@ reg_mouse = register_to_species_template(
     outdir       = MOUSE_OUTDIR,
     species      = "rodent_mouse",
     subject_id   = "mouse01",
-    moving_mask  = brain_mouse["mask_path"],
+    moving_mask  = brain_mouse["mask_path"] if brain_mouse else None,
 )
 
-# DSURQE atlas ROI extraction
+# DSURQE atlas ROI extraction — warp the ficvf map into DSURQE space first
+mouse_geom = ants.image_read(MOUSE_T1W)
+mouse_ficvf_dsurqe = warp_maps(
+    {"ficvf": mouse_noddi["ficvf"]},
+    spacing    = tuple(mouse_geom.spacing),
+    origin     = tuple(mouse_geom.origin),
+    transform  = reg_mouse["composite_transform"],
+    reference  = MOUSE_TEMPLATE,
+    outdir     = MOUSE_OUTDIR,
+    subject_id = "mouse01",
+)["ficvf"]
 mouse_roi = extract_atlas_rois_species(
-    param_map = mouse_noddi["ficvf"],
+    param_map = mouse_ficvf_dsurqe,
     atlas     = MOUSE_ATLAS,
     species   = "rodent_mouse",
     stat      = "mean",

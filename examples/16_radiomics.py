@@ -86,6 +86,8 @@ Analysis notes
 
 from __future__ import annotations
 
+import logging
+import zlib
 import os
 import numpy as np
 import matplotlib.pyplot as plt
@@ -105,6 +107,9 @@ from mri_suite.analysis.radiomics import (
     RoiRadiomics,
 )
 from mri_suite.clinical.study_summary import QuantSummary
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths — replace with real files
@@ -427,7 +432,7 @@ for roi_label, mask_path in roi_definitions.items():
     # roi_mask_i = roi_img.numpy().astype(bool)
     #
     # For the skeleton we simulate with a random sub-region mask:
-    rng_roi = np.random.default_rng(abs(hash(roi_label)) % (2**32))
+    rng_roi = np.random.default_rng(zlib.crc32(str(roi_label).encode()))
     sim_mask = rng_roi.random(t1_arr.shape) > 0.85   # ~15% of voxels in ROI
 
     rr_i = RoiRadiomics(
@@ -555,7 +560,7 @@ for subj in cohort:
         # roi_mask_i = ants.image_read(roi_path).numpy().astype(bool)
         #
         # Simulate:
-        rng_s = np.random.default_rng(hash((sub_id, ses_id)) % (2**32))
+        rng_s = np.random.default_rng(zlib.crc32(f"{sub_id}/{ses_id}".encode()))
         sim_t1   = rng_s.uniform(800, 2400, (30, 30, 30)).astype(np.float32)
         sim_roi  = rng_s.random((30, 30, 30)) > 0.80
         sim_vox  = np.array([1.0, 1.0, 1.0])

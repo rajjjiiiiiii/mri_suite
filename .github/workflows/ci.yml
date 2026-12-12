@@ -47,6 +47,20 @@ jobs:
           name: coverage
           path: coverage.xml
 
+  examples:
+    # Every example script runs end to end on small synthetic data (examples/demo).
+    # Examples that need an optional package that is not installed are skipped.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # hatch-vcs needs tags to compute the version
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run python examples/run_example.py --all
+
   docs:
     runs-on: ubuntu-latest
     steps:
@@ -65,7 +79,7 @@ jobs:
           path: site/
 
   build:
-    needs: [lint, test, docs]
+    needs: [lint, test, docs, examples]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

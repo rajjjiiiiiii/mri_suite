@@ -72,6 +72,7 @@ Clinical notes encoded in this example
     validated against expert radiologist reads in your specific protocol.
 """
 
+import logging
 import json
 import numpy as np
 import matplotlib.pyplot as plt
@@ -87,6 +88,9 @@ from mri_suite.clinical.aria_analysis import (
     _grade_aria_h,
 )
 from mri_suite.io.bids_output import BIDSWriter
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 
 # ─────────────────────────────────────────────────────────────────────────────

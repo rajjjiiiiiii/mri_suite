@@ -13,6 +13,23 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Added
+
+- Every example script runs end to end on small synthetic data. `python
+  examples/run_example.py --all` (or one number, such as `01`) makes the inputs with the
+  generator in `examples/demo/` that has the example's name and runs the example in a
+  temporary folder. Example 11 is skipped when ANTsPyNet is not installed. A CI job
+  `examples` runs them all, and the `build` job waits for it.
+- `-v` and `-q` are documented in example 30 (command-line usage).
+
+### Changed
+
+- The examples were brought up to date with the library. They set up `logging` so the
+  library's progress messages show, take voxel coordinates from the data and not fixed
+  positions, and use the current result keys and arguments (examples 02, 04, 06, 08, 10,
+  12, 13, 14, 15). Examples 15, 16 and 17 seed their simulated data with a stable hash,
+  so their output is the same on every run.
+
 ## [4.4.0] - 2026-12-11
 
 A quality release: type checking, linting and a coverage floor in CI, large modules

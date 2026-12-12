@@ -77,6 +77,7 @@ Functions covered
   15. enhance_aria_analysis()    — ARIA pipeline integration
 """
 
+import logging
 import json
 import numpy as np
 import matplotlib.pyplot as plt
@@ -106,6 +107,9 @@ from mri_suite.segmentation.segmentation_ml import (
     TUMOR_LABELS,
 )
 import ants
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Paths

@@ -40,6 +40,7 @@ Notes
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -53,6 +54,9 @@ import pandas as pd
 from mri_suite.core.io import ImageGeometry, save_nifti
 from mri_suite.mapping.diffusion.dwi_mapping import calculate_adc
 from mri_suite.pipeline import Pipeline, format_plan
+
+# The library reports progress through logging; show it.
+logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
 
 rng = np.random.default_rng(0)
 work = Path(tempfile.mkdtemp(prefix="mri_suite_cohort_"))
