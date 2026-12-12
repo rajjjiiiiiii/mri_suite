@@ -61,6 +61,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- `DCE(..., vfa="vfa.nii.gz")` and `VFAImage.from_file` raised `KeyError: 0` for a
+  single 4-D NIfTI VFA file: its header is one dict (the JSON sidecar), not a list. The
+  flip angles now come from a sidecar `FlipAngle` list with one value per volume, or from
+  the `FlipAngle` argument; without either, a `ValueError` says what is missing. DICOM
+  series and lists of files are read as before. Example 04 passes the VFA file again.
 - **`calculate_noddi` gave `fiso` = 0.95 and `ficvf` ≈ 0.95 in ordinary tissue, so its
   maps were not usable.** Two faults: free water was estimated first, as all signal at
   b ≥ 1500 s/mm² divided by the ball signal (which is near zero there), so it hit the
