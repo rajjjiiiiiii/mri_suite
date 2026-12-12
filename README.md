@@ -1489,8 +1489,6 @@ They are not fixed yet; where there is a workaround, it is given.
 - **NODDI free-water fraction:** `calculate_noddi` reads all signal at
   b ≥ 1500 s/mm² as free water, so `fiso` and `ficvf` come out at about 0.95 in
   ordinary tissue.  Do not use NODDI maps for now.
-- `DCE(..., vfa="vfa.nii.gz")` raises `KeyError: 0` for a single NIfTI VFA file.
-  Read it and pass `VFAImage.from_array(...)` (example 04 does).
 - `run_aria_study` orders sessions by name as text, so `W16` comes before `W8`.
   Name sessions so that text order is time order (`W08`, `W16`).
 - `segment_rodent_brain(species="rat")` asks for ANTsPyNet before it reaches
