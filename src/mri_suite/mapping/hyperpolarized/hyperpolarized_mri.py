@@ -70,6 +70,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+from scipy.integrate import trapezoid
 from scipy.optimize import curve_fit
 from scipy.special import exprel
 
@@ -465,8 +466,8 @@ def compute_apparent_exchange_rate(
     if pyr.ndim != 1 or lac.ndim != 1:
         raise ValueError("pyruvate_signal and lactate_signal must be 1-D arrays.")
 
-    auc_pyr = float(np.trapezoid(pyr)) * tr_s
-    auc_lac = float(np.trapezoid(lac)) * tr_s
+    auc_pyr = float(trapezoid(pyr)) * tr_s
+    auc_lac = float(trapezoid(lac)) * tr_s
 
     if abs(auc_pyr) < 1e-12:
         logger.debug("compute_apparent_exchange_rate: pyruvate AUC ≈ 0; returning 0.")

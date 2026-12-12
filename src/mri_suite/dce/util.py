@@ -16,7 +16,7 @@ __all__ = [
 ]
 
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
 # Array helpers
 # ============================================================================
 
-def pad_to_size(inp, osz: tuple, pad_scalar: bool = False) -> np.ndarray:
+def pad_to_size(inp, osz: tuple, pad_scalar: bool = False) -> Any:
     """
     Broadcast or pad an array to the specified shape.
 

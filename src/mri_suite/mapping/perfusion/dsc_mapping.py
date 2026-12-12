@@ -41,8 +41,10 @@ import logging
 import os
 import warnings
 from pathlib import Path
+from typing import Any
 
 import numpy as np
+from scipy.integrate import trapezoid
 
 from mri_suite.core.io import load_ants, save_nifti
 
@@ -323,11 +325,11 @@ def calculate_dsc(
                                    block_circulant=use_csvd)
 
     # CBV = ∫Ct dt / ∫AIF dt  (trapezoid integration)
-    aif_integral = float(np.trapz(aif_curve, dx=dt))
+    aif_integral = float(trapezoid(aif_curve, dx=dt))
     if abs(aif_integral) < 1e-9:
         warnings.warn("DSC AIF integral is near zero. Check AIF selection.", UserWarning, stacklevel=2)
         aif_integral = 1.0
-    cbv_1d = np.trapz(ct, dx=dt, axis=-1) / aif_integral
+    cbv_1d = trapezoid(ct, dx=dt, axis=-1) / aif_integral
 
     # MTT = CBV / CBF (avoid divide by zero)
     with np.errstate(divide="ignore", invalid="ignore"):
@@ -403,7 +405,7 @@ def dsc_stats(
     CBV  white matter ~2 mL/100g
     MTT  ~4–8 s
     """
-    vals = {
+    vals: dict[str, Any] = {
         "cbf_mean": float(np.mean(cbf[mask])),
         "cbf_std":  float(np.std(cbf[mask])),
         "cbv_mean": float(np.mean(cbv[mask])),
@@ -413,7 +415,7 @@ def dsc_stats(
         "n_voxels": int(mask.sum()),
     }
     if rois:
-        roi_stats = {}
+        roi_stats: dict[str, dict[str, float]] = {}
         for roi_name, roi_mask in rois.items():
             m = roi_mask.astype(bool) & mask
             if not m.any():

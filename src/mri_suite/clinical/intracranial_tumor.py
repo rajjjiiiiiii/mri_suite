@@ -1015,8 +1015,8 @@ class TumorHistogram:
 
         rows = []
         for region in regions:
-            row = {"param": self.param_name, "units": self.param_units,
-                   "region": region}
+            row: dict[str, Any] = {"param": self.param_name, "units": self.param_units,
+                                   "region": region}
             row.update(self._region_stats(region))
             if nawm_ref is not None and np.isfinite(nawm_ref) and nawm_ref != 0:
                 row["mean_ratio_nawm"]     = row["mean"] / nawm_ref

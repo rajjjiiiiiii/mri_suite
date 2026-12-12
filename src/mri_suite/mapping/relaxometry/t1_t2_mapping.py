@@ -107,6 +107,18 @@ class ModelSpec:
     # optional second start (x, signal) -> list[float]; see _fit_pixel
     restart_p0_fn: Callable | None = None
 
+    def require_func(self) -> Callable:
+        """The forward model; models fitted by a custom solver (NNLS) have none."""
+        if self.func is None:
+            raise ValueError(f"model {self.name!r} has no forward function (func is None)")
+        return self.func
+
+    def require_p0_fn(self) -> Callable:
+        """The start-value function; models fitted by a custom solver have none."""
+        if self.p0_fn is None:
+            raise ValueError(f"model {self.name!r} has no start-value function (p0_fn is None)")
+        return self.p0_fn
+
 
 # ============================================================================
 # ── T1 MODELS ────────────────────────────────────────────────────────────────
@@ -497,7 +509,7 @@ def _feasible_start(p0, bounds) -> np.ndarray:
 
 def _sse(spec: ModelSpec, x_data, signal, p) -> float:
     with np.errstate(all="ignore"):
-        r = spec.func(x_data, *p) - signal
+        r = spec.require_func()(x_data, *p) - signal
     v = float(np.sum(r * r))
     return v if np.isfinite(v) else np.inf
 
@@ -533,7 +545,7 @@ def _fit_pixel(
     if spec.fit_fn is not None:
         return spec.fit_fn(x_data, signal)
 
-    fit = _curve_fit_from(spec, x_data, signal, spec.p0_fn(x_data, signal))
+    fit = _curve_fit_from(spec, x_data, signal, spec.require_p0_fn()(x_data, signal))
     if spec.restart_p0_fn is not None:
         # Second start (magnitude IR: polarity-restoration grid).  It is only
         # fitted when it already beats the first fit's residual, i.e. when
@@ -568,7 +580,7 @@ def _fit_pixel(
 
 def _batch_sse(spec: ModelSpec, x_data, signals, p) -> np.ndarray:
     with np.errstate(all="ignore"):
-        r = spec.func(x_data, *(p[:, [k]] for k in range(p.shape[1]))) - signals
+        r = spec.require_func()(x_data, *(p[:, [k]] for k in range(p.shape[1]))) - signals
     v = np.sum(r * r, axis=1)
     return np.where(np.isfinite(v), v, np.inf)
 
@@ -587,8 +599,8 @@ def _fit_batched(spec: ModelSpec, x_data: np.ndarray, signals: np.ndarray):
     perr = np.zeros((n, spec.n_params))
     for a in range(0, n, _BATCH_ROWS):
         sig = signals[a:a + _BATCH_ROWS]
-        p0 = np.array([_feasible_start(spec.p0_fn(x_data, s), spec.bounds) for s in sig])
-        fit = batch_least_squares(spec.func, x_data, sig, p0, spec.bounds)
+        p0 = np.array([_feasible_start(spec.require_p0_fn()(x_data, s), spec.bounds) for s in sig])
+        fit = batch_least_squares(spec.require_func(), x_data, sig, p0, spec.bounds)
         ok, sse = fit.ok, np.where(fit.ok, fit.sse, np.inf)
         p, e = fit.popt, fit.perr
         if spec.restart_p0_fn is not None:
@@ -599,7 +611,7 @@ def _fit_batched(spec: ModelSpec, x_data: np.ndarray, signals: np.ndarray):
             ])
             again = np.flatnonzero(_batch_sse(spec, x_data, sig, p1) < sse)
             if again.size:
-                fit2 = batch_least_squares(spec.func, x_data, sig[again], p1[again],
+                fit2 = batch_least_squares(spec.require_func(), x_data, sig[again], p1[again],
                                            spec.bounds)
                 take = fit2.ok & (~ok[again] | (fit2.sse < sse[again] * (1.0 - 1e-6)))
                 rows = again[take]
@@ -1048,7 +1060,7 @@ def check_fit(output: dict, x: int, y: int, z: int = 0) -> tuple:
     x_fine = np.linspace(x_data.min(), x_data.max(), 300)
     fig, ax = plt.subplots()
     ax.plot(x_data, signal, "ko", label="Data", zorder=3)
-    ax.plot(x_fine, spec.func(x_fine, *popt), label="Fit")
+    ax.plot(x_fine, spec.require_func()(x_fine, *popt), label="Fit")
     ax.set_xlabel(spec.x_label)
     ax.set_ylabel(spec.y_label)
     ax.set_title(

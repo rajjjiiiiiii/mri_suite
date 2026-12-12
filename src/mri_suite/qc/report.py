@@ -224,9 +224,11 @@ def _results_table(pipe: Any, units: list):
 
 
 def _load(path: Path) -> np.ndarray:
+    from typing import cast
+
     import nibabel as nib
 
-    data = np.asanyarray(nib.load(str(path)).dataobj).astype(float)
+    data = np.asanyarray(cast(nib.Nifti1Image, nib.load(str(path))).dataobj).astype(float)
     while data.ndim > 3 and data.shape[-1] == 1:
         data = data[..., 0]
     if data.ndim == 2:

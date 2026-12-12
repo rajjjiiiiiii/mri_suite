@@ -66,7 +66,7 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 import numpy as np
 from scipy.optimize import curve_fit
@@ -78,6 +78,7 @@ from mri_suite.core.parallel import map_voxels
 
 if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
     import matplotlib.pyplot as plt
+    from matplotlib.projections.polar import PolarAxes
 
 logger = logging.getLogger(__name__)
 
@@ -579,7 +580,7 @@ def aha_bullseye(
         fig, ax = plt.subplots(subplot_kw={"projection": "polar"},
                                figsize=(6, 6))
     else:
-        fig = ax.figure
+        fig = cast("plt.Figure", ax.figure)
 
     # Ring layout: (segment_indices, radial_inner, radial_outer)
     rings = [
@@ -624,8 +625,9 @@ def aha_bullseye(
                 fontsize=7, color="black",
             )
 
-    ax.set_theta_zero_location("N")
-    ax.set_theta_direction(-1)
+    polar_ax = cast("PolarAxes", ax)
+    polar_ax.set_theta_zero_location("N")
+    polar_ax.set_theta_direction(-1)
     ax.set_yticklabels([])
     ax.set_xticklabels([])
     ax.grid(False)

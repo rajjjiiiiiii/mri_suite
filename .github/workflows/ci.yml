@@ -15,9 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # hatch-vcs needs tags to compute the version
       - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
       - run: uvx ruff check src tests
       - run: uvx ruff format --check src/mri_suite/core src/mri_suite/_version.py src/mri_suite/pipeline.py src/mri_suite/qc/report.py tests/test_core.py tests/test_parallel.py tests/test_pipeline.py tests/test_qc_report.py tests/test_fit_speed.py tests/test_batch_fit.py tests/test_docs.py tests/test_examples.py tests/regression
+      - run: uv sync --locked --extra dev --python 3.12
+      - run: uv run mypy
 
   test:
     runs-on: ${{ matrix.os }}

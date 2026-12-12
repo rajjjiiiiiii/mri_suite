@@ -54,6 +54,7 @@ import json
 import logging
 import os
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 from scipy import ndimage
@@ -310,11 +311,14 @@ def triple_echo_gre(
 
     phases = []
     tes    = []
-    sp = or_ = meta = None
+    sp = or_ = None
+    meta: dict = {}
     for path, te_ms in sorted(phases_te, key=lambda x: x[1]):
         _, arr, sp, or_, meta = _load(path)
         phases.append(arr)
         tes.append(te_ms * 1e-3)   # ms → s
+    if sp is None:
+        raise ValueError("phases_te is empty; no phase image was loaded")
 
     # Magnitude weights (SNR weighting)
     if mag_te:
@@ -456,7 +460,7 @@ def b0_stats(
         mask = b0_hz != 0
 
     vals   = b0_hz[mask]
-    result = {
+    result: dict[str, Any] = {
         "mean_hz":      float(np.mean(vals)),
         "std_hz":       float(np.std(vals)),
         "peak_to_peak": float(np.ptp(vals)),
@@ -465,7 +469,7 @@ def b0_stats(
     }
 
     if rois:
-        roi_stats = {}
+        roi_stats: dict[str, dict[str, float]] = {}
         for roi_name, roi_mask in rois.items():
             roi_vals = b0_hz[roi_mask & mask]
             if roi_vals.size == 0:

@@ -44,6 +44,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 SOLVERS = ("scipy", "batched")
 CHUNK_ROWS = 50_000  # rows per pass: bounds memory (Jacobian is rows x samples x params)
@@ -139,7 +140,7 @@ def batch_least_squares(
     x: np.ndarray,
     y: np.ndarray,
     p0: np.ndarray,
-    bounds: tuple[Sequence[float], Sequence[float]] | None = None,
+    bounds: tuple[ArrayLike, ArrayLike] | None = None,
     *,
     extra: Sequence[np.ndarray] = (),
     max_iter: int = 200,

@@ -589,7 +589,7 @@ def compute_pdff_dixon(
         )
     elif is_complex:
         _fill_pdff_complex(
-            data, te_ms, b0_T, delta_f, mask,
+            data, np.asarray(te_ms), b0_T, delta_f, mask,
             pdff_map, water_map, fat_map, r2star_map, field_map,
         )
     else:

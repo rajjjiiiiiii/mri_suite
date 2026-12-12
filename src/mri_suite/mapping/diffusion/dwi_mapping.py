@@ -841,7 +841,6 @@ def calculate_dti(
     # Save tensor as 4-D image (6 elements per voxel)
     tensor_path = _out_path(outdir, img_path, "dti", "-tensor")
     to_ants(tensor_map, spacing3, origin3).to_file(str(tensor_path))
-    _save_nifti.__wrapped__ = None   # tensor JSON written manually
     with open(tensor_path.with_suffix("").with_suffix(".json"), "w") as fh:
         json.dump({**base_json,
                    "SeriesInstanceUID": _uid(base_uid, 6),
