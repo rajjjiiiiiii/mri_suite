@@ -21,6 +21,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   temporary folder. Example 11 is skipped when ANTsPyNet is not installed. A CI job
   `examples` runs them all, and the `build` job waits for it.
 - `-v` and `-q` are documented in example 30 (command-line usage).
+- `notebooks/run_notebook.py` runs the tutorial notebook top to bottom in a temporary folder
+  and lists every cell that fails (about 20 seconds). The `examples` CI job runs it, and
+  `nbclient` is in the `dev` extra. A test checks that the committed notebook has no outputs
+  or execution counts.
 
 ### Changed
 
@@ -29,6 +33,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   positions, and use the current result keys and arguments (examples 02, 04, 06, 08, 10,
   12, 13, 14, 15). Examples 15, 16 and 17 seed their simulated data with a stable hash,
   so their output is the same on every run.
+- The tutorial notebook runs again: the Rician section called the removed `method="vst"`
+  and `"auto"` noise needs an air background, so it passes the known noise SD. It sets up
+  `logging`, no longer edits `sys.path`, and uses `np.trapezoid`. Its first cell says how to
+  run it.
 
 ## [4.4.0] - 2026-12-11
 

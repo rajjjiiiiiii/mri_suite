@@ -48,8 +48,9 @@ jobs:
           path: coverage.xml
 
   examples:
-    # Every example script runs end to end on small synthetic data (examples/demo).
-    # Examples that need an optional package that is not installed are skipped.
+    # Every example script and the tutorial notebook run end to end on small synthetic
+    # data (examples/demo). Examples that need an optional package that is not installed
+    # are skipped.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -60,6 +61,7 @@ jobs:
           enable-cache: true
       - run: uv sync --locked --extra dev --python 3.12
       - run: uv run python examples/run_example.py --all
+      - run: uv run python notebooks/run_notebook.py
 
   docs:
     runs-on: ubuntu-latest

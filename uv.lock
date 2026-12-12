@@ -1605,6 +1605,7 @@ accel = [
 dev = [
     { name = "ipykernel" },
     { name = "mypy" },
+    { name = "nbclient" },
     { name = "nbstripout" },
     { name = "pre-commit" },
     { name = "pytest" },
@@ -1640,6 +1641,7 @@ requires-dist = [
     { name = "mkdocs-material", marker = "extra == 'docs'", specifier = ">=9.5" },
     { name = "mkdocstrings", extras = ["python"], marker = "extra == 'docs'", specifier = ">=0.26" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.10" },
+    { name = "nbclient", marker = "extra == 'dev'", specifier = ">=0.10" },
     { name = "nbstripout", marker = "extra == 'dev'", specifier = ">=0.7" },
     { name = "nibabel", specifier = ">=5.2" },
     { name = "numba", marker = "extra == 'accel'", specifier = ">=0.60" },
