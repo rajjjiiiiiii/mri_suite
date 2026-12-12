@@ -61,6 +61,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - The tutorial notebook's N4 section measured flatness along a line that crosses three
   tissues, and before this fix reported the flat bias field as a 2.2 % CoV. It now passes
   a mask and compares image / proton density: CoV 7.6 % before N4 and 2.9 % after.
+- `mri-suite run` had its own `-v` flag and no `-q`, unlike the other subcommands. It now
+  takes the same repeatable `-v` and `-q`. Because `run` shows its progress (INFO) by
+  default, each moves one level from there: `-v` gives DEBUG as before, `-q` warnings
+  only, `-qq` errors only.
 
 ## [4.4.0] - 2026-12-11
 

@@ -231,7 +231,10 @@ mri-suite run pipeline.yaml --force              # rerun finished steps too
 mri-suite run pipeline.yaml --results-only       # rebuild the cohort results table
 mri-suite run pipeline.yaml --report             # also write the HTML QC report
 mri-suite run pipeline.yaml --report-only        # QC report from the outputs on disk
+mri-suite run pipeline.yaml -q                   # warnings only (-qq: errors only; -v: debug)
 ```
+
+`run` logs its progress (INFO) by default; `-v` and `-q` move one level from there.
 
 - **Checked before anything runs:** unknown functions, misspelled or missing
   arguments, and unknown `{placeholders}` stop the run with a list of problems.
@@ -1497,8 +1500,6 @@ They are not fixed yet; where there is a workaround, it is given.
   Name sessions so that text order is time order (`W08`, `W16`).
 - `segment_rodent_brain(species="rat")` asks for ANTsPyNet before it reaches
   the Otsu fallback.
-- `mri-suite run` has its own `-v` (debug) and no `-q`, unlike the other
-  subcommands.
 - `fit_aif` on a curve with NaN or infinite values fails inside SciPy with
   "bounds should be a sequence containing finite real valued (min, max) pairs".
 <!-- --8<-- [end:limitations] -->

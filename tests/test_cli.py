@@ -647,6 +647,38 @@ class TestLogLevels:
             root.handlers[:] = saved_handlers
             root.setLevel(saved_level)
 
+    @pytest.mark.parametrize(
+        ("flags", "level"),
+        [
+            ([], logging.INFO),
+            (["-v"], logging.DEBUG),
+            (["-q"], logging.WARNING),
+            (["-qq"], logging.ERROR),
+        ],
+    )
+    def test_run_has_the_same_log_options_one_level_up(self, parser, flags, level, monkeypatch):
+        """Regression: `run` had its own -v (a flag) and no -q at all."""
+        import mri_suite.__main__ as cli
+        import mri_suite.pipeline as pl
+
+        class _Stop(Exception):
+            pass
+
+        def stop(_path):
+            raise _Stop
+
+        monkeypatch.setattr(pl.Pipeline, "from_yaml", staticmethod(stop))
+        args = parser.parse_args(["run", "pipeline.yaml", *flags])
+        root = logging.getLogger()
+        saved_level, saved_handlers = root.level, root.handlers[:]
+        try:
+            with pytest.raises(_Stop):
+                cli._run_pipeline(args)
+            assert root.level == level
+        finally:
+            root.handlers[:] = saved_handlers
+            root.setLevel(saved_level)
+
     def test_log_goes_to_stderr_not_stdout(self, monkeypatch, capsys):
         import mri_suite.__main__ as cli
 
