@@ -95,6 +95,12 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   it no longer pull it towards zero at the edge. Without a mask and with fewer rows than
   voxels, the seed is used unsmoothed and a warning is logged. Fits of the whole volume
   are unchanged. Examples 04 and 08 turn `SpatialInit` back on.
+- **`run_aria_study` ran sessions in text order of their names, so `W16` came before
+  `W8` and each was compared with the wrong earlier scan.** Numbers in session names
+  are now compared by value (`BL, W4, W8, W16`; `ses-2` before `ses-10`), and text
+  case-insensitively. This changes the longitudinal ARIA results (new lesions and
+  microbleeds against the previous session) of any cohort whose session names have
+  numbers of different lengths; other cohorts are unchanged.
 
 ## [4.4.0] - 2026-12-11
 
