@@ -13,9 +13,11 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
-Numerical outputs of existing functions are unchanged, with one exception, shown in
-bold under "Fixed": `calculate_fwe_dti` for voxels whose b=0 signal is not finite.
-The regression suite passes against the stored references, which were not regenerated.
+Numerical outputs of existing functions are unchanged, with two exceptions, shown in
+bold: `calculate_fwe_dti` for voxels whose b=0 signal is not finite (under "Fixed"), and
+four `shape_features` values for masks of one voxel or collinear voxels (under
+"Changed"). The regression suite passes against the stored references, which were not
+regenerated.
 
 ### Added
 
@@ -47,6 +49,12 @@ The regression suite passes against the stored references, which were not regene
 
 ### Changed
 
+- **`shape_features`: `elongation`, `flatness`, `minor_axis_mm` and `least_axis_mm` are NaN
+  for a mask of one voxel or of voxels on one line, and a warning is logged.** Before, a
+  single voxel gave 0.0 for the two axis lengths (and NaN for the other two), and collinear
+  voxels gave 0.0 for all four. A mask that spans two or three dimensions, including a
+  one-slice ROI, is unchanged. Volume, surface area, sphericity and `max_diameter_mm`
+  are unchanged for every mask.
 - **`-v` now means INFO and `-vv` means DEBUG.** Before, `-v` meant DEBUG. For
   `mri-suite run` the default level stays INFO.
 - **Progress messages no longer appear on stdout.** In `clinical/aria_analysis.py`,
@@ -82,8 +90,8 @@ The regression suite passes against the stored references, which were not regene
   are now skipped. Before, such a voxel reused the tensor of the previous voxel (or
   raised on the first voxel), so its maps held a neighbour's values. They are now 0.
   Voxels with finite data are unchanged.
-- `shape_features` no longer raises `IndexError` for a two-voxel mask. Its minor and
-  least axes are 0.0, as for any collinear mask.
+- `shape_features` no longer raises `IndexError` for a two-voxel mask. Two voxels lie on
+  one line, so its four axis-based values are NaN (see "Changed").
 - `shape_features` with a non-finite voxel spacing (NaN or inf) returns NaN for every
   feature and logs a warning. Before, it raised `LinAlgError` or a `RuntimeWarning`.
   Results for finite spacings are unchanged.

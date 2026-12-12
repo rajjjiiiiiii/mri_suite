@@ -420,15 +420,22 @@ def shape_features(
     coords = np.argwhere(mask).astype(np.float64)
     coords *= np.array([sx, sy, sz])
     coords -= coords.mean(axis=0)
-    cov = coords.T @ coords / n_voxels
-
-    eigenvalues = np.sort(np.clip(np.linalg.eigvalsh(cov), 0.0, None))[::-1]
-    lam_major, lam_minor, lam_least = eigenvalues
-    if lam_major > 0.0:
+    # A single voxel or a set of collinear voxels has no second or third principal
+    # axis, so the axis-based features are undefined, not zero.
+    degenerate = n_voxels < 2 or np.linalg.matrix_rank(coords) < 2
+    if degenerate:
+        logger.warning(
+            "shape_features: the mask has %d voxel(s) spanning fewer than two dimensions; "
+            "elongation, flatness, minor_axis_mm and least_axis_mm are NaN.",
+            n_voxels,
+        )
+        elongation = flatness = float("nan")
+    else:
+        cov = coords.T @ coords / n_voxels
+        eigenvalues = np.sort(np.clip(np.linalg.eigvalsh(cov), 0.0, None))[::-1]
+        lam_major, lam_minor, lam_least = eigenvalues
         elongation = float(np.sqrt(lam_minor / lam_major))
         flatness = float(np.sqrt(lam_least / lam_major))
-    else:  # single voxel: degenerate
-        elongation = flatness = float("nan")
 
     # --- Max diameter (sampled over surface voxels) ---
     # Surface voxels: mask voxels that have at least one background neighbour
@@ -466,7 +473,9 @@ def shape_features(
 
     # Minor and least axis: diameter along 2nd and 3rd principal axes
     # Approximate as 2 * std of projected coordinates
-    if n_voxels > 1:
+    if degenerate:
+        minor_axis = least_axis = float("nan")
+    else:
         coords_all = np.argwhere(mask).astype(np.float64)
         coords_all[:, 0] *= sx
         coords_all[:, 1] *= sy
@@ -474,14 +483,8 @@ def shape_features(
         coords_all -= coords_all.mean(axis=0)
         _, _, Vt = np.linalg.svd(coords_all, full_matrices=False)
         proj = coords_all @ Vt.T  # project onto principal axes
-        if proj.shape[1] < 3:
-            # Two voxels span one axis only; the missing axes have no spread.
-            proj = np.pad(proj, ((0, 0), (0, 3 - proj.shape[1])))
         minor_axis = float(2.0 * np.std(proj[:, 1]))
         least_axis = float(2.0 * np.std(proj[:, 2]))
-    else:
-        minor_axis = 0.0
-        least_axis = 0.0
 
     return {
         "volume_mm3": float(volume),
