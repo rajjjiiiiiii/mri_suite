@@ -125,7 +125,7 @@ def test_dixon_needs_at_least_one_echo(tmp_path):
 
 
 def test_brain_age_without_a_value_raises(monkeypatch):
-    import mri_suite.segmentation.segmentation_ml as seg
+    import mri_suite.segmentation.segmentation_ml.image_tools as seg
 
     class FakeApn:
         @staticmethod
@@ -139,7 +139,7 @@ def test_brain_age_without_a_value_raises(monkeypatch):
 
 
 def test_brain_age_reads_the_predicted_age(monkeypatch):
-    import mri_suite.segmentation.segmentation_ml as seg
+    import mri_suite.segmentation.segmentation_ml.image_tools as seg
 
     class FakeApn:
         @staticmethod
