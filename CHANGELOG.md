@@ -109,6 +109,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   takes the same repeatable `-v` and `-q`. Because `run` shows its progress (INFO) by
   default, each moves one level from there: `-v` gives DEBUG as before, `-q` warnings
   only, `-qq` errors only.
+- `fit_aif` on a curve with NaN or infinite values failed inside SciPy with "bounds should
+  be a sequence containing finite real valued (min, max) pairs". It now checks `t` and `cp`
+  first and raises a `ValueError` that names the non-finite frames, and one for `t` and
+  `cp` of different shapes. Results for finite curves are unchanged.
 
 ## [4.4.0] - 2026-12-11
 

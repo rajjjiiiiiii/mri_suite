@@ -1485,12 +1485,6 @@ alternative when it is missing.
   contrast changes sharply, and the registration can move an IDIF mask off the
   vessel and distort Cp(t).  Check the IDIF curve, or turn
   `MotionCorrection` off for the run that reads it (example 04 does).
-
-**Known issues.**  Running every example on synthetic data found these bugs.
-They are not fixed yet; where there is a workaround, it is given.
-
-- `fit_aif` on a curve with NaN or infinite values fails inside SciPy with
-  "bounds should be a sequence containing finite real valued (min, max) pairs".
 <!-- --8<-- [end:limitations] -->
 
 ---
