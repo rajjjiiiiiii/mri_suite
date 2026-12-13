@@ -224,8 +224,7 @@ def run_subject_session(
     params["B1Correction"]["file"]        = paths["b1map"]
     params["T1QC"]["enabled"]             = True
     params["MotionCorrection"]["enabled"] = True
-    # SpatialInit needs the whole volume; it fails when an ROI restricts the fit to a few voxels.
-    params["SpatialInit"]["enabled"]      = False
+    params["SpatialInit"]["enabled"]      = True
     params["ROIErosion"]["enabled"]       = True
     params["ROI"]["enabled"]              = True
     params["ROI"]["file"]                 = paths["roi_tumor"]

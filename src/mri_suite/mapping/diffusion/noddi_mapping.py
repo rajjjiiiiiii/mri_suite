@@ -45,15 +45,19 @@ AMICo dictionary approach
 3. At fit time, solve per voxel:
       min ‖A·x - y‖²  s.t. x ≥ 0, ‖x‖₁ = 1
    where columns of A are dictionary atoms and y is the measured signal.
-4. fiso is estimated first from the b=0 / high-b signal ratio (linear),
-   then the dictionary solve is run on the fiso-corrected signal.
+4. The fibre axis of each voxel comes from a diffusion tensor fit.  The atoms
+   are evaluated for that axis, a free-water (ball) column is added, and one
+   non-negative least-squares solve gives all three fractions at once:
+   fiso is the ball's share of the weights, ficvf and ODI the weighted means
+   of the tissue atoms (Daducci et al. 2015).
 
 Watson ODF convolution
 -----------------------
 The Watson distribution on the sphere has no closed-form convolution with
-the stick signal.  We use numerical integration over a fixed set of
-gradient directions drawn from a 321-point spherical t-design, which gives
-<0.1 % error vs the exact hypergeometric series for κ up to 64.
+the stick signal.  The dispersed signal depends only on the angle between
+gradient and fibre axis, so it is computed by Gauss-Legendre quadrature over
+the fibre's polar angle and a uniform rule over its azimuth, and tabulated per
+b-shell against that angle.
 
 References
 ----------
@@ -65,7 +69,7 @@ Quick start
 -----------
     from mri_suite.mapping.diffusion.noddi_mapping import NODDIModel, calculate_noddi
 
-    model = NODDIModel()          # builds dictionary once (~30 s)
+    model = NODDIModel()          # kernels are built on first use (a few seconds)
     out   = calculate_noddi(
                 "sub01_NODDI.nii.gz",
                 b_vals = b_vals,   # shape (N,)
@@ -109,110 +113,22 @@ D_PERP_SCALE = 1.0  # d_perp = d_par * (1 - ficvf)  [tortuosity]
 
 
 # ============================================================================
-# Spherical t-design — fixed integration directions for Watson convolution
-# Icosahedron-derived 321-point set, sufficient for κ up to ~64.
-# We generate a well-distributed set programmatically via the
-# recursive subdivision of an icosahedron.
+# Watson-dispersed signals by quadrature
+#
+# A Watson-dispersed stick or zeppelin is rotationally symmetric about the mean
+# fibre axis mu, so its signal for gradient g depends only on b and c = |g . mu|.
+# It is computed by Gauss-Legendre quadrature over the polar angle of the fibre
+# (Watson weight exp(kappa * cos^2)) and a uniform rule over its azimuth.  This is
+# accurate to well below 0.1 % for kappa up to ~60 (ODI down to ~0.01).
 # ============================================================================
 
+_N_POLAR = 96  # Gauss-Legendre nodes in t = cos(polar angle), on [-1, 1]
+_N_AZIMUTH = 72  # uniform azimuth samples in [0, 2*pi)
+_T_NODES, _T_WEIGHTS = np.polynomial.legendre.leggauss(_N_POLAR)
+_PHI = np.linspace(0.0, 2.0 * np.pi, _N_AZIMUTH, endpoint=False)
 
-def _icosphere_directions(subdivisions: int = 3) -> np.ndarray:
-    """
-    Generate approximately uniform unit vectors on the sphere via
-    icosahedron subdivision.  Returns array of shape (N, 3).
-    subdivisions=3 → 642 vertices; we use the upper hemisphere only (N≈321).
-    """
-    # Icosahedron vertices
-    phi = (1.0 + np.sqrt(5.0)) / 2.0
-    verts = np.array(
-        [
-            [-1, phi, 0],
-            [1, phi, 0],
-            [-1, -phi, 0],
-            [1, -phi, 0],
-            [0, -1, phi],
-            [0, 1, phi],
-            [0, -1, -phi],
-            [0, 1, -phi],
-            [phi, 0, -1],
-            [phi, 0, 1],
-            [-phi, 0, -1],
-            [-phi, 0, 1],
-        ],
-        dtype=np.float64,
-    )
-    faces = np.array(
-        [
-            [0, 11, 5],
-            [0, 5, 1],
-            [0, 1, 7],
-            [0, 7, 10],
-            [0, 10, 11],
-            [1, 5, 9],
-            [5, 11, 4],
-            [11, 10, 2],
-            [10, 7, 6],
-            [7, 1, 8],
-            [3, 9, 4],
-            [3, 4, 2],
-            [3, 2, 6],
-            [3, 6, 8],
-            [3, 8, 9],
-            [4, 9, 5],
-            [2, 4, 11],
-            [6, 2, 10],
-            [8, 6, 7],
-            [9, 8, 1],
-        ]
-    )
-    # Normalise initial vertices
-    verts /= np.linalg.norm(verts, axis=1, keepdims=True)
-
-    edge_map: dict[tuple, int] = {}
-
-    def midpoint(i, j):
-        nonlocal verts
-        key = (min(i, j), max(i, j))
-        if key not in edge_map:
-            mid = (verts[i] + verts[j]) / 2.0
-            mid /= np.linalg.norm(mid)
-            edge_map[key] = len(verts)
-            verts = np.vstack([verts, mid])
-        return edge_map[key]
-
-    for _ in range(subdivisions):
-        new_faces = []
-        for f in faces:
-            a, b, c = f
-            ab = midpoint(a, b)
-            bc = midpoint(b, c)
-            ca = midpoint(c, a)
-            new_faces += [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]
-        faces = np.array(new_faces)
-
-    # Upper hemisphere (z ≥ 0), deduplicated
-    dirs = verts[verts[:, 2] >= -1e-8]
-    dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
-    return dirs.astype(np.float64)
-
-
-# Precompute integration directions at import time (fast)
-_INTEGRATION_DIRS: np.ndarray = _icosphere_directions(subdivisions=3)
-
-
-# ============================================================================
-# Watson ODF
-# ============================================================================
-
-
-def _watson_pdf(dirs: np.ndarray, mu: np.ndarray, kappa: float) -> np.ndarray:
-    """
-    Evaluate the Watson distribution at unit directions `dirs` (N,3)
-    given mean axis `mu` (3,) and concentration κ.
-    Returns unnormalised weights (normalisation cancels in convolution).
-    """
-    cos2 = (dirs @ mu) ** 2
-    return np.exp(kappa * cos2)
+#: Kernel lookup grid in u = c^2 = (g . mu)^2, the variable the signals depend on.
+_U_GRID = np.linspace(0.0, 1.0, 129)
 
 
 def _watson_kappa_from_odi(odi: float) -> float:
@@ -221,42 +137,29 @@ def _watson_kappa_from_odi(odi: float) -> float:
     return 1.0 / np.tan(odi * np.pi / 2.0)
 
 
-# ============================================================================
-# Signal kernels (single fibre orientation, no ODF)
-# ============================================================================
-
-
-def _stick_signal(
-    b_vals: np.ndarray,
-    b_vecs: np.ndarray,
-    fibre_dir: np.ndarray,
-    d_par: float = D_PAR,
-) -> np.ndarray:
-    """Stick signal for a single fibre direction. Shape (N,)."""
-    cos2 = (b_vecs @ fibre_dir) ** 2
-    return np.exp(-b_vals * d_par * cos2)
-
-
-def _zeppelin_signal(
-    b_vals: np.ndarray,
-    b_vecs: np.ndarray,
-    fibre_dir: np.ndarray,
+def _dispersed_signal(
+    b: np.ndarray,
+    c: np.ndarray,
+    kappa: float,
     d_par: float,
     d_perp: float,
 ) -> np.ndarray:
-    """Zeppelin (cylindrically symmetric tensor) signal. Shape (N,)."""
-    cos2 = (b_vecs @ fibre_dir) ** 2
-    return np.exp(-b_vals * (d_perp + (d_par - d_perp) * cos2))
+    """Watson-dispersed zeppelin (a stick when ``d_perp = 0``) signal, normalised to S0.
 
-
-def _ball_signal(b_vals: np.ndarray, d_iso: float = D_ISO) -> np.ndarray:
-    """Isotropic ball signal. Shape (N,)."""
-    return np.exp(-b_vals * d_iso)
-
-
-# ============================================================================
-# Watson-dispersed signals (numerical convolution over icosphere directions)
-# ============================================================================
+    ``b`` (N,) are b-values (s/mm²) and ``c`` (N,) the cosine between each gradient and
+    the mean fibre axis.  Returns shape (N,).
+    """
+    b = np.asarray(b, dtype=np.float64)[:, None, None]
+    c = np.clip(np.abs(np.asarray(c, dtype=np.float64)), 0.0, 1.0)[:, None, None]
+    t = _T_NODES[None, :, None]  # cos of the fibre's polar angle from mu
+    s = np.sqrt(1.0 - _T_NODES**2)[None, :, None]
+    # (g . n) for a fibre n at polar cos t and azimuth phi, with g in the (mu, x) plane
+    gn = c * t + np.sqrt(1.0 - c**2) * s * np.cos(_PHI)[None, None, :]
+    sig = np.exp(-b * (d_perp + (d_par - d_perp) * gn**2)).mean(axis=2)  # (N, T)
+    # Watson weights exp(kappa t^2), scaled by their maximum to avoid overflow
+    w = _T_WEIGHTS * np.exp(kappa * (_T_NODES**2 - 1.0))
+    # einsum rather than @: numpy on Apple Accelerate flags spurious matmul warnings here
+    return np.einsum("nt,t->n", sig, w / w.sum())
 
 
 def _dispersed_stick_signal(
@@ -266,20 +169,9 @@ def _dispersed_stick_signal(
     kappa: float,
     d_par: float = D_PAR,
 ) -> np.ndarray:
-    """
-    Watson-dispersed stick signal via numerical integration.
-    Averages stick signals over icosphere directions weighted by Watson PDF.
-    Returns normalised signal, shape (N,).
-    """
-    dirs = _INTEGRATION_DIRS  # (M, 3)
-    weights = _watson_pdf(dirs, mu, kappa)  # (M,)
-    weights /= weights.sum()
-
-    # S_ic = Σ_m w_m · stick(b, g, dir_m)
-    # stick: shape (N, M) via broadcasting
-    cos2 = (b_vecs @ dirs.T) ** 2  # (N, M)
-    stick_mat = np.exp(-b_vals[:, None] * d_par * cos2)  # (N, M)
-    return stick_mat @ weights  # (N,)
+    """Watson-dispersed stick signal for fibre axis ``mu``.  Shape (N,)."""
+    mu = np.asarray(mu, dtype=np.float64) / np.linalg.norm(mu)
+    return _dispersed_signal(b_vals, np.asarray(b_vecs) @ mu, kappa, d_par, 0.0)
 
 
 def _dispersed_zeppelin_signal(
@@ -290,28 +182,80 @@ def _dispersed_zeppelin_signal(
     d_par: float,
     d_perp: float,
 ) -> np.ndarray:
-    """Watson-dispersed zeppelin signal via numerical integration. Shape (N,)."""
-    dirs = _INTEGRATION_DIRS
-    weights = _watson_pdf(dirs, mu, kappa)
-    weights /= weights.sum()
+    """Watson-dispersed zeppelin signal for fibre axis ``mu``.  Shape (N,)."""
+    mu = np.asarray(mu, dtype=np.float64) / np.linalg.norm(mu)
+    return _dispersed_signal(b_vals, np.asarray(b_vecs) @ mu, kappa, d_par, d_perp)
 
-    cos2 = (b_vecs @ dirs.T) ** 2  # (N, M)
-    zepp_mat = np.exp(-b_vals[:, None] * (d_perp + (d_par - d_perp) * cos2))  # (N, M)
-    return zepp_mat @ weights  # (N,)
+
+def _ball_signal(b_vals: np.ndarray, d_iso: float = D_ISO) -> np.ndarray:
+    """Isotropic ball signal. Shape (N,)."""
+    return np.exp(-np.asarray(b_vals, dtype=np.float64) * d_iso)
 
 
 # ============================================================================
-# Dictionary builder
+# Fibre orientation from a diffusion tensor fit
+# ============================================================================
+
+
+def _principal_directions(
+    signals: np.ndarray, b_vals: np.ndarray, b_vecs: np.ndarray
+) -> np.ndarray:
+    """Principal diffusion direction of each voxel from a log-linear tensor fit.
+
+    ``signals`` is (V, N).  Uses the b ≤ 1600 s/mm² volumes, where the tensor model
+    holds, when they include six or more diffusion-weighted directions; otherwise all
+    volumes.  Returns unit vectors, shape (V, 3).
+    """
+    use = b_vals <= 1600
+    if np.count_nonzero(use & (b_vals >= 50)) < 6:
+        use = np.ones_like(b_vals, dtype=bool)
+    b, g = b_vals[use], b_vecs[use]
+    design = np.column_stack(
+        [
+            np.ones_like(b),
+            -b * g[:, 0] ** 2,
+            -b * g[:, 1] ** 2,
+            -b * g[:, 2] ** 2,
+            -2 * b * g[:, 0] * g[:, 1],
+            -2 * b * g[:, 0] * g[:, 2],
+            -2 * b * g[:, 1] * g[:, 2],
+        ]
+    )
+    y = np.log(np.maximum(signals[:, use], 1e-6))
+    with np.errstate(all="ignore"):
+        coef = y @ np.linalg.pinv(design).T  # (V, 7)
+    dxx, dyy, dzz, dxy, dxz, dyz = coef[:, 1:].T
+    tensors = np.stack(
+        [
+            np.stack([dxx, dxy, dxz], -1),
+            np.stack([dxy, dyy, dyz], -1),
+            np.stack([dxz, dyz, dzz], -1),
+        ],
+        axis=-2,
+    )
+    tensors = np.nan_to_num(tensors)
+    _, vecs = np.linalg.eigh(tensors)
+    return vecs[..., :, -1]  # eigenvector of the largest eigenvalue
+
+
+# ============================================================================
+# Model: rotation-invariant kernels on a grid of (ODI, ficvf)
 # ============================================================================
 
 
 @dataclass
 class NODDIModel:
     """
-    Pre-computed NODDI signal dictionary for AMICo-style fitting.
+    Pre-computed NODDI signal kernels for AMICO-style fitting.
 
     Build once per protocol (b-values + b-vectors), then reuse across
     all subjects / sessions with the same acquisition.
+
+    Each atom is the tissue signal (intra- plus extra-cellular) of one
+    (ODI, ficvf) grid point.  A Watson-dispersed signal depends only on the
+    angle between gradient and fibre axis, so the atoms are tabulated per
+    b-shell against that angle and, at fit time, evaluated for each voxel's
+    fibre direction (from a diffusion tensor fit).
 
     Species-specific d_par values
     ------------------------------
@@ -339,6 +283,14 @@ class NODDIModel:
                     Use 1.5e-3 for NHP, 1.2e-3 for rodent at 9.4T.
     d_iso   : float Free-water diffusivity (mm²/s).  Default 3.0e-3.
                     Use 2.8e-3 for rodent at very high field (>9T).
+
+    Attributes (after ``build``)
+    ----------------------------
+    kernels    : (n_shells, n_atoms, len(u grid)) atom signal per shell against
+                 u = (g . fibre axis)^2
+    shells     : (n_shells,) b-values of the kernels (s/mm², rounded to 10)
+    dictionary : (N_meas, n_atoms) atoms averaged over six fibre orientations.
+                 Kept for compatibility; the fit does not use it.
     """
 
     n_odi: int = 20
@@ -349,12 +301,15 @@ class NODDIModel:
     # Set after build()
     odi_grid: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     ficvf_grid: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    kernels: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
+    shells: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     dictionary: np.ndarray = field(
         default_factory=lambda: np.empty(0), repr=False
-    )  # (N_meas, N_atoms)
+    )  # (N_meas, N_atoms), orientation-averaged
     b_vals: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     b_vecs: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
     _built: bool = field(default=False, repr=False)
+    _kernels_by_u: np.ndarray = field(default_factory=lambda: np.empty(0), repr=False)
 
     def build(
         self,
@@ -363,11 +318,7 @@ class NODDIModel:
         verbose: bool = True,
     ) -> NODDIModel:
         """
-        Construct the signal dictionary for a given acquisition protocol.
-
-        Each atom represents the combined IC + EC signal for one (ODI, ficvf)
-        pair, averaged over a representative set of fibre orientations
-        (6 canonical directions spanning the hemisphere).
+        Tabulate the signal kernels for a given acquisition protocol.
 
         Parameters
         ----------
@@ -404,52 +355,42 @@ class NODDIModel:
         # ODI: avoid 0 (κ→∞, pure stick) and 1 (κ=0, isotropic)
         self.odi_grid = np.linspace(0.03, 0.97, self.n_odi)
         self.ficvf_grid = np.linspace(0.05, 0.95, self.n_ficvf)
+        n_atoms = self.n_odi * self.n_ficvf
 
-        N_meas = len(b_vals)
-        N_atoms = self.n_odi * self.n_ficvf
-        D = np.zeros((N_meas, N_atoms), dtype=np.float64)
-
-        # Representative fibre directions: 6-point antipodally symmetric set
-        fibre_dirs = np.array(
-            [
-                [1, 0, 0],
-                [0, 1, 0],
-                [0, 0, 1],
-                [1, 1, 0] / np.sqrt(2),
-                [1, 0, 1] / np.sqrt(2),
-                [0, 1, 1] / np.sqrt(2),
-            ],
-            dtype=np.float64,
-        )
+        self.shells = np.unique(np.round(b_vals[b_vals >= 50], -1))
+        c_grid = np.sqrt(_U_GRID)
 
         if verbose:
             logger.info(
-                f"[NODDI] Building dictionary "
-                f"({self.n_odi} ODI × {self.n_ficvf} ficvf = {N_atoms} atoms) …"
+                f"[NODDI] Building kernels ({self.n_odi} ODI × {self.n_ficvf} ficvf = "
+                f"{n_atoms} atoms, {len(self.shells)} shells) …"
             )
 
-        col = 0
-        for odi in self.odi_grid:
-            kappa = _watson_kappa_from_odi(odi)
-            for ficvf in self.ficvf_grid:
-                d_perp = self.d_par * (1.0 - ficvf)  # tortuosity
+        kernels = np.zeros((len(self.shells), n_atoms, len(_U_GRID)))
+        for s, b in enumerate(self.shells):
+            bb = np.full(len(c_grid), b)
+            col = 0
+            for odi in self.odi_grid:
+                kappa = _watson_kappa_from_odi(odi)
+                s_ic = _dispersed_signal(bb, c_grid, kappa, self.d_par, 0.0)
+                for ficvf in self.ficvf_grid:
+                    d_perp = self.d_par * (1.0 - ficvf)  # tortuosity
+                    s_ec = _dispersed_signal(bb, c_grid, kappa, self.d_par, d_perp)
+                    kernels[s, col] = ficvf * s_ic + (1.0 - ficvf) * s_ec
+                    col += 1
+        self.kernels = kernels
+        self._kernels_by_u = np.ascontiguousarray(kernels.transpose(0, 2, 1))
 
-                # Average IC + EC over representative orientations
-                atom = np.zeros(N_meas, dtype=np.float64)
-                for mu in fibre_dirs:
-                    s_ic = _dispersed_stick_signal(b_vals, b_vecs, mu, kappa, self.d_par)
-                    s_ec = _dispersed_zeppelin_signal(b_vals, b_vecs, mu, kappa, self.d_par, d_perp)
-                    atom += ficvf * s_ic + (1.0 - ficvf) * s_ec
-
-                atom /= len(fibre_dirs)
-                D[:, col] = atom
-                col += 1
-
-        self.dictionary = D
+        # Orientation-averaged atoms (six canonical directions), for compatibility
+        fibre_dirs = np.array(
+            [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 1, 0], [1, 0, 1], [0, 1, 1]], dtype=np.float64
+        )
+        fibre_dirs /= np.linalg.norm(fibre_dirs, axis=1, keepdims=True)
         self._built = True
+        self.dictionary = np.mean([self.atoms(mu) for mu in fibre_dirs], axis=0)
 
         if verbose:
-            logger.info(f"[NODDI] Dictionary built.  Shape: {D.shape}")
+            logger.info(f"[NODDI] Kernels built.  Shape: {kernels.shape}")
 
         return self
 
@@ -457,111 +398,106 @@ class NODDIModel:
         if not self._built:
             raise RuntimeError("NODDIModel.build(b_vals, b_vecs) must be called before fitting.")
 
+    def atoms(self, fibre_dir: np.ndarray) -> np.ndarray:
+        """Tissue atoms for the built protocol and one fibre axis.  Shape (N_meas, n_atoms).
+
+        b≈0 measurements are 1 for every atom.
+        """
+        self._check_built()
+        mu = np.asarray(fibre_dir, dtype=np.float64)
+        mu = mu / max(float(np.linalg.norm(mu)), 1e-12)
+        u = np.clip((self.b_vecs @ mu) ** 2, 0.0, 1.0)
+        out = np.ones((len(self.b_vals), self.kernels.shape[1]))
+        shell_of = np.searchsorted(self.shells, np.round(self.b_vals, -1))
+        pos = u * (len(_U_GRID) - 1)
+        lo = np.minimum(pos.astype(int), len(_U_GRID) - 2)
+        frac = pos - lo
+        dw = self.b_vals >= 50
+        kt = self._kernels_by_u  # (n_shells, n_grid, n_atoms)
+        sh, j, f = shell_of[dw], lo[dw], frac[dw][:, None]
+        out[dw] = kt[sh, j] * (1.0 - f) + kt[sh, j + 1] * f
+        return out
+
+    def predict(
+        self,
+        ficvf: float,
+        odi: float,
+        fiso: float,
+        fibre_dir: np.ndarray,
+        b_vals: np.ndarray | None = None,
+        b_vecs: np.ndarray | None = None,
+    ) -> np.ndarray:
+        """NODDI signal (normalised to S0 = 1) for given parameters and fibre axis.
+
+        Computed directly from the model (not from the tabulated kernels), for the built
+        protocol or for ``b_vals``/``b_vecs`` if given.  Useful to simulate data or to
+        check a fit.
+        """
+        if b_vals is None or b_vecs is None:
+            self._check_built()
+            b_vals, b_vecs = self.b_vals, self.b_vecs
+        b_vals = np.asarray(b_vals, dtype=np.float64)
+        b_vecs = np.asarray(b_vecs, dtype=np.float64)
+        kappa = _watson_kappa_from_odi(odi)
+        d_perp = self.d_par * (1.0 - ficvf)
+        s_ic = _dispersed_stick_signal(b_vals, b_vecs, fibre_dir, kappa, self.d_par)
+        s_ec = _dispersed_zeppelin_signal(b_vals, b_vecs, fibre_dir, kappa, self.d_par, d_perp)
+        tissue = ficvf * s_ic + (1.0 - ficvf) * s_ec
+        return (1.0 - fiso) * tissue + fiso * _ball_signal(b_vals, self.d_iso)
+
 
 # ============================================================================
 # Per-voxel fitting
 # ============================================================================
 
 
-def _estimate_fiso(
-    signal: np.ndarray,
-    b_vals: np.ndarray,
-    d_iso: float = D_ISO,
-) -> float:
-    """
-    Estimate CSF fraction (fiso) from the ratio of high-b to b=0 signal,
-    using the ball model:
-        S_high / S0 ≈ fiso · exp(-b_high · d_iso)
-
-    Uses the median high-b signal (b ≥ 1500 s/mm²) for robustness.
-    Falls back to 0 if no high-b volumes are present.
-    """
-    b0_mask = b_vals < 50
-    hi_mask = b_vals >= 1500
-
-    if b0_mask.sum() == 0:
-        return 0.0
-
-    s0 = float(np.median(signal[b0_mask]))
-    if s0 <= 0:
-        return 0.0
-
-    if hi_mask.sum() == 0:
-        return 0.0
-
-    b_hi = float(np.median(b_vals[hi_mask]))
-    s_hi = float(np.median(signal[hi_mask]))
-    ball_hi = np.exp(-b_hi * d_iso)
-
-    if ball_hi <= 0:
-        return 0.0
-
-    fiso = float(np.clip((s_hi / s0) / ball_hi, 0.0, 0.95))
-    return fiso
-
-
 def _fit_noddi_pixel(
     signal: np.ndarray,
-    b_vals: np.ndarray,
-    dictionary: np.ndarray,
-    odi_grid: np.ndarray,
-    ficvf_grid: np.ndarray,
-    n_odi: int,
-    n_ficvf: int,
-    d_iso: float = D_ISO,
+    model: NODDIModel,
+    fibre_dir: np.ndarray,
 ) -> tuple[float, float, float]:
     """
-    AMICo-style NODDI fit for one voxel.
+    AMICO-style NODDI fit for one voxel.
 
     Steps
     -----
-    1. Estimate fiso from high-b / b=0 signal ratio.
-    2. Remove ISO contribution from signal:
-           y_tissue = (signal/S0 - fiso·ball) / (1 - fiso)
-    3. Solve NNLS: min ‖D·x - y_tissue‖  s.t. x ≥ 0
-    4. Pick winning atom → (ODI, ficvf).
+    1. Normalise the signal by the median b≈0 signal.
+    2. Build the voxel's dictionary: the tissue atoms for its fibre axis, plus
+       one free-water (ball) column.
+    3. Solve NNLS: min ‖A·x − y‖  s.t. x ≥ 0.
+    4. fiso = weight of the ball / total weight; ficvf and ODI are the
+       weighted means of the tissue atoms' grid values.
 
     Returns
     -------
     ficvf, ODI, fiso   (all in [0, 1]; zeros on failure)
     """
+    b_vals = model.b_vals
     b0_mask = b_vals < 50
-    if b0_mask.sum() == 0 or np.median(signal[b0_mask]) <= 0:
+    if b0_mask.sum() == 0 or not np.all(np.isfinite(signal)):
+        return 0.0, 0.0, 0.0
+    s0 = float(np.median(signal[b0_mask]))
+    if s0 <= 0:
         return 0.0, 0.0, 0.0
 
-    s0 = float(np.median(signal[b0_mask]))
-
-    # Step 1: fiso
-    fiso = _estimate_fiso(signal, b_vals, d_iso)
-
-    # Step 2: normalise and subtract ISO
-    s_norm = signal / s0  # (N,)
-    ball = np.exp(-b_vals * d_iso)  # (N,)
-    denom = max(1.0 - fiso, 1e-6)
-    y = np.clip((s_norm - fiso * ball) / denom, 0.0, 1.5)  # (N,)
-
-    # Step 3: NNLS
-    coeffs, _ = nnls(dictionary, y)
-
-    if coeffs.sum() < 1e-12:
-        return 0.0, 0.0, fiso
-
-    # Step 4: weighted average of grid parameters by NNLS coefficients
-    # Reshape coeffs to (n_odi, n_ficvf)
-    C = coeffs.reshape(n_odi, n_ficvf)
-
-    # Marginal distributions
-    w_odi = C.sum(axis=1)  # sum over ficvf axis
-    w_ficvf = C.sum(axis=0)  # sum over ODI axis
+    y = signal / s0
+    atoms = model.atoms(fibre_dir)
+    A = np.column_stack([atoms, _ball_signal(b_vals, model.d_iso)])
+    coeffs, _ = nnls(A, y)
 
     total = coeffs.sum()
-    odi_est = float(np.dot(w_odi, odi_grid) / total)
-    ficvf_est = float(np.dot(w_ficvf, ficvf_grid) / total)
+    if total < 1e-12:
+        return 0.0, 0.0, 0.0
+    fiso = float(coeffs[-1] / total)
+    tissue = coeffs[:-1]
+    t_total = tissue.sum()
+    if t_total < 1e-12:
+        return 0.0, 0.0, fiso
 
-    odi_est = float(np.clip(odi_est, 0.0, 1.0))
-    ficvf_est = float(np.clip(ficvf_est, 0.0, 1.0))
-
-    return ficvf_est, odi_est, fiso
+    C = tissue.reshape(model.n_odi, model.n_ficvf)
+    odi_est = float(np.dot(C.sum(axis=1), model.odi_grid) / t_total)
+    ficvf_est = float(np.dot(C.sum(axis=0), model.ficvf_grid) / t_total)
+    return float(np.clip(ficvf_est, 0.0, 1.0)), float(np.clip(odi_est, 0.0, 1.0)), fiso
 
 
 # ============================================================================
@@ -645,6 +581,7 @@ def calculate_noddi(
         'ODI'       : (x, y, z) orientation dispersion index   [0, 1]
         'fiso'      : (x, y, z) isotropic (CSF) fraction       [0, 1]
         'noddi_msk' : (x, y, z) quality mask
+        'fibre_dir' : (x, y, z, 3) fibre axis used for each voxel (tensor fit)
         'b_vals'    : b-values used
         'b_vecs'    : b-vectors used
         'im'        : raw image array
@@ -695,32 +632,19 @@ def calculate_noddi(
     if verbose:
         logger.info(f"[NODDI] Fitting {n_voxels:,} voxels …")
 
-    # Cache dictionary and grids locally for speed
-    D = model.dictionary
-    odi_grid = model.odi_grid
-    ficvf_grid = model.ficvf_grid
-    n_odi = model.n_odi
-    n_ficvf = model.n_ficvf
-    d_iso = model.d_iso
+    # Fibre axis of every voxel from a tensor fit, then one NNLS fit per voxel
+    signals = im_arr[voxels[:, 0], voxels[:, 1], voxels[:, 2], :].astype(np.float64)
+    fibre_dirs = _principal_directions(signals, b_vals, model.b_vecs)
+    fibre_map = np.zeros((nx, ny, nz, 3), dtype=np.float32)
 
-    for idx, (x, y, z) in enumerate(voxels):
+    for idx, ((x, y, z), signal, mu) in enumerate(zip(voxels, signals, fibre_dirs)):
         if verbose and idx % 50_000 == 0 and idx > 0:
             logger.info(f"  {idx:,} / {n_voxels:,}")
-
-        signal = im_arr[x, y, z, :].astype(np.float64)
-        ficvf, odi, fiso = _fit_noddi_pixel(
-            signal,
-            b_vals,
-            D,
-            odi_grid,
-            ficvf_grid,
-            n_odi,
-            n_ficvf,
-            d_iso,
-        )
+        ficvf, odi, fiso = _fit_noddi_pixel(signal, model, mu)
         ficvf_map[x, y, z] = ficvf
         odi_map[x, y, z] = odi
         fiso_map[x, y, z] = fiso
+        fibre_map[x, y, z] = mu
 
     ficvf_map[~mask] = 0.0
     odi_map[~mask] = 0.0
@@ -763,6 +687,7 @@ def calculate_noddi(
         "ODI": odi_map,
         "fiso": fiso_map,
         "noddi_msk": noddi_msk,
+        "fibre_dir": fibre_map,
         "b_vals": b_vals,
         "b_vecs": b_vecs,
         "im": im_arr,
@@ -822,7 +747,6 @@ def plot_noddi_signal(
     import matplotlib.pyplot as plt  # deferred: heavy, only needed for plotting
 
     b_vals = output["b_vals"]
-    b_vecs = output["b_vecs"]
     signal = output["im"][x, y, z, :].astype(np.float64)
     model: NODDIModel = output["model"]
 
@@ -830,19 +754,15 @@ def plot_noddi_signal(
     odi = float(output["ODI"][x, y, z])
     fiso = float(output["fiso"][x, y, z])
 
-    # Reconstruct signal using fitted parameters
-    kappa = _watson_kappa_from_odi(odi)
-    d_perp = model.d_par * (1.0 - ficvf)
-    mu = np.array([0.0, 0.0, 1.0])  # canonical orientation for display
-
-    s_ic = _dispersed_stick_signal(b_vals, b_vecs, mu, kappa, model.d_par)
-    s_ec = _dispersed_zeppelin_signal(b_vals, b_vecs, mu, kappa, model.d_par, d_perp)
-    s_iso = _ball_signal(b_vals, model.d_iso)
+    # Reconstruct the signal from the fitted parameters and the voxel's fibre axis
+    mu = output["fibre_dir"][x, y, z] if "fibre_dir" in output else np.array([0.0, 0.0, 1.0])
+    if not np.any(mu):
+        mu = np.array([0.0, 0.0, 1.0])
 
     b0_mask = b_vals < 50
     s0 = float(np.median(signal[b0_mask])) if b0_mask.any() else 1.0
 
-    s_recon = s0 * (ficvf * (1 - fiso) * s_ic + (1 - ficvf) * (1 - fiso) * s_ec + fiso * s_iso)
+    s_recon = s0 * model.predict(ficvf, odi, fiso, mu, b_vals, model.b_vecs)
 
     # Sort by b-value for clean plotting
     order = np.argsort(b_vals)

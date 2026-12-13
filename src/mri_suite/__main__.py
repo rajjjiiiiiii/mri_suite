@@ -645,7 +645,21 @@ def _add_run(sub):
         action="store_true",
         help="Only write the HTML QC report from the outputs on disk.",
     )
-    p.add_argument("-v", "--verbose", action="store_true", help="Debug logging.")
+    # `run` shows progress (INFO) by default; -v and -q move one level from there.
+    p.add_argument(
+        "-v",
+        "--verbose",
+        action="count",
+        default=0,
+        help="More log output on stderr (default INFO): -v for DEBUG.",
+    )
+    p.add_argument(
+        "-q",
+        "--quiet",
+        action="count",
+        default=0,
+        help="Less log output on stderr: -q for warnings only, -qq for errors only.",
+    )
 
 
 def build_parser() -> argparse.ArgumentParser:

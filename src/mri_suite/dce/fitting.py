@@ -51,6 +51,7 @@ def estimate_kt_spatial(
     ct: np.ndarray,
     smooth_fwhm_vox: float = 2.0,
     spatial_shape: tuple | None = None,
+    voxel_mask: np.ndarray | None = None,
 ) -> np.ndarray:
     """
     Fast per-voxel Ktrans pre-estimate by fitting a mono-exponential uptake
@@ -71,6 +72,11 @@ def estimate_kt_spatial(
     spatial_shape : tuple or None
         Original (x, y, z) shape for reshaping before smoothing.
         If None, smoothing is skipped.
+    voxel_mask : (x, y, z) bool array or None
+        Where the rows of ``ct`` are in the volume (C order), when ``ct`` holds
+        only some voxels, for example a tissue ROI.  The seed is then smoothed
+        within the mask.  Without it, ``ct`` must have one row per voxel of
+        ``spatial_shape`` to be smoothed.
 
     Returns
     -------
@@ -88,7 +94,28 @@ def estimate_kt_spatial(
     # Smooth in 3-D if spatial shape provided
     if spatial_shape is not None and len(spatial_shape) == 3:
         sigma = smooth_fwhm_vox / (2 * np.sqrt(2 * np.log(2)))
-        kt_seed = gaussian_filter(kt_seed.reshape(spatial_shape), sigma=sigma).reshape(N)
+        if voxel_mask is not None:
+            vm = np.asarray(voxel_mask, dtype=bool).reshape(spatial_shape)
+            if int(vm.sum()) != N:
+                raise ValueError(
+                    f"voxel_mask has {int(vm.sum())} voxels but ct has {N} rows; they must match"
+                )
+            # Smooth only within the mask (normalised convolution), so voxels
+            # outside it do not pull the seed towards zero at the mask edge.
+            vol = np.zeros(spatial_shape)
+            vol[vm] = kt_seed
+            weight = gaussian_filter(vm.astype(float), sigma=sigma)
+            smooth = gaussian_filter(vol, sigma=sigma)
+            kt_seed = smooth[vm] / np.maximum(weight[vm], 1e-12)
+        elif N == int(np.prod(spatial_shape)):
+            kt_seed = gaussian_filter(kt_seed.reshape(spatial_shape), sigma=sigma).reshape(N)
+        else:
+            logger.warning(
+                "estimate_kt_spatial: ct has %d rows, not one per voxel of %s, and no "
+                "voxel_mask was given; the Ktrans seed is not smoothed.",
+                N,
+                tuple(spatial_shape),
+            )
 
     return kt_seed
 
@@ -173,6 +200,7 @@ def fit(
     spatial_shape: tuple | None = None,
     spatial_init: bool = False,
     spatial_init_smooth: float = 2.0,
+    voxel_mask: np.ndarray | None = None,
     fit_delay: bool = False,
     delay_max_s: float = 30.0,
     fit_retry: bool = True,
@@ -200,6 +228,9 @@ def fit(
         Seed Ktrans p0 from a fast per-voxel pre-estimate.
     spatial_init_smooth : float
         Gaussian smoothing FWHM (voxels) applied to the Kt seed map.
+    voxel_mask : (x, y, z) bool array or None
+        Where the rows of ``ct`` are in the volume, when ``ct`` holds only an ROI;
+        used to smooth the Kt seed (see :func:`estimate_kt_spatial`).
     fit_delay : bool
         Fit a per-voxel bolus arrival delay tau (reported in seconds) for
         the Standard / Extended Tofts models.
@@ -252,6 +283,7 @@ def fit(
             ct,
             smooth_fwhm_vox=spatial_init_smooth,
             spatial_shape=spatial_shape,
+            voxel_mask=voxel_mask,
         )
     else:
         kt_seed = None
