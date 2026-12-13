@@ -13,6 +13,16 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [4.5.0] - 2026-12-12
+
+A fix release: every example and the tutorial notebook run end to end in CI, and the
+bugs that running them found are fixed. Three fixes change default numerical output,
+shown in bold under "Fixed": `correct_bias_field` (and the N4 step of `preprocess_dwi`),
+every NODDI map, and the session order of longitudinal ARIA results. The regression
+suite passes against the stored references, which were not regenerated. New options
+(`voxel_mask` for DCE fits, `-q` for `mri-suite run`, `NODDIModel.predict` and `atoms`)
+leave existing results unchanged.
+
 ### Added
 
 - Every example script runs end to end on small synthetic data. `python
@@ -1075,7 +1085,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.4.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.5.0...HEAD
+[4.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.2.0...v4.3.0
 [4.2.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.1.0...v4.2.0
