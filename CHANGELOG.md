@@ -105,6 +105,10 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   fallback, so the rat path, which uses no deep-learning model, failed without it. Only
   the mouse path now needs ANTsPyNet. Two of its warning messages had `stacklevel=2`
   pasted into their text; they read correctly again.
+- `mri-suite run` had its own `-v` flag and no `-q`, unlike the other subcommands. It now
+  takes the same repeatable `-v` and `-q`. Because `run` shows its progress (INFO) by
+  default, each moves one level from there: `-v` gives DEBUG as before, `-q` warnings
+  only, `-qq` errors only.
 
 ## [4.4.0] - 2026-12-11
 
