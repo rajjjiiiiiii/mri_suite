@@ -13,6 +13,22 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`calculate_qsm` wrote `chi_ppm` in radians, not ppm.** `echo_time_ms` and `field_T`
+  were accepted and saved in the sidecar but never used, so the map grew with the echo
+  time and field strength. The phase is now divided by 2π · Larmor frequency · TE · 1e-6.
+  **This changes every `calculate_qsm` map.** Old maps can be converted by dividing by
+  that factor (8.03 at 3 T and 10 ms; 16.05 at 3 T and 20 ms), using the `EchoTime_ms` and
+  `FieldStrength_T` in their sidecar if those were entered correctly.
+  - `dipole_inversion` takes a new `echo_time_ms` and then converts a phase in radians.
+    Without it the input is taken as a field in ppm, the numbers are as before, and a
+    `UserWarning` says so.
+  - An echo time or field strength that is not a positive number raises a `ValueError`.
+  - The background removal is unchanged and still lowers χ in larger structures; this is
+    now listed under "Known limitations" in the README.
+  - The tutorial notebook passes the echo time. No regression reference covers QSM.
+
 ## [4.5.0] - 2026-12-12
 
 A fix release: every example and the tutorial notebook run end to end in CI, and the

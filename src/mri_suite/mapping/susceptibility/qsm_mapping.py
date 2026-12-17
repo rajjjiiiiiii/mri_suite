@@ -41,6 +41,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -175,6 +176,15 @@ def remove_background(
 # ============================================================================
 
 
+def _radians_per_ppm(echo_time_ms: float, larmor_hz: float) -> float:
+    """Phase (rad) built up by a 1 ppm field offset at the echo time."""
+    if not (np.isfinite(echo_time_ms) and echo_time_ms > 0):
+        raise ValueError(f"echo_time_ms must be a positive number, got {echo_time_ms}")
+    if not (np.isfinite(larmor_hz) and larmor_hz > 0):
+        raise ValueError(f"the Larmor frequency must be a positive number, got {larmor_hz} Hz")
+    return 2.0 * np.pi * larmor_hz * (echo_time_ms * 1e-3) * 1e-6
+
+
 def dipole_inversion(
     local_phase: np.ndarray,
     mask: np.ndarray,
@@ -182,40 +192,64 @@ def dipole_inversion(
     voxel_size: tuple = (1.0, 1.0, 1.0),
     larmor_hz: float = 127.74e6,
     tkd_threshold: float = 0.15,
+    echo_time_ms: float | None = None,
 ) -> np.ndarray:
     """
     Invert the dipole kernel to obtain susceptibility (χ) in ppm.
 
     The relationship between local phase φ_local and susceptibility χ is:
 
-        φ_local(r) = γ · B0 · TE · (d ⊛ χ)(r)
+        φ_local(r) = 2π · f_L · TE · 1e-6 · (d ⊛ χ)(r)
 
-    where d is the dipole kernel in k-space:
+    with f_L the Larmor frequency (Hz), TE the echo time (s), χ in ppm, and d
+    the dipole kernel, in k-space:
 
         D(k) = 1/3 - k_z² / |k|²
 
     Inversion is ill-posed because D(k) = 0 on the magic-angle cone.
     Thresholded k-space division (TKD, Shmueli 2009) regularises this:
 
-        χ(k) = φ(k) / max(|D(k)|, threshold)
+        χ(k) = ΔB(k) / D(k), with |D(k)| raised to at least the threshold
+
+    where ΔB = φ_local / (2π · f_L · TE · 1e-6) is the relative field in ppm.
 
     Parameters
     ----------
-    local_phase   : np.ndarray (x, y, z)   Background-removed phase (rad).
+    local_phase   : np.ndarray (x, y, z)   Background-removed phase (rad), or
+                    the relative field ΔB/B0 in ppm when ``echo_time_ms`` is
+                    None.  Phase must increase with field (a paramagnetic
+                    source is then positive); negate it for the other sign
+                    convention.
     mask          : np.ndarray              Brain mask.
     b0_direction  : tuple (3,)             Unit vector of B0 field direction.
                     (0,0,1) = axial (z = B0).
     voxel_size    : tuple (mm)             Voxel dimensions (dx, dy, dz).
     larmor_hz     : float                  ¹H Larmor frequency (Hz).
-                    127.74e6 for 3T, 297.2e6 for 7T.
+                    127.74e6 for 3T, 297.2e6 for 7T.  Used only with
+                    ``echo_time_ms``.
     tkd_threshold : float                  TKD regularisation threshold
                     (fraction of max D).  Default 0.15.
                     Smaller → sharper but more streaking; larger → smoother.
+    echo_time_ms  : float or None          Echo time (ms) of the phase.  None
+                    means ``local_phase`` is already a field in ppm, and no
+                    conversion is made; a phase in radians passed without it
+                    does not give ppm, so a ``UserWarning`` is issued.
 
     Returns
     -------
     chi_ppm : np.ndarray (x, y, z)   Susceptibility map (ppm).
     """
+    if echo_time_ms is None:
+        warnings.warn(
+            "dipole_inversion: no echo_time_ms given, so the input is taken as a field in ppm. "
+            "For a phase in radians pass echo_time_ms, or the result is not in ppm.",
+            UserWarning,
+            stacklevel=2,
+        )
+        field_ppm = local_phase
+    else:
+        field_ppm = local_phase / _radians_per_ppm(echo_time_ms, larmor_hz)
+
     shape = local_phase.shape
     vox = np.asarray(voxel_size, dtype=float)
     bhat = np.asarray(b0_direction, dtype=float)
@@ -237,21 +271,9 @@ def dipole_inversion(
     # TKD: threshold the kernel
     D_tkd = np.where(np.abs(D) >= tkd_threshold, D, np.sign(D + 1e-30) * tkd_threshold)
 
-    # Invert: χ(k) = φ(k) / D_tkd(k)
-    phi_k = fftn(local_phase * mask)
-    chi_k = phi_k / D_tkd
-
-    chi = np.real(ifftn(chi_k))
-
-    # Convert phase (rad) to susceptibility (ppm)
-    # φ = γ · B0 · TE · χ  →  χ = φ / (γ · B0 · TE)
-    # But here we already divided by TE implicitly (input is phase/TE),
-    # so the conversion factor is 1 / (2π · larmor_hz) in ppm
-    # The conventional conversion: χ_ppm = φ_rad / (2π · TE_s · γ · B0)
-    # Since local_phase already encodes γ·B0·TE, we divide by (2π·larmor·TE)
-    # For phase maps that are already field maps in rad/s: χ = ω / (γ·B0)
-    # We accept phase in rad and return susceptibility in ppm (1e6 · rad/rad)
-    chi_ppm = chi * mask
+    # Invert: χ(k) = ΔB(k) / D_tkd(k), both in ppm
+    chi_k = fftn(field_ppm * mask) / D_tkd
+    chi_ppm = np.real(ifftn(chi_k)) * mask
 
     logger.info(
         f"[QSM] TKD threshold={tkd_threshold}  "
@@ -280,15 +302,21 @@ def calculate_qsm(
     """
     Full QSM pipeline: unwrap → background removal → dipole inversion.
 
-    Accepts a single-echo or mean-phase image.  For multi-echo data,
-    compute the optimal echo combination (echo-weighted average, e.g. with
-    echo_weights = TE · exp(-TE/T2star)) before calling this function.
+    Accepts a single-echo or mean-phase image.  For multi-echo data, combine
+    the unwrapped echoes before calling this function (e.g. with weights
+    TE · exp(-TE/T2star)) and pass the mean echo time under the same weights.
+
+    χ is in ppm, but the simplified background removal also takes out part of
+    the tissue signal, more for larger structures: a simulated 0.100 ppm sphere
+    reads about 0.10 at 3 mm radius, 0.06 at 5 mm and 0.02 at 8 mm.  For
+    absolute values, remove the background with a dedicated tool (PDF, LBV or
+    V-SHARP) and call :func:`dipole_inversion` on the result.
 
     Parameters
     ----------
     phase_image   : str    Wrapped or unwrapped phase NIfTI (radians, [-π, +π]).
-    echo_time_ms  : float  Echo time (ms) used to acquire the phase.
-    field_T       : float  B0 field strength (T).  Used to compute Larmor frequency.
+    echo_time_ms  : float  Echo time (ms) used to acquire the phase.  Scales χ.
+    field_T       : float  B0 field strength (T).  Scales χ.
     mask          : str or None  Brain mask NIfTI.  Auto-generated if not provided.
     mag_image     : str or None  Magnitude image for SNR-based masking.
     b0_direction  : tuple (3,)  Unit vector of B0 in image space.  (0,0,1) = axial.
@@ -304,6 +332,9 @@ def calculate_qsm(
         'local_phase'     : np.ndarray   Background-removed phase (rad)
         'chi_path'        : str          Path to written QSM NIfTI
     """
+    larmor_hz = field_T * 42.577e6  # ¹H gyromagnetic ratio 42.577 MHz/T
+    _radians_per_ppm(echo_time_ms, larmor_hz)  # reject bad values before any work
+
     os.makedirs(outdir, exist_ok=True)
     _, ph_arr, sp, or_, meta = _load(phase_image)
 
@@ -319,8 +350,6 @@ def calculate_qsm(
     else:
         brain = ph_arr != 0
 
-    larmor_hz = field_T * 42.577e6  # ¹H gyromagnetic ratio 42.577 MHz/T
-
     logger.info("[QSM] Phase unwrapping …")
     ph_unwrapped = unwrap_phase(ph_arr, mask=brain, voxel_size=sp)
 
@@ -335,6 +364,7 @@ def calculate_qsm(
         voxel_size=sp,
         larmor_hz=larmor_hz,
         tkd_threshold=tkd_threshold,
+        echo_time_ms=echo_time_ms,
     )
 
     if smooth_mm > 0:

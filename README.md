@@ -1486,6 +1486,13 @@ alternative when it is missing.
   contrast changes sharply, and the registration can move an IDIF mask off the
   vessel and distort Cp(t).  Check the IDIF curve, or turn
   `MotionCorrection` off for the run that reads it (example 04 does).
+- **QSM reads low in larger structures:** `calculate_qsm` removes the background
+  with a simplified high-pass filter that also removes tissue signal.  A simulated
+  0.100 ppm sphere reads about 0.10 ppm at 3 mm radius, 0.06 at 5 mm and 0.02 at
+  8 mm, so do not compare deep grey matter values with the literature.  For absolute
+  values, remove the background with a dedicated tool (PDF, LBV or V-SHARP) and
+  call `dipole_inversion` on the result.  (Before the fix in the CHANGELOG, the map
+  was in radians and not ppm.)
 <!-- --8<-- [end:limitations] -->
 
 ---
