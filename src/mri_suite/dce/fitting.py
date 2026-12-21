@@ -505,12 +505,14 @@ def fit_scipy(ct, cp, t, extended=False):
         popt_default = [-1, -1]
         pcov_default = np.ones((2, 2))
 
+    n_failed = 0
     for idx in tqdm(range(N)):
         try:
             popt, pcov = curve_fit(fit_func, t, ct[idx, :], p0=coef0)
         except RuntimeError:
             popt = popt_default
             pcov = pcov_default
+            n_failed += 1
         Kt[idx] = popt[0]
         ve[idx] = popt[1]
         try:
@@ -521,6 +523,11 @@ def fit_scipy(ct, cp, t, extended=False):
         if extended:
             vp[idx] = popt[2]
             vp_cov[idx] = pcov[2, 2]
+
+    if n_failed:
+        logger.warning(
+            "fit_scipy: %d of %d voxels did not converge and are -1 in the maps.", n_failed, N
+        )
 
     params = [Kt, ve]
     stds = [np.sqrt(Kt_cov), np.sqrt(ve_cov)]

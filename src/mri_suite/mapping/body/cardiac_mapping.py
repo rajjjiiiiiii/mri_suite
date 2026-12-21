@@ -72,7 +72,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from mri_suite.core.batch_fit import batch_least_squares, check_solver
-from mri_suite.core.fitting import loglinear_r2star
+from mri_suite.core.fitting import loglinear_r2star, warn_failed_fits
 from mri_suite.core.io import image_geometry, save_nifti
 from mri_suite.core.parallel import map_voxels
 
@@ -339,6 +339,14 @@ def fit_molli_t1(
         )
     if n_vox:
         t1_map[mask], t1star_map[mask], A_map[mask], B_map[mask], fit_quality_map[mask] = fits.T
+        # voxels without any signal (background) are not counted
+        has_signal = np.any(signals != 0, axis=1)
+        warn_failed_fits(
+            logger,
+            f"{method} T1 fit",
+            fits[has_signal, 0] == 0,
+            "T1 is 0 there (the fit failed or gave B <= A, as magnitude data does)",
+        )
 
     t1_map = np.clip(t1_map, 0.0, 5000.0)
     t1_map[~mask] = 0.0

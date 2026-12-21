@@ -53,6 +53,7 @@ import ants
 import numpy as np
 from scipy.optimize import curve_fit
 
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.io import load_ants, save_nifti
 from mri_suite.core.parallel import map_voxels
 
@@ -400,6 +401,8 @@ def calculate_qmt(
         dtype=float,
     ).reshape(-1, 3)
     F_map[voxels], kf_map[voxels], T2f_map[voxels] = fits.T
+    # a fit that converged has F >= 0.01 (its lower bound)
+    warn_failed_fits(logger, "qMT fit", fits[:, 0] == 0, "F, kf and T2f are 0 there")
 
     F_map = F_map.reshape(nx, ny, nz)
     kf_map = kf_map.reshape(nx, ny, nz)

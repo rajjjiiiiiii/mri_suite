@@ -200,7 +200,8 @@ def read_dicom_series(
                            :func:`extract_acq_params`.
         ``spacing_mm``   — ``(row, col, slice)`` pixel spacing tuple; slice
                            spacing estimated from SliceThickness of the first
-                           file (1.0 mm if absent).
+                           file.  A missing or unreadable value is taken
+                           as 1.0 mm, with a logged warning.
     """
     import pydicom  # noqa: PLC0415
 
@@ -214,6 +215,7 @@ def read_dicom_series(
         try:
             ds = pydicom.dcmread(str(fpath), force=True)
             datasets.append(ds)
+        # pydicom raises assorted types on a damaged file; skip it and say so.
         except Exception as exc:  # noqa: BLE001
             logger.warning("Skipping %s: %s", fpath.name, exc)
 
@@ -251,6 +253,7 @@ def read_dicom_series(
         for ds in group_sorted:
             try:
                 arr = ds.pixel_array.astype(np.float32)
+            # Decoders raise assorted types; one bad instance is skipped and logged.
             except Exception as exc:  # noqa: BLE001
                 logger.warning("pixel_array failed for one instance: %s", exc)
                 continue
@@ -270,12 +273,22 @@ def read_dicom_series(
             ps = first_ds.PixelSpacing  # [row_mm, col_mm]
             row_mm = float(ps[0])
             col_mm = float(ps[1])
-        except Exception:  # noqa: BLE001
+        except (AttributeError, IndexError, TypeError, ValueError):
             row_mm, col_mm = 1.0, 1.0
+            logger.warning(
+                "Series %s has no usable PixelSpacing; 1.0 x 1.0 mm is assumed. "
+                "Voxel sizes and volumes from it will be wrong.",
+                uid,
+            )
         try:
             sl_mm = float(first_ds.SliceThickness)
-        except Exception:  # noqa: BLE001
+        except (AttributeError, TypeError, ValueError):
             sl_mm = 1.0
+            logger.warning(
+                "Series %s has no usable SliceThickness; 1.0 mm is assumed. "
+                "Voxel sizes and volumes from it will be wrong.",
+                uid,
+            )
         spacing_mm = (row_mm, col_mm, sl_mm)
 
     if not series_volumes:
@@ -382,7 +395,7 @@ def extract_acq_params(
     if ps_raw is not None:
         try:
             pixel_spacing: tuple | None = (float(ps_raw[0]), float(ps_raw[1]))
-        except Exception:  # noqa: BLE001
+        except (IndexError, TypeError, ValueError):
             pixel_spacing = None
     else:
         pixel_spacing = None

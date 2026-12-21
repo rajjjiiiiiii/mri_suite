@@ -58,7 +58,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 from mri_suite.core.batch_fit import batch_least_squares, check_solver
-from mri_suite.core.fitting import FIT_ERRORS
+from mri_suite.core.fitting import FIT_ERRORS, warn_failed_fits
 from mri_suite.core.io import load_ants, save_nifti, to_ants
 from mri_suite.core.parallel import map_voxels
 
@@ -299,6 +299,17 @@ def calculate_adc(
         )
     if len(voxels):
         s0_map[mask], adc_map[mask], adc_std[mask] = fits.T
+        warn_failed_fits(
+            logger, "ADC fit", fits[:, 1] == 0, "ADC is 0 there and adc_msk is 1 (see adc_max)"
+        )
+        n_no_std = int(np.count_nonzero((fits[:, 1] > 0) & (fits[:, 2] == 0)))
+        if n_no_std:
+            logger.warning(
+                "ADC fit: no uncertainty for %d of %d voxels (the nonlinear refinement "
+                "failed or its covariance is undefined); adc_std is 0 there.",
+                n_no_std,
+                len(voxels),
+            )
 
     adc_map[~mask] = 0.0
     adc_msk = ((adc_map == 0.0) | (adc_map >= adc_max) | ~np.isfinite(adc_std)).astype(np.float32)
@@ -591,6 +602,9 @@ def calculate_ivim(
         )
     if len(voxels):
         D_map[mask], Ds_map[mask], f_map[mask], s0_map[mask] = fits[:, :4].T
+        warn_failed_fits(
+            logger, "IVIM fit", fits[:, 0] == 0, "D, D*, f and S0 are 0 there and d_msk is 1"
+        )
 
     D_map[~mask] = 0.0
     Ds_map[~mask] = 0.0
