@@ -29,6 +29,22 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
     now listed under "Known limitations" in the README.
   - The tutorial notebook passes the echo time. No regression reference covers QSM.
 
+- **`fit_lorentzian` returned its start values (amplitude 0.5, width 1 ppm for every pool)
+  for a voxel whose fit failed, with no warning.** They looked like fitted amplitudes and
+  went into ROI means. **Such voxels are now NaN** in the amplitude, width, `z_fit` and
+  `fit_residual` maps. Voxels that fitted are unchanged.
+- **`SyntheticMRI.from_acquisition` gave a voxel whose fit failed T1 = 1000 ms or
+  T2 = 80 ms.** **Such voxels are now 0** in T1, T2 and PD, like background. When the images
+  cannot determine T1 or T2 at all, the same values are still assumed everywhere, and a
+  warning now says so.
+- Voxel-wise fits log one warning with the number of voxels without a valid fit:
+  `calculate_t1`, `calculate_t2`, `calculate_adc`, `calculate_ivim`, `fit_molli_t1`,
+  `calculate_qmt`, `calculate_cbf` (multi-TI), `fit_kPL`, the magnitude and complex
+  multi-peak PDFF fits and `fit_scipy`, for either solver. Their maps are unchanged (0, or
+  -1 for `fit_scipy`). `fit_aif` warns when it returns its start values.
+- `read_dicom_series` assumed 1 mm without a word when PixelSpacing or SliceThickness was
+  missing or unreadable. It still does, and now logs a warning that names the series.
+
 ## [4.5.0] - 2026-12-12
 
 A fix release: every example and the tutorial notebook run end to end in CI, and the

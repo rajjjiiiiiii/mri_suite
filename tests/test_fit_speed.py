@@ -180,8 +180,8 @@ def test_cest_lorentzian_does_not_depend_on_n_jobs(force_parallel):
     one = fit_lorentzian(z, w, n_jobs=1)
     two = fit_lorentzian(z, w, n_jobs=2)
     _assert_same(one, two)
-    # the voxel that cannot be fitted keeps the start values, as for non-convergence
-    assert one["amplitude_water"][1, 1, 1] == 0.5 and one["width_water"][1, 1, 1] == 1.0
+    # the voxel that cannot be fitted is NaN, not the start values (0.5 and 1.0)
+    assert np.isnan(one["amplitude_water"][1, 1, 1]) and np.isnan(one["width_water"][1, 1, 1])
     assert 0.6 < one["amplitude_water"][0, 0, 0] < 1.0
 
 

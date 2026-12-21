@@ -110,7 +110,7 @@ from pathlib import Path
 
 import numpy as np
 
-from mri_suite.core.fitting import check_dixon_echo_order, dixon_magnitude
+from mri_suite.core.fitting import check_dixon_echo_order, dixon_magnitude, warn_failed_fits
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -645,6 +645,7 @@ def fit_pdff_magnitude_multipeak(
     W, F, r2s = fits.T
     total = W + F
     ok = total > 0
+    warn_failed_fits(logger, "Magnitude PDFF fit", ~ok, "their maps are 0")
     idx = init.index[ok]
     pdff_map.flat[idx] = np.clip(F[ok] / total[ok], _PDFF_MIN, _PDFF_MAX)
     water_map.flat[idx] = W[ok]
@@ -913,6 +914,7 @@ def fit_pdff_complex_multipeak(
         ).reshape(-1, 5)
         w, fat, _, r2, fb = fits.T
         total = w + fat
+        warn_failed_fits(logger, "Complex PDFF fit", ~(total > 0), "their maps are 0")
         maps["pdff"].flat[idx] = np.where(total > 0, fat / np.maximum(total, 1e-12), 0.0)
         maps["W"].flat[idx], maps["F"].flat[idx] = w, fat
         maps["r2"].flat[idx], maps["f"].flat[idx] = r2, fb

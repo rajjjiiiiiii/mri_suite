@@ -74,6 +74,7 @@ from scipy.integrate import trapezoid
 from scipy.optimize import curve_fit
 from scipy.special import exprel
 
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.io import image_geometry, save_nifti
 
 logger = logging.getLogger(__name__)
@@ -303,7 +304,6 @@ def _fit_single_voxel(
         kpl_val = float(popt[0])
         kpl_std = float(np.sqrt(np.diag(pcov)[0])) if pcov is not None else 0.0
     except (RuntimeError, ValueError):
-        logger.debug("curve_fit failed; returning kPL=0.")
         kpl_val = 0.0
         kpl_std = 0.0
 
@@ -382,6 +382,7 @@ def fit_kPL(
     # ---------------------------------------------------------------
     if pyr.ndim == 1:
         kpl_val, kpl_std, r2 = _fit_single_voxel(pyr, lac, tr_s, t1_pyr_s, t1_lac_s, kPL_bounds)
+        warn_failed_fits(logger, "kPL fit", np.array([kpl_val == 0]), "kPL is 0 there")
         logger.info("fit_kPL (1-D): kPL=%.4f ± %.4f, R²=%.4f", kpl_val, kpl_std, r2)
         return {
             "kPL_map": kpl_val,
@@ -420,6 +421,10 @@ def fit_kPL(
                 kPL_map[ix, iy, iz] = kpl_val
                 kPL_std_map[ix, iy, iz] = kpl_std
                 r2_map[ix, iy, iz] = r2
+
+    # voxels without any lactate signal (background) are not counted
+    fitted = mask.astype(bool) & np.any(lac != 0, axis=-1)
+    warn_failed_fits(logger, "kPL fit", kPL_map[fitted] == 0, "kPL is 0 there")
 
     _save_nifti(kPL_map, "kPL_map.nii.gz", outdir, geometry=_geom)
     _save_nifti(kPL_std_map, "kPL_std_map.nii.gz", outdir, geometry=_geom)

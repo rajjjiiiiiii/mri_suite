@@ -8,14 +8,35 @@ not change its results.
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 
 import numpy as np
+from numpy.typing import ArrayLike
 
 #: What a per-voxel fit may raise when the data cannot be fitted (no convergence,
 #: singular matrix, non-finite input). Anything else is a bug and should surface.
 #: ``numpy.linalg.LinAlgError`` is a ``ValueError``.
 FIT_ERRORS: tuple[type[Exception], ...] = (ValueError, RuntimeError, ArithmeticError)
+
+
+def warn_failed_fits(
+    logger: logging.Logger, label: str, failed: ArrayLike, consequence: str
+) -> int:
+    """
+    Log one warning with the number of voxels whose fit gave no valid result.
+
+    ``failed`` holds one boolean per fitted voxel and ``consequence`` says what
+    their maps hold (for example ``"their maps are 0"``).  Nothing is logged when
+    no voxel failed.  Returns the number of failed voxels.
+    """
+    flags = np.asarray(failed, dtype=bool)
+    n_failed = int(np.count_nonzero(flags))
+    if n_failed:
+        logger.warning(
+            "%s: no valid fit in %d of %d voxels; %s.", label, n_failed, flags.size, consequence
+        )
+    return n_failed
 
 
 @dataclass(frozen=True)

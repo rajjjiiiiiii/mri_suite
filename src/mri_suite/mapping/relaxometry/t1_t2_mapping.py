@@ -65,6 +65,7 @@ from mri_suite.core.batch_fit import (
     batch_least_squares,
 )
 from mri_suite.core.batch_fit import check_solver as _check_solver
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.io import load_ants, save_nifti
 from mri_suite.core.parallel import map_voxels
 
@@ -779,6 +780,15 @@ def _run_fitting(
             params[mask] = np.stack([f[0] for f in fits])
             errors[mask] = np.stack([f[1] for f in fits])
             val_map[mask] = np.array([f[2] for f in fits], dtype=np.float64)
+
+    # voxels without any signal (background) are not counted
+    fitted = np.any(im_arr[mask] != 0, axis=1)
+    warn_failed_fits(
+        logger,
+        f"{spec.tag.upper()} fit",
+        np.all(params[mask][fitted] == 0, axis=1),
+        f"{ptype} is 0 there",
+    )
 
     val_map = np.clip(val_map, 0.0, val_max_ms)
     val_map[~mask] = 0.0

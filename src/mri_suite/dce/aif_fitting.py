@@ -39,6 +39,7 @@ __all__ = [
 ]
 
 
+import logging
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -47,6 +48,8 @@ from scipy.optimize import curve_fit, differential_evolution
 
 from .dce import determine_contrast_index
 from .models import aif as _biexp_aif
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:  # annotations only; pyplot is imported where it is used
     import matplotlib.pyplot as plt
@@ -220,6 +223,9 @@ def fit_aif(
         sse = float(np.sum((_model(t, *cand) - cp_smooth) ** 2))
         if sse < best_sse:
             popt, best_sse = cand, sse
+
+    if not np.isfinite(best_sse):
+        logger.warning("fit_aif: the fit did not converge; the start values are returned.")
 
     cp_fitted = _model(t, *popt)
 

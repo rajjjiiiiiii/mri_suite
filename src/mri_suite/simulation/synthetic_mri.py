@@ -83,6 +83,7 @@ import numpy as np
 from scipy.optimize import curve_fit
 from tqdm import tqdm
 
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.io import load_ants, to_ants
 from mri_suite.core.species_params import get_tissue_relaxation as _sp_get_tissue
 
@@ -300,7 +301,9 @@ def _fit_t1_t2_pd_pixel(
     Falls back to curve_fit over the full multi-contrast signal vector if
     fewer than 2 unique TE / TI values are found.
 
-    Returns (T1_ms, T2_ms, PD_au).
+    Returns (T1_ms, T2_ms, PD_au), or zeros when a fit fails.  A stage the
+    acquisition does not support is skipped and keeps its assumed value
+    (T2 = 80 ms, T1 = 1000 ms); ``from_acquisition`` warns about that.
     """
     # Group by unique TEs for T2 estimate
     te_vals = np.array([p["TE"] for p in acq_params], dtype=float)
@@ -332,7 +335,7 @@ def _fit_t1_t2_pd_pixel(
             PD_est = float(popt[0])
             T2_est = float(popt[1])
         except (RuntimeError, ValueError):
-            pass
+            return 0.0, 0.0, 0.0
 
     # Stage 2: T1 from TI series (IR-SE, same TR/TE)
     if unique_ti.size >= 2:
@@ -355,7 +358,7 @@ def _fit_t1_t2_pd_pixel(
             PD_est = float(popt[0])
             T1_est = float(popt[1])
         except (RuntimeError, ValueError):
-            pass
+            return 0.0, 0.0, 0.0
 
     return T1_est, T2_est, PD_est
 
@@ -549,12 +552,33 @@ class SyntheticMRI:
         voxels = np.where(mask.ravel())[0]
         s_flat = stacks.reshape(N, nc)
 
+        # Say so when the images cannot determine T1 or T2 (the stages of
+        # _fit_t1_t2_pd_pixel are then skipped and the value is assumed).
+        ti_all = np.array([p["TI"] for p in params_std])
+        tr_all = np.array([p["TR"] for p in params_std])
+        te_all = np.array([p["TE"] for p in params_std])
+        if ((ti_all < 0) & (tr_all == tr_all.max())).sum() < 2 or np.unique(te_all).size < 2:
+            logger.warning(
+                "[SyntheticMRI] T2 cannot be fitted (it needs two spin-echo images at the "
+                "longest TR and two echo times); T2 = 80 ms is assumed everywhere."
+            )
+        if np.unique(ti_all[ti_all > 0]).size < 2:
+            logger.warning(
+                "[SyntheticMRI] T1 cannot be fitted (it needs two inversion times); "
+                "T1 = 1000 ms is assumed everywhere."
+            )
+
         logger.info(f"[SyntheticMRI] Fitting T1/T2/PD for {len(voxels):,} voxels …")
         for idx in tqdm(voxels):
             T1, T2, PD = _fit_t1_t2_pd_pixel(s_flat[idx], params_std)
+            if T1 == 0:  # the fit failed: leave the voxel at 0, like background
+                continue
             T1_flat[idx] = np.clip(T1, 100.0, 8000.0)
             T2_flat[idx] = np.clip(T2, 5.0, 3000.0)
             PD_flat[idx] = max(PD, 0.0)
+        warn_failed_fits(
+            logger, "Synthetic MRI fit", T1_flat[voxels] == 0, "T1, T2 and PD are 0 there"
+        )
 
         T1_map = T1_flat.reshape(nx, ny, nz)
         T2_map = T2_flat.reshape(nx, ny, nz)

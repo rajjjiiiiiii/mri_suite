@@ -88,6 +88,7 @@ __all__ = [
 # Blood T1 default: import the human 3T value from species_params so
 # this module stays in sync with the central constant table.
 # Callers should override via acq_params['t1b_s'] for other species/fields.
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.io import load_ants, save_nifti
 from mri_suite.core.parallel import map_voxels
 from mri_suite.core.species_params import ASL_CONSTANTS as _ASL_CONSTANTS
@@ -391,6 +392,14 @@ def calculate_cbf(
             dtype=float,
         ).reshape(-1, 2)
         cbf_flat[voxels], att_flat[voxels] = fits.T
+        # voxels without M0 or without any signal are not fitted, so not counted
+        fitted = (rows[:, -1] > 0) & np.any(rows[:, :-1] != 0, axis=1)
+        warn_failed_fits(
+            logger,
+            "Multi-TI ASL fit",
+            np.all(fits[fitted] == 0, axis=1),
+            "CBF and ATT are 0 there",
+        )
     else:
         raise ValueError(f"Unknown ASL model '{model}'. Choose from: pcasl, pasl, multi.")
 

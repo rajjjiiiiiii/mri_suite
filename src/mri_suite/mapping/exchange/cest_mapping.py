@@ -65,6 +65,7 @@ import numpy as np
 from scipy.interpolate import CubicSpline
 from scipy.optimize import curve_fit
 
+from mri_suite.core.fitting import warn_failed_fits
 from mri_suite.core.parallel import map_voxels
 
 logger = logging.getLogger(__name__)
@@ -426,7 +427,7 @@ def _make_lorentzian_model(centers: list[float]):
 
 
 def _fit_lorentzian_voxel(centers, offsets_ppm, p0, lb, ub, z_vox):
-    """Fit one Z-spectrum; returns the start values ``p0`` when the fit fails."""
+    """Fit one Z-spectrum; returns NaN for every parameter when the fit fails."""
     try:
         popt, _ = curve_fit(
             _make_lorentzian_model(centers),
@@ -437,7 +438,7 @@ def _fit_lorentzian_voxel(centers, offsets_ppm, p0, lb, ub, z_vox):
             maxfev=2000,
         )
     except (RuntimeError, ValueError):
-        return np.array(p0, dtype=np.float64)
+        return np.full(len(p0), np.nan)
     return popt
 
 
@@ -481,6 +482,8 @@ def fit_lorentzian(
         table below (or ``pool{k}`` for custom centres).
         Also: ``z_fit`` (x, y, z, n_offsets) and
         ``fit_residual`` (x, y, z, root-mean-square residual).
+        Voxels whose fit fails are NaN in all of these except the fixed
+        ``center_{name}``, and one warning is logged with their number.
 
     Pool label table
     ----------------
@@ -522,8 +525,7 @@ def fit_lorentzian(
     # Initial guess: A=0.5, dw=1.0 for all pools
     p0 = [0.5, 1.0] * n_pools
 
-    # A voxel whose fit fails (no convergence, or invalid values) keeps the
-    # start values, as before.
+    # A voxel whose fit fails (no convergence, or invalid values) is NaN.
     voxels = np.argwhere(mask)
     fits = map_voxels(
         _fit_lorentzian_voxel,
@@ -543,6 +545,12 @@ def fit_lorentzian(
         z_fit[ix, iy, iz, :] = z_hat.astype(np.float32)
         fit_residual[ix, iy, iz] = float(np.sqrt(np.mean((z_vox - z_hat) ** 2)))
 
+    warn_failed_fits(
+        logger,
+        "CEST Lorentzian fit",
+        [np.isnan(popt).any() for popt in fits],
+        "their amplitudes and widths are NaN",
+    )
     logger.info("Lorentzian fitting complete (%d pools).", n_pools)
 
     result = {}
