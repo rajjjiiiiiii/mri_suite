@@ -45,6 +45,20 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 - `read_dicom_series` assumed 1 mm without a word when PixelSpacing or SliceThickness was
   missing or unreadable. It still does, and now logs a warning that names the series.
 
+- **`SyntheticMRI.from_acquisition` could give a badly wrong T1.** The magnitude signal hides
+  its sign before the null, and the fit started only at T1 = 1000 ms, so it could stop at a
+  wrong sign pattern: with inversion times of 300, 900 and 2500 ms, noise-free tissue with
+  T1 from 1400 to 3000 ms read about 1280 ms. A second start from a T1 grid now finds the
+  right one. **This changes T1 and PD in the affected voxels**: in a simulation with those
+  inversion times, T1 of 250 to 4500 ms and SNR 100, voxels more than 10 % off fell from
+  48 % to 0.7 %. With only two inversion times, the spin-echo images now choose between the
+  T1 values that fit equally well (69 % to 1.7 % for 400 and 1200 ms); without them a
+  warning says that T1 is ambiguous. At SNR 20, T1 remains uncertain.
+- **`read_dicom_series` on a folder with several series returned the voxel size of the last
+  series with the images of the first**, and the number of series as `n_slices` when it
+  stacked them. **Both now come from the first series.** A warning is logged when stacked
+  series have different spacings. Folders with one series are unchanged.
+
 ## [4.5.0] - 2026-12-12
 
 A fix release: every example and the tutorial notebook run end to end in CI, and the

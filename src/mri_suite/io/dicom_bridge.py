@@ -201,7 +201,9 @@ def read_dicom_series(
         ``spacing_mm``   — ``(row, col, slice)`` pixel spacing tuple; slice
                            spacing estimated from SliceThickness of the first
                            file.  A missing or unreadable value is taken
-                           as 1.0 mm, with a logged warning.
+                           as 1.0 mm, with a logged warning.  With several
+                           series it is the spacing of the first one, and a
+                           warning is logged when the others differ.
     """
     import pydicom  # noqa: PLC0415
 
@@ -245,7 +247,7 @@ def read_dicom_series(
     series_volumes = []
     series_uids = []
     all_metadata = []
-    spacing_mm = (1.0, 1.0, 1.0)  # default fallback
+    series_spacings = []
 
     for uid, group in series_map.items():
         group_sorted = sorted(group, key=_sort_key)
@@ -289,10 +291,15 @@ def read_dicom_series(
                 "Voxel sizes and volumes from it will be wrong.",
                 uid,
             )
-        spacing_mm = (row_mm, col_mm, sl_mm)
+        series_spacings.append((row_mm, col_mm, sl_mm))
 
     if not series_volumes:
         raise ValueError("No pixel data could be extracted from DICOM files.")
+
+    # The first series is the one returned (alone or first in the stack), so the
+    # spacing and slice count are its own.
+    spacing_mm = series_spacings[0]
+    n_slices = int(series_volumes[0].shape[0])
 
     if len(series_volumes) == 1:
         pixel_array = series_volumes[0]
@@ -302,12 +309,18 @@ def read_dicom_series(
         shapes = [v.shape for v in series_volumes]
         if len(set(shapes)) == 1:
             pixel_array = np.stack(series_volumes, axis=0)
+            if not np.allclose(series_spacings, spacing_mm, rtol=1e-3):
+                logger.warning(
+                    "Series have different spacings %s mm; spacing_mm is that of the first "
+                    "series (%s) and is wrong for the others. Read them from separate folders.",
+                    series_spacings,
+                    series_uids[0],
+                )
         else:
             logger.warning("Series have different shapes %s; returning first series only.", shapes)
             pixel_array = series_volumes[0]
         series_uid_out = series_uids
 
-    n_slices = int(pixel_array.shape[0])
     logger.info("Stacked pixel array shape: %s, spacing: %s mm.", pixel_array.shape, spacing_mm)
 
     return {
