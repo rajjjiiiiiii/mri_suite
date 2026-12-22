@@ -13,6 +13,15 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
 
 ## [Unreleased]
 
+## [4.5.1] - 2026-12-21
+
+A fix release for wrong values that came without a warning. **Update if you use
+`calculate_qsm`: its maps were in radians, not ppm.** Four more fixes change numerical
+output, shown in bold: `SyntheticMRI.from_acquisition` T1 and PD, voxels whose fit failed
+in `fit_lorentzian` and in `from_acquisition`, and the voxel size `read_dicom_series`
+returns for a folder with several series. The regression suite passes against the stored
+references, which were not regenerated.
+
 ### Fixed
 
 - **`calculate_qsm` wrote `chi_ppm` in radians, not ppm.** `echo_time_ms` and `field_T`
@@ -28,7 +37,6 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   - The background removal is unchanged and still lowers χ in larger structures; this is
     now listed under "Known limitations" in the README.
   - The tutorial notebook passes the echo time. No regression reference covers QSM.
-
 - **`fit_lorentzian` returned its start values (amplitude 0.5, width 1 ppm for every pool)
   for a voxel whose fit failed, with no warning.** They looked like fitted amplitudes and
   went into ROI means. **Such voxels are now NaN** in the amplitude, width, `z_fit` and
@@ -44,7 +52,6 @@ Version numbers come from git tags (`vX.Y.Z`); see "Releasing" in the README.
   -1 for `fit_scipy`). `fit_aif` warns when it returns its start values.
 - `read_dicom_series` assumed 1 mm without a word when PixelSpacing or SliceThickness was
   missing or unreadable. It still does, and now logs a warning that names the series.
-
 - **`SyntheticMRI.from_acquisition` could give a badly wrong T1.** The magnitude signal hides
   its sign before the null, and the fit started only at T1 = 1000 ms, so it could stop at a
   wrong sign pattern: with inversion times of 300, 900 and 2500 ms, noise-free tissue with
@@ -1131,7 +1138,8 @@ space, so compare old and new maps by voxel index, not after resampling.
 Baseline release (tagged retroactively on the commit before the Phase 1
 restructure).  See README "What's new in v2.0.0".
 
-[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.5.0...HEAD
+[Unreleased]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.5.1...HEAD
+[4.5.1]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.5.0...v4.5.1
 [4.5.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.4.0...v4.5.0
 [4.4.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.3.0...v4.4.0
 [4.3.0]: https://github.com/rajjjiiiiiii/mri_suite/compare/v4.2.0...v4.3.0
