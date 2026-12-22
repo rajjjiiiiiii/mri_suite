@@ -419,3 +419,51 @@ class TestDicomSeriesDataclass:
             series_description="T1_MPRAGE",
         )
         assert ds.series_description == "T1_MPRAGE"
+
+
+# ============================================================================
+# Folders with several series
+# ============================================================================
+
+
+def _write_series(folder, uid, size, spacing, thickness, n_slices):
+    from pydicom.dataset import FileMetaDataset
+    from pydicom.uid import ExplicitVRLittleEndian, MRImageStorage, generate_uid
+
+    for i in range(n_slices):
+        ds = Dataset()
+        ds.file_meta = FileMetaDataset()
+        ds.file_meta.TransferSyntaxUID = ExplicitVRLittleEndian
+        ds.SOPClassUID = ds.file_meta.MediaStorageSOPClassUID = MRImageStorage
+        ds.SOPInstanceUID = ds.file_meta.MediaStorageSOPInstanceUID = generate_uid()
+        ds.SeriesInstanceUID, ds.InstanceNumber = uid, i + 1
+        ds.Rows = ds.Columns = size
+        ds.BitsAllocated = ds.BitsStored = 16
+        ds.HighBit, ds.PixelRepresentation, ds.SamplesPerPixel = 15, 0, 1
+        ds.PhotometricInterpretation = "MONOCHROME2"
+        ds.PixelData = np.full((size, size), i, np.uint16).tobytes()
+        ds.PixelSpacing, ds.SliceThickness = [spacing, spacing], thickness
+        ds.save_as(str(folder / f"{uid}_{i}.dcm"), enforce_file_format=True)
+
+
+@pytest.mark.parametrize(
+    ("second", "shape", "warning"),
+    [
+        ((8, 0.5, 2.0), (3, 4, 4), "different shapes"),
+        ((4, 0.5, 2.0), (2, 3, 4, 4), "different spacings"),
+        ((4, 1.0, 5.0), (2, 3, 4, 4), None),
+    ],
+)
+def test_several_series_use_the_spacing_of_the_first(second, shape, warning, tmp_path, caplog):
+    """The spacing and slice count used to come from the last series and the stack."""
+    from mri_suite.io.dicom_bridge import read_dicom_series
+
+    _write_series(tmp_path, "1.2.1", 4, 1.0, 5.0, 3)
+    _write_series(tmp_path, "1.2.2", *second, 3)
+    out = read_dicom_series(tmp_path)
+    assert out["pixel_array"].shape == shape
+    assert out["spacing_mm"] == (1.0, 1.0, 5.0)
+    assert out["n_slices"] == 3
+    warned = [m for m in caplog.messages if m.startswith("Series have different")]
+    assert len(warned) == (warning is not None)
+    assert warning is None or warning in warned[0]

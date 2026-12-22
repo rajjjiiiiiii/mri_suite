@@ -286,6 +286,82 @@ _SYNTH_REGISTRY: dict[str, tuple[Callable | None, list[str], list[str]]] = {
 # ============================================================================
 
 
+#: T1 values (ms) tried as a second start, about 2 % apart.
+_T1_GRID_MS = np.geomspace(100.0, 10000.0, 233)
+
+
+def _ir_magnitude(ti, pd, t1, tr):
+    """Magnitude inversion-recovery signal, without the T2 factor."""
+    return np.abs(pd * (1 - 2 * np.exp(-ti / t1) + np.exp(-tr / t1)))
+
+
+def _fit_ir_t1(
+    ti: np.ndarray,
+    tr: np.ndarray,
+    signal: np.ndarray,
+    pd0: float,
+    spin_echo: tuple[float, float] | None = None,
+):
+    """
+    ``(PD, T1)`` of the magnitude inversion-recovery signal, or ``None``.
+
+    The magnitude hides the sign of the samples before the null, so the residual
+    has a local minimum for each sign pattern and a fit from one start (T1 =
+    1000 ms) can stop in the wrong one.  The best point of a T1 grid, with PD
+    solved at each T1, gives a second start.  It is only fitted when it lies
+    elsewhere, and only taken when it ends clearly lower, so voxels that already
+    fitted well keep their result.
+
+    Two inversion times leave no residual to choose by: each sign pattern can match
+    both samples exactly.  ``spin_echo`` = (signal, TR) of the same tissue without
+    inversion, at the echo time of ``signal``, then picks the solution whose PD
+    agrees with it.
+    """
+
+    def _from(pd, t1):
+        try:
+            popt, _ = curve_fit(
+                lambda ti_, pd_, t1_: _ir_magnitude(ti_, pd_, t1_, tr),
+                ti,
+                signal,
+                p0=[pd, t1],
+                bounds=([0.0, 100.0], [np.inf, 10000.0]),
+                maxfev=2000,
+            )
+        except (RuntimeError, ValueError):
+            return None
+        return popt, float(np.sum((_ir_magnitude(ti, *popt, tr) - signal) ** 2))
+
+    if not np.all(np.isfinite(signal)):
+        return None
+    best = _from(pd0, 1000.0)
+
+    shape = _ir_magnitude(ti, 1.0, _T1_GRID_MS[:, None], tr)
+    pd_grid = np.maximum(
+        np.sum(shape * signal, axis=1) / np.maximum(np.sum(shape**2, axis=1), 1e-30), 0.0
+    )
+    sse = np.sum((pd_grid[:, None] * shape - signal) ** 2, axis=1)
+    k = int(np.argmin(sse))
+    if best is None or sse[k] < best[1] or abs(_T1_GRID_MS[k] / best[0][1] - 1) > 0.05:
+        second = _from(float(pd_grid[k]), float(_T1_GRID_MS[k]))
+        if second is not None and (best is None or second[1] < best[1] * (1.0 - 1e-6)):
+            best = second
+
+    if spin_echo is not None and np.unique(ti).size == 2:
+        se_signal, se_tr = spin_echo
+        padded = np.concatenate([[np.inf], sse, [np.inf]])
+        minima = np.flatnonzero((sse <= padded[:-2]) & (sse <= padded[2:]))
+        found = [best] + [_from(float(pd_grid[m]), float(_T1_GRID_MS[m])) for m in minima]
+        fits = [f for f in found if f is not None]
+        if fits:
+            limit = min(f[1] for f in fits) + 1e-6 * float(np.sum(signal**2))
+            best = min(
+                (f for f in fits if f[1] <= limit),
+                key=lambda f: abs(f[0][0] * (1 - np.exp(-se_tr / f[0][1])) - se_signal),
+            )
+    return None if best is None else (float(best[0][0]), float(best[0][1]))
+
+
 def _fit_t1_t2_pd_pixel(
     signals: np.ndarray,
     acq_params: list[dict],
@@ -316,6 +392,7 @@ def _fit_t1_t2_pd_pixel(
     T2_est = 80.0  # fallback
     T1_est = 1000.0
     PD_est = float(np.max(signals))
+    s0_se = None  # spin-echo signal at TE = 0, once stage 1 has fitted it
 
     # Stage 1: T2 from TE series (SE-like, same TR, no inversion)
     se_mask = (ti_vals < 0) & (tr_vals == tr_vals.max())
@@ -332,7 +409,7 @@ def _fit_t1_t2_pd_pixel(
                 bounds=([0.0, 1.0], [np.inf, 2000.0]),
                 maxfev=2000,
             )
-            PD_est = float(popt[0])
+            PD_est = s0_se = float(popt[0])
             T2_est = float(popt[1])
         except (RuntimeError, ValueError):
             return 0.0, 0.0, 0.0
@@ -344,21 +421,15 @@ def _fit_t1_t2_pd_pixel(
         ti_ir = ti_vals[ir_mask]
         tr_ir = tr_vals[ir_mask]
         s_ir = signals[ir_mask]
-        try:
-            ref_te = float(te_ir.min())
-            s_adj = s_ir * np.exp(te_ir / T2_est) * np.exp(-ref_te / T2_est)
-            popt, _ = curve_fit(
-                lambda ti, pd, t1: np.abs(pd * (1 - 2 * np.exp(-ti / t1) + np.exp(-tr_ir / t1))),
-                ti_ir,
-                s_adj,
-                p0=[PD_est, 1000.0],
-                bounds=([0.0, 100.0], [np.inf, 10000.0]),
-                maxfev=2000,
-            )
-            PD_est = float(popt[0])
-            T1_est = float(popt[1])
-        except (RuntimeError, ValueError):
+        ref_te = float(te_ir.min())
+        s_adj = s_ir * np.exp(te_ir / T2_est) * np.exp(-ref_te / T2_est)
+        spin_echo = None
+        if s0_se is not None:
+            spin_echo = (s0_se * float(np.exp(-ref_te / T2_est)), float(tr_vals.max()))
+        ir_fit = _fit_ir_t1(ti_ir, tr_ir, s_adj, PD_est, spin_echo)
+        if ir_fit is None:
             return 0.0, 0.0, 0.0
+        PD_est, T1_est = ir_fit
 
     return T1_est, T2_est, PD_est
 
@@ -557,7 +628,10 @@ class SyntheticMRI:
         ti_all = np.array([p["TI"] for p in params_std])
         tr_all = np.array([p["TR"] for p in params_std])
         te_all = np.array([p["TE"] for p in params_std])
-        if ((ti_all < 0) & (tr_all == tr_all.max())).sum() < 2 or np.unique(te_all).size < 2:
+        t2_fitted = ((ti_all < 0) & (tr_all == tr_all.max())).sum() >= 2 and (
+            np.unique(te_all).size >= 2
+        )
+        if not t2_fitted:
             logger.warning(
                 "[SyntheticMRI] T2 cannot be fitted (it needs two spin-echo images at the "
                 "longest TR and two echo times); T2 = 80 ms is assumed everywhere."
@@ -566,6 +640,11 @@ class SyntheticMRI:
             logger.warning(
                 "[SyntheticMRI] T1 cannot be fitted (it needs two inversion times); "
                 "T1 = 1000 ms is assumed everywhere."
+            )
+        elif np.unique(ti_all[ti_all > 0]).size == 2 and not t2_fitted:
+            logger.warning(
+                "[SyntheticMRI] T1 is ambiguous from two inversion times alone; add a third "
+                "one, or two spin-echo images at the longest TR."
             )
 
         logger.info(f"[SyntheticMRI] Fitting T1/T2/PD for {len(voxels):,} voxels …")

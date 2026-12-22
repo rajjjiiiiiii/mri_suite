@@ -366,14 +366,18 @@ def _synthetic_inputs(tmp_path, n_ti):
     return paths, acq
 
 
-@pytest.mark.parametrize("failing_call", [0, 1])  # voxel 0: the T2 stage, the T1 stage
-def test_synthetic_mri_failure_is_zero_not_the_assumed_values(
-    failing_call, tmp_path, caplog, monkeypatch
-):
+@pytest.mark.parametrize("stage", ["T2", "T1"])
+def test_synthetic_mri_failure_is_zero_not_the_assumed_values(stage, tmp_path, caplog, monkeypatch):
     from mri_suite.simulation import synthetic_mri
 
     paths, acq = _synthetic_inputs(tmp_path, 3)
-    _fail_on_call(monkeypatch, synthetic_mri, "curve_fit", failing_call, RuntimeError)
+    if stage == "T2":  # the first voxel's first fit
+        _fail_on_call(monkeypatch, synthetic_mri, "curve_fit", 0, RuntimeError)
+    else:
+        real, results = synthetic_mri._fit_ir_t1, iter([None])
+        monkeypatch.setattr(
+            synthetic_mri, "_fit_ir_t1", lambda *a: next(results, "fit") and real(*a)
+        )
     syn = synthetic_mri.SyntheticMRI.from_acquisition(paths, acq, outdir=str(tmp_path / "q"))
     for m in (syn.T1, syn.T2, syn.PD):
         assert m.flat[0] == 0
